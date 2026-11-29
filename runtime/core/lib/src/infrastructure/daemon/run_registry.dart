@@ -16,6 +16,7 @@ import '../../domain/ports/journal_port.dart';
 import '../../domain/profile.dart';
 import '../../domain/run.dart';
 import '../../domain/run_state.dart';
+import '../../domain/transcript.dart';
 import '../server/routes.dart';
 
 /// One tracked run: its identity, its cancellation, and its last known state.
@@ -131,6 +132,21 @@ final class RunRegistry implements RunResourcePort {
   Future<RunView?> getRun(String id) async {
     final entry = _runs[id];
     return entry == null ? null : await _viewOf(entry);
+  }
+
+  @override
+  Future<TranscriptView?> getTranscript(String id) async {
+    final entry = _runs[id];
+    if (entry == null) return null;
+    List<TranscriptEntry> entries;
+    try {
+      entries = await _journal.transcriptForRun(entry.run.id);
+    } on Object {
+      // The transcript is a projection, not a gate: a store that cannot be
+      // read yields an empty transcript rather than failing the request.
+      entries = const [];
+    }
+    return TranscriptView.fromEntries(entry.run.id, entries);
   }
 
   @override

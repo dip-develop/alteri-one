@@ -14,7 +14,9 @@
 /// type it does not need and makes each route testable in isolation.
 library;
 
+import '../../domain/ids.dart';
 import '../../domain/run_state.dart';
+import '../../domain/transcript.dart';
 
 /// What a client sends to `POST /v1/runs`: the profile, the input, and an
 /// optional session id (docs/spec/api.md, section 16.3).
@@ -106,6 +108,121 @@ final class RunView {
     'result': result,
     'created_at': createdAt.toIso8601String(),
     'steps': steps,
+  };
+}
+
+/// One entry of a run's transcript as `GET /v1/runs/{id}/transcript` reports
+/// it (docs/spec/api.md, section 16.3; docs/spec/storage.md, section 15.6).
+///
+/// Interim wire DTO, same seam as [RunCreateRequest]. The JSON field names
+/// `seq`, `role`, `text`, `tool_calls`, `tool_results`, `taints`, and `at` are
+/// the intended contract; every key is always present so the shape is stable
+/// for golden tests. The entry mirrors one [TranscriptEntry] written by the
+/// recorder (ADR-0029).
+final class TranscriptEntryView {
+  /// Creates a transcript entry view.
+  const new({
+    required this.seq,
+    required this.role,
+    required this.text,
+    required this.toolCalls,
+    required this.toolResults,
+    required this.taints,
+    required this.at,
+  });
+
+  /// Builds a view from a stored [entry].
+  factory fromEntry(TranscriptEntry entry) {
+    final message = entry.message;
+    return TranscriptEntryView(
+      seq: entry.seq,
+      role: message.role.name,
+      text: message.text,
+      toolCalls: [
+        for (final call in message.toolCalls)
+          <String, Object?>{
+            'id': call.id,
+            'name': call.name,
+            'input': call.input,
+            'malformed': call.isMalformed,
+            'reason': call.reason,
+          },
+      ],
+      toolResults: [
+        for (final result in message.toolResults)
+          <String, Object?>{
+            'call_id': result.callId,
+            'value': result.value,
+            'error': result.errorCode,
+          },
+      ],
+      taints: entry.taints.map((t) => t.value).toList(),
+      at: entry.at.toIso8601String(),
+    );
+  }
+
+  /// The entry's position in the run.
+  final int seq;
+
+  /// The message role name (`system`, `user`, `assistant`, `tool`).
+  final String role;
+
+  /// The message text.
+  final String text;
+
+  /// The tool calls attached to an assistant message.
+  final List<Map<String, Object?>> toolCalls;
+
+  /// The tool results attached to a `tool` message.
+  final List<Map<String, Object?>> toolResults;
+
+  /// The untrusted-source labels active when the entry was appended.
+  final List<String> taints;
+
+  /// When the entry was recorded.
+  final String at;
+
+  /// The JSON object for this entry.
+  Map<String, Object?> toJson() => {
+    'seq': seq,
+    'role': role,
+    'text': text,
+    'tool_calls': toolCalls,
+    'tool_results': toolResults,
+    'taints': taints,
+    'at': at,
+  };
+}
+
+/// A run's transcript as `GET /v1/runs/{id}/transcript` reports it
+/// (docs/spec/api.md, section 16.3).
+///
+/// Interim wire DTO, same seam as [RunCreateRequest]. The JSON field names
+/// `run_id` and `entries` are the intended contract; every key is always
+/// present so the shape is stable for golden tests.
+final class TranscriptView {
+  /// Creates a transcript view.
+  const new({required this.runId, required this.entries});
+
+  /// Builds a view from [runId] and its stored [entries], in `seq` order.
+  factory fromEntries(RunId runId, List<TranscriptEntry> entries) =>
+      TranscriptView(
+        runId: runId.value,
+        entries: [
+          for (final entry in entries) TranscriptEntryView.fromEntry(entry),
+        ],
+      );
+
+  /// The run the transcript belongs to.
+  final String runId;
+
+  /// The transcript entries, in `seq` order.
+  final List<TranscriptEntryView> entries;
+
+  /// The JSON object for this view.
+  Map<String, Object?> toJson() => {
+    'run_id': runId,
+    'entries': entries.map((e) => e.toJson()).toList(),
   };
 }
 
@@ -231,6 +348,13 @@ abstract interface class RunResourcePort {
 
   /// Returns the run [id], or `null` when it is unknown.
   Future<RunView?> getRun(String id);
+
+  /// Returns the transcript of run [id], or `null` when the run is unknown.
+  ///
+  /// The transcript is the run's messages, assistant turns, and tool results in
+  /// `seq` order (docs/spec/storage.md, section 15.6). The route exposes it
+  /// under the `read.io` scope (section 16.3).
+  Future<TranscriptView?> getTranscript(String id);
 
   /// Cancels the run [id].
   Future<RunActionResult> cancelRun(String id);
