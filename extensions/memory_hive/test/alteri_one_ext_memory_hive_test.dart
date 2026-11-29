@@ -8,9 +8,54 @@ import 'package:alteri_one_ext_memory_hive/alteri_one_ext_memory_hive.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 import 'package:test/test.dart';
 
+/// A no-op [HostClient] for tests that do not exercise host calls.
+final class _StubHostClient implements HostClient {
+  @override
+  Future<String> read(String path) => throw UnimplementedError();
+
+  @override
+  Future<void> write(String path, String content) => throw UnimplementedError();
+
+  @override
+  Future<void> create(String path, String content) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> delete(String path) => throw UnimplementedError();
+
+  @override
+  Future<List<String>> list(String path) => throw UnimplementedError();
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Map<String, Object?>> shell(List<String> argv) =>
+      throw UnimplementedError();
+
+  @override
+  Future<String> secret(String name) => throw UnimplementedError();
+
+  @override
+  Future<String> netGet(String uri) => throw UnimplementedError();
+
+  @override
+  Future<String> memoryStore(Map<String, Object?> draft) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<Map<String, Object?>>> memoryRecall(String query) =>
+      throw UnimplementedError();
+}
+
 /// A [ExtensionContext] that records the memory backend the extension provides.
 final class _RecordingContext implements ExtensionContext {
   final List<MemoryBackendHandle> memoryBackends = [];
+
+  @override
+  HostClient get host => _host;
+  final HostClient _host = _StubHostClient();
 
   @override
   void tool(ToolSpec spec, ToolHandler handler) {}
