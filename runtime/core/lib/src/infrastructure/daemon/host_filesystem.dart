@@ -26,7 +26,7 @@ import '../../domain/ports/memory_port.dart';
 /// an absolute [path] is used as-is but still confined to [root]. Throws
 /// [InvalidPathException] on any escape. The root itself is resolved first, so
 /// a symlinked root is handled correctly.
-String resolveWorkspacePath({required String root, required String path}) {
+String resolveHostWorkspacePath({required String root, required String path}) {
   if (_hasParentSegment(path)) {
     throw InvalidPathException(path);
   }
@@ -81,7 +81,8 @@ final class DaemonHostFileSystem implements HostFileSystem {
   /// The run's workspace root every path is resolved against.
   final String root;
 
-  String _resolve(String path) => resolveWorkspacePath(root: root, path: path);
+  String _resolve(String path) =>
+      resolveHostWorkspacePath(root: root, path: path);
 
   @override
   Future<List<int>> read(String path) => File(_resolve(path)).readAsBytes();

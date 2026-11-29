@@ -587,13 +587,13 @@ void main() {
     });
   });
 
-  group('resolveWorkspacePath', () {
+  group('resolveHostWorkspacePath', () {
     test('rejects a parent-directory escape', () async {
       final dir = await Directory.systemTemp.createTemp('host_fs_');
       addTearDown(() => dir.delete(recursive: true));
 
       expect(
-        () => resolveWorkspacePath(root: dir.path, path: '../etc/passwd'),
+        () => resolveHostWorkspacePath(root: dir.path, path: '../etc/passwd'),
         throwsA(isA<InvalidPathException>()),
       );
     });
@@ -608,7 +608,10 @@ void main() {
       await Link('${root.path}/escape').create(outside.path);
 
       expect(
-        () => resolveWorkspacePath(root: root.path, path: 'escape/secret.txt'),
+        () => resolveHostWorkspacePath(
+          root: root.path,
+          path: 'escape/secret.txt',
+        ),
         throwsA(isA<InvalidPathException>()),
       );
     });
@@ -617,7 +620,10 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('host_fs_');
       addTearDown(() => dir.delete(recursive: true));
 
-      final resolved = resolveWorkspacePath(root: dir.path, path: 'sub/a.txt');
+      final resolved = resolveHostWorkspacePath(
+        root: dir.path,
+        path: 'sub/a.txt',
+      );
       expect(resolved, startsWith(dir.path));
     });
   });
