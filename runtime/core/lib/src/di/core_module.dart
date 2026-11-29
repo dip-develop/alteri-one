@@ -20,12 +20,17 @@ import '../application/memory_backend_registry.dart';
 import '../application/run_service.dart';
 import '../application/skill_registry.dart';
 import '../application/state_publisher.dart';
+import '../domain/checkpoint.dart';
+import '../domain/ids.dart';
+import '../domain/messages.dart';
 import '../domain/policy.dart';
 import '../domain/ports/extension_transport.dart';
 import '../domain/ports/journal_port.dart';
 import '../domain/ports/llm_port.dart';
 import '../domain/ports/manifest_verifier.dart';
 import '../domain/ports/skill_parser.dart';
+import '../domain/ports/transcript_port.dart';
+import '../domain/transcript.dart';
 import '../infrastructure/skill/skill_md_parser.dart';
 import 'provider_registry.dart';
 import 'runtime_config.dart';
@@ -135,6 +140,13 @@ abstract class CoreModule {
   @lazySingleton
   ManifestVerifier get manifestVerifier => const _RejectAllManifests();
 
+  /// The transcript, artifact, and checkpoint store (ADR-0029). Fail-closed
+  /// until `registerJournal` installs the Hive-backed store: a run built
+  /// without it records no transcript, which is the documented behaviour for a
+  /// chat run or a test.
+  @lazySingleton
+  TranscriptPort transcriptPort() => const _FailClosedTranscriptPort();
+
   /// The factory that hands out the agent loop's collaborators per run
   /// (docs/adr/0012-model-call-journaling.md).
   ///
@@ -149,6 +161,7 @@ abstract class CoreModule {
     ApprovalService approvals,
     AgentConfig config,
     ContextBuilder context,
+    TranscriptPort transcript,
   ) => AgentDepsFactory(
     llm,
     registry,
@@ -157,6 +170,7 @@ abstract class CoreModule {
     approvals,
     config,
     context,
+    transcript,
   );
 
   /// The service that binds a run to its [RunBloc] and publishes the
@@ -212,4 +226,43 @@ final class _DenyAllApprovals implements ApprovalReader {
   @override
   EffectiveApproval read(ExtensionManifest manifest) =>
       EffectiveApproval.none();
+}
+
+/// Fail-closed [TranscriptPort]: every method throws until `registerJournal`
+/// installs the Hive-backed store (ADR-0029). A run built without a real store
+/// records no transcript, which is the documented behaviour for a chat run or
+/// a test.
+final class _FailClosedTranscriptPort implements TranscriptPort {
+  const new();
+
+  @override
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  }) => Future.error(StateError('no transcript store configured'));
+
+  @override
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId) =>
+      Future.error(StateError('no transcript store configured'));
+
+  @override
+  Future<ArtifactRef> putArtifact(List<int> content) =>
+      Future.error(StateError('no transcript store configured'));
+
+  @override
+  Future<List<int>?> readArtifact(ArtifactRef ref) =>
+      Future.error(StateError('no transcript store configured'));
+
+  @override
+  Future<void> putCheckpoint(Checkpoint checkpoint) =>
+      Future.error(StateError('no transcript store configured'));
+
+  @override
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId) =>
+      Future.error(StateError('no transcript store configured'));
+
+  @override
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
+      Future.error(StateError('no transcript store configured'));
 }

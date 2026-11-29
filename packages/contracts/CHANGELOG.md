@@ -4,6 +4,17 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.5.0
+
+- **Additive change**: add the extension→host call-channel frames in
+  `frames.dart` — `HostRequestFrame`, `HostResultFrame`, and `HostErrorFrame`
+  (schemantic, generated into `frames.g.dart`) with the kind constants
+  `host.request`/`host.result`/`host.error` (ADR-0030). A `HostRequestFrame`
+  carries an `op` and JSON `args`; the host replies with a `HostResultFrame`
+  (JSON `result`) or a `HostErrorFrame` (`code`/`message`).
+- **Additive change**: add `ApiErrorCode.invalidPath` (`invalid_path`) for a
+  host file-system path that escapes the run's roots.
+
 ## 0.4.0
 
 - **Additive change**: add typed extension message frame models in `frames.dart`

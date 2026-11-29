@@ -40,6 +40,7 @@ import 'package:alteri_one_core/src/domain/ports/llm_port.dart' as _i500;
 import 'package:alteri_one_core/src/domain/ports/manifest_verifier.dart'
     as _i726;
 import 'package:alteri_one_core/src/domain/ports/skill_parser.dart' as _i868;
+import 'package:alteri_one_core/src/domain/ports/transcript_port.dart' as _i893;
 import 'package:get_it/get_it.dart' as _i174;
 import 'package:injectable/injectable.dart' as _i526;
 
@@ -69,6 +70,7 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i643.MemoryBackendRegistry>(
       () => coreModule.memoryBackendRegistry(),
     );
+    gh.lazySingleton<_i893.TranscriptPort>(() => coreModule.transcriptPort());
     gh.lazySingleton<_i186.ContextBuilder>(
       () => coreModule.contextBuilder(gh<_i486.SkillRegistry>()),
     );
@@ -99,6 +101,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i194.ApprovalService>(),
         gh<_i411.AgentConfig>(),
         gh<_i186.ContextBuilder>(),
+        gh<_i893.TranscriptPort>(),
       ),
     );
     gh.lazySingleton<_i841.RunService>(

@@ -84,6 +84,50 @@ final class _FinishFailsJournal implements JournalPort {
   @override
   Future<List<ApprovalRecord>> approvalsForRun(RunId runId) =>
       _inner.approvalsForRun(runId);
+
+  @override
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  }) => _inner.appendTranscript(runId, message, taints: taints);
+
+  @override
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId) =>
+      _inner.transcriptForRun(runId);
+
+  @override
+  Future<void> putCheckpoint(Checkpoint checkpoint) =>
+      _inner.putCheckpoint(checkpoint);
+
+  @override
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId) =>
+      _inner.checkpointsForRun(runId);
+
+  @override
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
+      _inner.checkpointById(runId, cpId);
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) => _inner.appendHostEffect(
+    runId,
+    op,
+    path,
+    risk,
+    beforeHash: beforeHash,
+    afterHash: afterHash,
+  );
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) =>
+      _inner.hostEffectsForRun(runId);
 }
 
 /// A turn with a final reply and no tool calls.

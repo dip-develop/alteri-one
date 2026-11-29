@@ -128,6 +128,7 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
     this.approvals,
     this.memoryBackends,
     this.memoryBackendResolver,
+    this.hostApiFactory,
     this.maxConsecutiveCrashes = 5,
     this.restartBackoff = const Duration(seconds: 1),
   }) : super(ExtensionsState.empty()) {
@@ -152,6 +153,12 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   /// Resolves a loaded extension's opaque memory backend handle into a
   /// [MemoryPort] for [memoryBackends]. `null` leaves the registry fail-closed.
   final MemoryBackendPortResolver? memoryBackendResolver;
+
+  /// Builds the per-extension [HostApi] attached to a loaded extension's
+  /// transport (ADR-0030). `null` (the default) leaves every host-call
+  /// fail-closed (`forbidden`); the composition root installs a real factory
+  /// with [useHostApiFactory] before any extension is loaded.
+  HostApiFactory? hostApiFactory;
 
   /// The `{extId}__{name}` shape the model sees (docs/spec/extensions.md,
   /// section 11.5): `[a-z0-9_]`, up to 48 characters.
@@ -331,14 +338,24 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   void _register(String extensionId, LoadedExtension loaded) {
     _loaded[extensionId] = loaded;
     final ApprovalReader? reader = approvals;
-    _approvals[extensionId] =
-        reader?.read(loaded.manifest) ?? EffectiveApproval.none();
+    final approval = reader?.read(loaded.manifest) ?? EffectiveApproval.none();
+    _approvals[extensionId] = approval;
+    final factory = hostApiFactory;
+    if (factory != null) {
+      loaded.attachHostApi(factory.build(extensionId, approval));
+    }
     _registerMemoryBackend(extensionId, loaded);
     _subs[extensionId] = loaded.events.listen((event) {
       if (event is ExtensionStateChanged && event.state == 'crashed') {
         add(ExtensionCrashedEvent(extensionId));
       }
     });
+  }
+
+  /// Installs the [HostApiFactory] used to attach a host-call port to each
+  /// loaded extension (ADR-0030). Call before any extension is loaded.
+  void useHostApiFactory(HostApiFactory factory) {
+    hostApiFactory = factory;
   }
 
   /// Registers the memory backend a loaded extension provides, if it declares

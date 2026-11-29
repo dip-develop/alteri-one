@@ -25,6 +25,15 @@ const String cancelFrameKind = 'cancel';
 /// The `kind` discriminator value of an [EventFrame].
 const String eventFrameKind = 'event';
 
+/// The `kind` discriminator value of a [HostRequestFrame].
+const String hostRequestFrameKind = 'host.request';
+
+/// The `kind` discriminator value of a [HostResultFrame].
+const String hostResultFrameKind = 'host.result';
+
+/// The `kind` discriminator value of a [HostErrorFrame].
+const String hostErrorFrameKind = 'host.error';
+
 /// The extension-to-host greeting (docs/spec/extensions.md, section 11.2).
 ///
 /// Carries the extension `manifest`, the feature `provides` tokens, and the
@@ -134,4 +143,68 @@ abstract class $EventFrame {
   /// The serialized [AgentEvent] (`AgentEvent.toJson()` output).
   @Field(name: 'event')
   Map<String, Object?> get event;
+}
+
+/// An extension-to-host host-call request (docs/spec/extensions.md, section
+/// 11.7; ADR-0030).
+///
+/// The extension asks the host to run one host operation named [op] with
+/// [args]; the host replies with a [HostResultFrame] or a [HostErrorFrame]
+/// carrying the same [id]. The op names are the [HostClient] methods
+/// (`read`/`write`/`create`/`delete`/`list`/`search`/`shell`/`secret`/
+/// `netGet`/`memoryStore`/`memoryRecall`); an unknown op is answered
+/// `invalid_request`.
+@Schema()
+abstract class $HostRequestFrame {
+  /// The frame discriminator, always [hostRequestFrameKind].
+  @Field(name: 'kind', defaultValue: hostRequestFrameKind)
+  String get kind;
+
+  /// The request correlation id, echoed on the reply frame.
+  @Field(name: 'id')
+  String get id;
+
+  /// The host operation to run, for example `read` or `shell`.
+  @Field(name: 'op')
+  String get op;
+
+  /// The operation arguments as a raw JSON object (no fixed schema).
+  @Field(name: 'args', defaultValue: {})
+  Map<String, Object?>? get args;
+}
+
+/// A host-to-extension successful host-call result.
+@Schema()
+abstract class $HostResultFrame {
+  /// The frame discriminator, always [hostResultFrameKind].
+  @Field(name: 'kind', defaultValue: hostResultFrameKind)
+  String get kind;
+
+  /// The request correlation id.
+  @Field(name: 'id')
+  String get id;
+
+  /// The operation result as a raw JSON value.
+  @Field(name: 'result')
+  Object? get result;
+}
+
+/// A host-to-extension failed host-call.
+@Schema()
+abstract class $HostErrorFrame {
+  /// The frame discriminator, always [hostErrorFrameKind].
+  @Field(name: 'kind', defaultValue: hostErrorFrameKind)
+  String get kind;
+
+  /// The request correlation id.
+  @Field(name: 'id')
+  String get id;
+
+  /// The error code, for example `forbidden` or `invalid_path`.
+  @Field(name: 'code')
+  String get code;
+
+  /// The human-readable message (never a secret).
+  @Field(name: 'message')
+  String get message;
 }

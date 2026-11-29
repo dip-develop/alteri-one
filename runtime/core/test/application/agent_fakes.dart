@@ -365,6 +365,129 @@ final class FakeJournal implements JournalPort {
           ..sort((a, b) => a.requestedAt.compareTo(b.requestedAt));
     return Future.value(records);
   }
+
+  /// Transcript entries by `seq`, per run.
+  final Map<RunId, List<TranscriptEntry>> _transcripts = {};
+
+  /// Checkpoints by run and `cpId`.
+  final Map<RunId, Map<String, Checkpoint>> _checkpoints = {};
+
+  @override
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  }) {
+    final entries = _transcripts.putIfAbsent(runId, () => []);
+    final seq = entries.length + 1;
+    entries.add(TranscriptEntry(runId, seq, message, Set.of(taints), now()));
+    return Future.value(seq);
+  }
+
+  @override
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId) =>
+      Future.value(List.of(_transcripts[runId] ?? const []));
+
+  @override
+  Future<void> putCheckpoint(Checkpoint checkpoint) {
+    _checkpoints.putIfAbsent(checkpoint.runId, () => {})[checkpoint.cpId] =
+        checkpoint;
+    return Future.value();
+  }
+
+  @override
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId) {
+    final byId = _checkpoints[runId] ?? const {};
+    final list = byId.values.toList()
+      ..sort(
+        (a, b) => a.at.compareTo(b.at) != 0
+            ? a.at.compareTo(b.at)
+            : a.cpId.compareTo(b.cpId),
+      );
+    return Future.value(list);
+  }
+
+  @override
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
+      Future.value(_checkpoints[runId]?[cpId]);
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) async => 0;
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) async =>
+      const [];
+}
+
+/// A [TranscriptPort] that keeps entries and checkpoints in memory, so a test
+/// can assert what the recorder wrote for a run (ADR-0029).
+final class FakeTranscriptStore implements TranscriptPort {
+  final Map<RunId, List<TranscriptEntry>> _entries = {};
+  final Map<RunId, Map<String, Checkpoint>> _checkpoints = {};
+
+  /// The transcript entries of [runId], in `seq` order.
+  List<TranscriptEntry> entriesFor(RunId runId) =>
+      List.of(_entries[runId] ?? const []);
+
+  @override
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  }) {
+    final entries = _entries.putIfAbsent(runId, () => []);
+    final seq = entries.length + 1;
+    entries.add(
+      TranscriptEntry(
+        runId,
+        seq,
+        message,
+        Set.of(taints),
+        DateTime.now().toUtc(),
+      ),
+    );
+    return Future.value(seq);
+  }
+
+  @override
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId) =>
+      Future.value(entriesFor(runId));
+
+  @override
+  Future<ArtifactRef> putArtifact(List<int> content) =>
+      Future.value(ArtifactRef('', content.length));
+
+  @override
+  Future<List<int>?> readArtifact(ArtifactRef ref) async => null;
+
+  @override
+  Future<void> putCheckpoint(Checkpoint checkpoint) {
+    _checkpoints.putIfAbsent(checkpoint.runId, () => {})[checkpoint.cpId] =
+        checkpoint;
+    return Future.value();
+  }
+
+  @override
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId) {
+    final list = (_checkpoints[runId] ?? const {}).values.toList()
+      ..sort(
+        (a, b) => a.at.compareTo(b.at) != 0
+            ? a.at.compareTo(b.at)
+            : a.cpId.compareTo(b.cpId),
+      );
+    return Future.value(list);
+  }
+
+  @override
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
+      Future.value(_checkpoints[runId]?[cpId]);
 }
 
 /// A [LlmPort] driven by [onComplete] and recording every request.

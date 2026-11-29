@@ -10,6 +10,7 @@ import '../application/approval/approval_channel.dart';
 import '../application/approval/channel_approval_service.dart';
 import '../application/bloc_defaults.dart';
 import '../domain/ports/journal_port.dart';
+import '../domain/ports/transcript_port.dart';
 import '../domain/profile.dart';
 import '../infrastructure/journal/hive_journal.dart';
 import 'injection.config.dart';
@@ -34,11 +35,16 @@ void configureCore({required String environment}) {
 }
 
 /// Opens a Hive-backed journal under [directory] and registers it as both the
-/// concrete [HiveJournal] and the [JournalPort].
+/// concrete [HiveJournal] and the [JournalPort], plus a [TranscriptPort] over
+/// the same transcript store (ADR-0029).
 ///
-/// Throws a [StateError] when either the [HiveJournal] or the [JournalPort] is
+/// Throws a [StateError] when the [HiveJournal] or the [JournalPort] is
 /// already registered. Both checks happen before any box is opened, so a
-/// partially registered container does not leak open boxes.
+/// partially registered container does not leak open boxes. The fail-closed
+/// [TranscriptPort] default installed by [configureCore] is replaced with the
+/// real store; a lazy singleton that was never resolved is replaced silently,
+/// and one already built is unregistered and rebuilt, so the fail-closed store
+/// cannot survive.
 ///
 /// The caller owns the journal's lifetime: the daemon entry point closes it
 /// when it shuts down (M4). [configureCore] stays synchronous and does not
@@ -48,9 +54,12 @@ Future<void> registerJournal({required String directory}) async {
     throw StateError('A journal is already registered');
   }
   final journal = await HiveJournal.open(directory);
+  // ignore: discarded_futures
+  await getIt.unregister<TranscriptPort>();
   getIt
     ..registerSingleton<HiveJournal>(journal)
-    ..registerSingleton<JournalPort>(journal);
+    ..registerSingleton<JournalPort>(journal)
+    ..registerSingleton<TranscriptPort>(journal.transcriptStore);
 }
 
 /// Installs [profile] as the active configuration of the container.
