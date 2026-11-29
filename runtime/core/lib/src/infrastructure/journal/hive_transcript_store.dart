@@ -25,7 +25,13 @@ import '../../domain/transcript.dart';
 /// than the oversize threshold is recorded by hash with the `not restorable`
 /// marker instead of being copied.
 final class HiveTranscriptStore implements TranscriptPort {
-  new _(this._transcripts, this._checkpoints, this._artifactsDir, this._quota);
+  new _(
+    this._transcripts,
+    this._checkpoints,
+    this._artifactsDir,
+    this._quota,
+    this._oversizeThresholdBytes,
+  );
 
   /// Default artifact quota: 2 GB (docs/spec/storage.md, section 15.6).
   static const int defaultQuotaBytes = 2 * 1024 * 1024 * 1024;
@@ -44,6 +50,9 @@ final class HiveTranscriptStore implements TranscriptPort {
 
   /// The artifact quota in bytes.
   final int _quota;
+
+  /// The oversize threshold in bytes.
+  final int _oversizeThresholdBytes;
 
   /// Opens (or creates) a transcript store under [directory].
   ///
@@ -67,6 +76,7 @@ final class HiveTranscriptStore implements TranscriptPort {
       checkpoints,
       artifactsDir,
       quotaBytes,
+      oversizeThresholdBytes,
     );
   }
 
@@ -74,7 +84,7 @@ final class HiveTranscriptStore implements TranscriptPort {
   ///
   /// Exposed so a checkpoint recorder builds `not restorable` markers with the
   /// same threshold the store uses.
-  int get oversizeThresholdBytes => defaultOversizeThresholdBytes;
+  int get oversizeThresholdBytes => _oversizeThresholdBytes;
 
   Future<void> close() async {
     await _transcripts.close();

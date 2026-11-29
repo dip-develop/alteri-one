@@ -100,6 +100,25 @@ void main() {
       expect(await small.readArtifact(kept), [1, 2]);
     });
 
+    test('custom oversize threshold is honored', () async {
+      final thresholdDir = await Directory.systemTemp.createTemp(
+        'hive_threshold_',
+      );
+      final custom = await HiveTranscriptStore.open(
+        thresholdDir.path,
+        oversizeThresholdBytes: 1024,
+      );
+      addTearDown(() async {
+        await custom.close();
+        await thresholdDir.delete(recursive: true);
+      });
+      expect(custom.oversizeThresholdBytes, 1024);
+      expect(
+        custom.oversizeThresholdBytes,
+        isNot(HiveTranscriptStore.defaultOversizeThresholdBytes),
+      );
+    });
+
     test(
       'oversize file is recorded by hash with not-restorable marker',
       () async {
