@@ -246,6 +246,31 @@ void main() {
       expect(log.indexOf('checkpoint'), lessThan(log.indexOf('journal')));
     });
 
+    test('a shell op appends the record but takes no checkpoint', () async {
+      final log = <String>[];
+      final journal = _RecordingJournal(log);
+      final recorder = _LoggingCheckpointRecorder(log);
+      final hostEffects = HostEffectJournal(
+        journal,
+        RunId('run-1'),
+        checkpoints: recorder,
+      );
+
+      await hostEffects.record(
+        op: HostEffectOp.shell,
+        path: 'dart analyze',
+        risk: Risk.destructive,
+      );
+
+      // The checkpoint box stays empty: shell defers the checkpoint decision
+      // to the caller that knows the effective risk (HostEffectOp.needsCheckpoint
+      // is false for shell).
+      expect(recorder.captures, 0);
+      expect(log, isNot(contains('checkpoint')));
+      // The host-effect record is still journaled before the effect runs.
+      expect(log, contains('journal'));
+    });
+
     test('appendHostEffect and hostEffectsForRun round-trip', () async {
       final dir = await Directory.systemTemp.createTemp('hive_host_effect_');
       final hive = await HiveJournal.open(dir.path);
