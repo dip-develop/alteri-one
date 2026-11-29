@@ -3,6 +3,8 @@
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
+import 'host_client.dart';
+
 /// A tool handler: runs a tool against JSON input and returns a JSON value.
 ///
 /// Input and output are JSON-compatible values only; extensions never receive
@@ -46,4 +48,7 @@ abstract interface class ExtensionContext {
 
   /// Declares a memory backend the host resolves through its registry.
   void provideMemoryBackend(MemoryBackendHandle backend);
+
+  /// The host-call surface (docs/spec/extensions.md, section 11.7; ADR-0030).
+  HostClient get host;
 }

@@ -1,9 +1,12 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:async';
+
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
 import 'extension.dart';
+import 'host_client.dart';
 
 /// Internal cancellation for one in-flight call.
 ///
@@ -34,6 +37,9 @@ final class ExtensionRuntime {
   final Map<StateTopic, OnEvent> _observers = <StateTopic, OnEvent>{};
   final Map<String, _CancelToken> _inflight = <String, _CancelToken>{};
 
+  /// The host-call channel the context exposes as `ctx.host` (ADR-0030).
+  final _FrameHostClient _host = _FrameHostClient();
+
   /// The memory backend handle, if the extension provided one.
   MemoryBackendHandle? memoryBackend;
 
@@ -47,18 +53,26 @@ final class ExtensionRuntime {
   ///
   /// A [CallFrame] runs the named tool and replies [CallResultFrame] or
   /// [CallErrorFrame]; a [CancelFrame] cancels the in-flight call with the same
-  /// id. Unknown kinds are ignored so a newer host does not break an older
-  /// extension. The frame arrives as a raw JSON map and is parsed into the
-  /// typed schemantic model (ADR-0022).
+  /// id. A [HostResultFrame]/[HostErrorFrame] completes the pending
+  /// host-call with the same id (ADR-0030). Unknown kinds are ignored so a
+  /// newer host does not break an older extension. The frame arrives as a raw
+  /// JSON map and is parsed into the typed schemantic model (ADR-0022).
   Future<void> handle(
     Map<String, Object?> frame,
     void Function(Map<String, Object?>) reply,
   ) async {
+    _host._bind(reply);
     switch (frame['kind']) {
       case callFrameKind:
         await _call(CallFrame.fromJson(frame), reply);
       case cancelFrameKind:
         _inflight[CancelFrame.fromJson(frame).id]?.cancel();
+      case hostResultFrameKind:
+        final result = HostResultFrame.fromJson(frame);
+        _host.completeResult(result.id, result.result);
+      case hostErrorFrameKind:
+        final error = HostErrorFrame.fromJson(frame);
+        _host.completeError(error.id, error.code, error.message);
       default:
         break;
     }
@@ -133,4 +147,104 @@ final class _Context implements ExtensionContext {
   @override
   void provideMemoryBackend(MemoryBackendHandle backend) =>
       _runtime.memoryBackend = backend;
+
+  @override
+  HostClient get host => _runtime._host;
+}
+
+/// The loaded-mode [HostClient]: it sends a [HostRequestFrame] over the host
+/// [SendPort] and completes the pending request when the matching
+/// [HostResultFrame]/[HostErrorFrame] arrives (ADR-0030).
+///
+/// The reply sink is bound on every [ExtensionRuntime.handle] call; a host-call
+/// is only ever made from inside a tool handler, which runs within `handle`, so
+/// the sink is set before a request is sent. The pending map supports concurrent
+/// calls: each request has its own correlation id.
+final class _FrameHostClient implements HostClient {
+  void Function(Map<String, Object?>)? _send;
+  int _nextId = 0;
+  final Map<String, Completer<Object?>> _pending =
+      <String, Completer<Object?>>{};
+
+  void _bind(void Function(Map<String, Object?>) send) {
+    _send = send;
+  }
+
+  void completeResult(String id, Object? result) {
+    _pending.remove(id)?.complete(result);
+  }
+
+  void completeError(String id, String code, String message) {
+    _pending.remove(id)?.completeError(HostCallException(code, message));
+  }
+
+  Future<Object?> _request(String op, Map<String, Object?> args) {
+    final send = _send;
+    if (send == null) {
+      return Future.error(
+        const HostCallException('failed', 'host channel is not ready'),
+      );
+    }
+    final id = 'h${_nextId++}';
+    final completer = Completer<Object?>();
+    _pending[id] = completer;
+    send(
+      HostRequestFrame(
+        kind: hostRequestFrameKind,
+        id: id,
+        op: op,
+        args: args,
+      ).toJson(),
+    );
+    return completer.future;
+  }
+
+  @override
+  Future<String> read(String path) async =>
+      await _request('read', {'path': path}) as String;
+
+  @override
+  Future<void> write(String path, String content) async {
+    await _request('write', {'path': path, 'content': content});
+  }
+
+  @override
+  Future<void> create(String path, String content) async {
+    await _request('create', {'path': path, 'content': content});
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    await _request('delete', {'path': path});
+  }
+
+  @override
+  Future<List<String>> list(String path) async =>
+      (await _request('list', {'path': path}) as List).cast<String>();
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) async =>
+      (await _request('search', {'path': path, 'query': query}) as List)
+          .cast<Map<String, Object?>>();
+
+  @override
+  Future<Map<String, Object?>> shell(List<String> argv) async =>
+      (await _request('shell', {'argv': argv}) as Map).cast<String, Object?>();
+
+  @override
+  Future<String> secret(String name) async =>
+      await _request('secret', {'name': name}) as String;
+
+  @override
+  Future<String> netGet(String uri) async =>
+      await _request('netGet', {'uri': uri}) as String;
+
+  @override
+  Future<String> memoryStore(Map<String, Object?> draft) async =>
+      await _request('memoryStore', {'draft': draft}) as String;
+
+  @override
+  Future<List<Map<String, Object?>>> memoryRecall(String query) async =>
+      (await _request('memoryRecall', {'query': query}) as List)
+          .cast<Map<String, Object?>>();
 }

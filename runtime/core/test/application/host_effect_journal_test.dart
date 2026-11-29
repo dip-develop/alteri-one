@@ -140,6 +140,24 @@ final class _LoggingFileSystem implements HostFileSystem {
     log.add('effect');
     writes++;
   }
+
+  @override
+  Future<void> create(String path, List<int> bytes) async {
+    log.add('effect');
+    writes++;
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    log.add('effect');
+  }
+
+  @override
+  Future<List<String>> list(String path) async => const [];
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) async =>
+      const [];
 }
 
 /// A [CheckpointRecorder] that records the capture in the shared [log].

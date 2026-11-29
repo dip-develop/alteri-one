@@ -34,6 +34,9 @@ final class FakeLoadedExtension implements LoadedExtension {
   int drainCount = 0;
   int killCount = 0;
 
+  /// The host-call port attached by [attachHostApi], if any.
+  HostCallPort? attachedHostApi;
+
   @override
   Future<Object?> call(
     String tool,
@@ -46,6 +49,9 @@ final class FakeLoadedExtension implements LoadedExtension {
 
   @override
   Future<void> kill() async => killCount++;
+
+  @override
+  void attachHostApi(HostCallPort? api) => attachedHostApi = api;
 }
 
 /// A [ExtensionTransport] that returns preset [LoadedExtension]s by uri, or a

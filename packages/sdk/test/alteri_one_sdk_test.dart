@@ -118,6 +118,126 @@ void main() {
     });
   });
 
+  group('ExtensionRuntime host client', () {
+    test('a host read emits host.request and awaits host.result', () async {
+      final runtime = ExtensionRuntime((ctx) {
+        ctx.tool(_spec('reader'), (input) => ctx.host.read('/data/a.txt'));
+      });
+      final replies = <Map<String, Object?>>[];
+      final call = runtime.handle({
+        'kind': 'call',
+        'id': 'c1',
+        'tool': 'reader',
+      }, replies.add);
+
+      final request = replies.firstWhere(
+        (m) => m['kind'] == hostRequestFrameKind,
+      );
+      expect(request['op'], 'read');
+      expect(request['args'], {'path': '/data/a.txt'});
+
+      await runtime.handle({
+        'kind': hostResultFrameKind,
+        'id': request['id'],
+        'result': 'hello',
+      }, replies.add);
+      await call;
+
+      expect(replies.firstWhere((m) => m['kind'] == callResultFrameKind), {
+        'kind': 'call.result',
+        'id': 'c1',
+        'output': 'hello',
+      });
+    });
+
+    test('host.error becomes a HostCallException', () async {
+      final runtime = ExtensionRuntime((ctx) {
+        ctx.tool(_spec('reader'), (input) async {
+          try {
+            return await ctx.host.read('/secret');
+          } on HostCallException catch (e) {
+            return 'err:${e.code}';
+          }
+        });
+      });
+      final replies = <Map<String, Object?>>[];
+      final call = runtime.handle({
+        'kind': 'call',
+        'id': 'c2',
+        'tool': 'reader',
+      }, replies.add);
+
+      final request = replies.firstWhere(
+        (m) => m['kind'] == hostRequestFrameKind,
+      );
+      await runtime.handle({
+        'kind': hostErrorFrameKind,
+        'id': request['id'],
+        'code': 'forbidden',
+        'message': 'no permission',
+      }, replies.add);
+      await call;
+
+      expect(replies.firstWhere((m) => m['kind'] == callResultFrameKind), {
+        'kind': 'call.result',
+        'id': 'c2',
+        'output': 'err:forbidden',
+      });
+    });
+
+    test('two concurrent host calls keep their own correlation ids', () async {
+      final runtime = ExtensionRuntime((ctx) {
+        ctx.tool(_spec('readA'), (input) => ctx.host.read('/a'));
+        ctx.tool(_spec('readB'), (input) => ctx.host.read('/b'));
+      });
+      final replies = <Map<String, Object?>>[];
+      final callA = runtime.handle({
+        'kind': 'call',
+        'id': 'ca',
+        'tool': 'readA',
+      }, replies.add);
+      final callB = runtime.handle({
+        'kind': 'call',
+        'id': 'cb',
+        'tool': 'readB',
+      }, replies.add);
+
+      final requests = replies
+          .where((m) => m['kind'] == hostRequestFrameKind)
+          .toList();
+      expect(requests, hasLength(2));
+      final reqA = requests.firstWhere(
+        (m) => (m['args'] as Map)['path'] == '/a',
+      );
+      final reqB = requests.firstWhere(
+        (m) => (m['args'] as Map)['path'] == '/b',
+      );
+      expect(reqA['id'], isNot(reqB['id']));
+
+      // Reply out of order: B first, then A.
+      await runtime.handle({
+        'kind': hostResultFrameKind,
+        'id': reqB['id'],
+        'result': 'B',
+      }, replies.add);
+      await runtime.handle({
+        'kind': hostResultFrameKind,
+        'id': reqA['id'],
+        'result': 'A',
+      }, replies.add);
+      await callA;
+      await callB;
+
+      expect(
+        replies.where((m) => m['kind'] == callResultFrameKind),
+        containsAll(<Map<String, Object?>>[
+          {'kind': 'call.result', 'id': 'ca', 'output': 'A'},
+          {'kind': 'call.result', 'id': 'cb', 'output': 'B'},
+        ]),
+      );
+    });
+  });
+
   group('runExtension (isolate round-trip)', () {
     test('hello then call.result over a real isolate', () async {
       final host = ReceivePort();

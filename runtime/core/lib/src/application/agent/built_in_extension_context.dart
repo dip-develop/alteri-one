@@ -6,6 +6,7 @@ import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 
 import '../../domain/cancel_token.dart';
 import '../../domain/ports/tool_port.dart';
+import '../host_api.dart';
 import 'tool_set.dart';
 
 /// The [ExtensionContext] a personal build hands to each built-in extension's
@@ -17,13 +18,19 @@ import 'tool_set.dart';
 /// `runExtension`; only the context differs. Observers and memory backends are
 /// collected too, but the observation wiring (M5 Step 12) and the memory
 /// backend registry (M5 Step 14) consume them in a later step.
+///
+/// The host-call surface is [host]: it defaults to a fail-closed client that
+/// refuses every call, so a built-in extension is denied until the composition
+/// root hands in a real [HostClient] (a [HostApiClient] over the extension's
+/// [HostApi], ADR-0030).
 final class BuiltInExtensionContext implements ExtensionContext {
-  /// Creates an empty context.
-  new();
+  /// Creates an empty context with the given [host], or a fail-closed one.
+  new({HostClient? host}) : _host = host ?? const _DenyHostClient();
 
   final List<_BuiltInTool> _tools = <_BuiltInTool>[];
   final Map<StateTopic, OnEvent> _observers = <StateTopic, OnEvent>{};
   final List<MemoryBackendHandle> _memoryBackends = <MemoryBackendHandle>[];
+  final HostClient _host;
 
   /// The tools registered so far, as a registry the daemon can serve.
   ToolRegistry get registry => _BuiltInToolRegistry(_tools);
@@ -34,6 +41,9 @@ final class BuiltInExtensionContext implements ExtensionContext {
   /// The memory backend handles provided so far.
   List<MemoryBackendHandle> get memoryBackends =>
       List.unmodifiable(_memoryBackends);
+
+  @override
+  HostClient get host => _host;
 
   @override
   void tool(ToolSpec spec, ToolHandler handler) {
@@ -49,6 +59,133 @@ final class BuiltInExtensionContext implements ExtensionContext {
   void provideMemoryBackend(MemoryBackendHandle backend) {
     _memoryBackends.add(backend);
   }
+}
+
+/// A [HostClient] that calls the core [HostApi] directly, with no frame
+/// transport (ADR-0030).
+///
+/// Built-in extensions run in the build's own isolate, so the host-call is a
+/// direct method call rather than a `host.request` frame. The JSON mapping is
+/// the same as the loaded path: [HostApi.dispatch] returns JSON-native values
+/// only, so no core object leaks to the extension. Exportable so the generated
+/// entry point can wrap an extension's [HostApi].
+final class HostApiClient implements HostClient {
+  /// Creates the client over [api].
+  new(this._api);
+
+  final HostApi _api;
+
+  /// Runs [op] and maps a core host-call exception to a [HostCallException], so
+  /// a built-in extension sees the same error type as a loaded one (ADR-0030).
+  Future<Object?> _invoke(String op, Map<String, Object?> args) async {
+    try {
+      return await _api.dispatch(op, args);
+    } on HostCallForbidden catch (error) {
+      throw HostCallException('forbidden', error.permission);
+    } on InvalidPathException catch (error) {
+      throw HostCallException('invalid_path', error.path);
+    } on InvalidRequestException catch (error) {
+      throw HostCallException('invalid_request', error.message);
+    } on ShellRejectedException catch (error) {
+      throw HostCallException('invalid_request', error.message);
+    } on Object catch (error) {
+      throw HostCallException('failed', '$error');
+    }
+  }
+
+  @override
+  Future<String> read(String path) async =>
+      await _invoke('read', {'path': path}) as String;
+
+  @override
+  Future<void> write(String path, String content) async {
+    await _invoke('write', {'path': path, 'content': content});
+  }
+
+  @override
+  Future<void> create(String path, String content) async {
+    await _invoke('create', {'path': path, 'content': content});
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    await _invoke('delete', {'path': path});
+  }
+
+  @override
+  Future<List<String>> list(String path) async =>
+      (await _invoke('list', {'path': path}) as List).cast<String>();
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) async =>
+      (await _invoke('search', {'path': path, 'query': query}) as List)
+          .cast<Map<String, Object?>>();
+
+  @override
+  Future<Map<String, Object?>> shell(List<String> argv) async =>
+      (await _invoke('shell', {'argv': argv}) as Map).cast<String, Object?>();
+
+  @override
+  Future<String> secret(String name) async =>
+      await _invoke('secret', {'name': name}) as String;
+
+  @override
+  Future<String> netGet(String uri) async =>
+      await _invoke('netGet', {'uri': uri}) as String;
+
+  @override
+  Future<String> memoryStore(Map<String, Object?> draft) async =>
+      await _invoke('memoryStore', {'draft': draft}) as String;
+
+  @override
+  Future<List<Map<String, Object?>>> memoryRecall(String query) async =>
+      (await _invoke('memoryRecall', {'query': query}) as List)
+          .cast<Map<String, Object?>>();
+}
+
+/// The fail-closed [HostClient] a built-in extension gets until the composition
+/// root hands in a real one: every call is refused (ADR-0030).
+final class _DenyHostClient implements HostClient {
+  const new();
+
+  Future<T> _refuse<T>() async =>
+      throw const HostCallException('forbidden', 'no host configured');
+
+  @override
+  Future<String> read(String path) => _refuse<String>();
+
+  @override
+  Future<void> write(String path, String content) => _refuse<void>();
+
+  @override
+  Future<void> create(String path, String content) => _refuse<void>();
+
+  @override
+  Future<void> delete(String path) => _refuse<void>();
+
+  @override
+  Future<List<String>> list(String path) => _refuse<List<String>>();
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) =>
+      _refuse<List<Map<String, Object?>>>();
+
+  @override
+  Future<Map<String, Object?>> shell(List<String> argv) =>
+      _refuse<Map<String, Object?>>();
+
+  @override
+  Future<String> secret(String name) => _refuse<String>();
+
+  @override
+  Future<String> netGet(String uri) => _refuse<String>();
+
+  @override
+  Future<String> memoryStore(Map<String, Object?> draft) => _refuse<String>();
+
+  @override
+  Future<List<Map<String, Object?>>> memoryRecall(String query) =>
+      _refuse<List<Map<String, Object?>>>();
 }
 
 /// The [ToolRegistry] over the tools a [BuiltInExtensionContext] collected.
