@@ -49,6 +49,7 @@ AgentDeps _deps({
   const FailClosedAgentConfig(),
   const PromptContextBuilder(),
   _boundary,
+  null,
 );
 
 void main() {

@@ -5,11 +5,13 @@ import '../../domain/ids.dart';
 import '../../domain/policy.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/llm_port.dart';
+import '../../domain/ports/transcript_port.dart';
 import 'agent_config.dart';
 import 'approval_service.dart';
 import 'context_builder.dart';
 import 'journaling_llm.dart';
 import 'tool_set.dart';
+import 'transcript_recorder.dart';
 import 'untrusted_wrap.dart';
 
 /// The collaborators of the agent loop (docs/spec/domain.md, section 9).
@@ -41,6 +43,14 @@ final class AgentDeps(
   /// The run's untrusted boundary, used to wrap untrusted tool output
   /// (docs/spec/prompts-config.md, section 13.2; ADR-0017).
   final UntrustedBoundary boundary,
+
+  /// Records the run's transcript, or `null` when the run has none
+  /// (docs/adr/0029-transcript-ownership.md).
+  ///
+  /// The loop calls it after appending an assistant turn and after a tool
+  /// batch. A `null` recorder (a chat run, or a test) leaves the transcript
+  /// seam unused and the loop behaves exactly as before.
+  final TranscriptRecorder? transcript,
 );
 
 /// Hands out [AgentDeps] for one run
@@ -66,6 +76,7 @@ final class AgentDepsFactory {
     this._approvals,
     this._config,
     this._context,
+    this._transcript,
   );
 
   /// The undecorated model provider.
@@ -88,6 +99,10 @@ final class AgentDepsFactory {
 
   /// Starting conversation.
   final ContextBuilder _context;
+
+  /// The transcript store, or `null` when the run has no transcript
+  /// (ADR-0029).
+  final TranscriptPort? _transcript;
 
   /// The journal every per-run decorator and the tool path write to.
   ///
@@ -115,14 +130,18 @@ final class AgentDepsFactory {
     RunId runId, {
     ApprovalService? approvals,
     UntrustedBoundary? boundary,
-  }) => AgentDeps(
-    JournalingLlm(_llm, _journal, runId),
-    _registry,
-    _journal,
-    _policy,
-    approvals ?? _approvals,
-    _config,
-    _context,
-    boundary ?? UntrustedBoundary.generate(),
-  );
+  }) {
+    final transcript = _transcript;
+    return AgentDeps(
+      JournalingLlm(_llm, _journal, runId),
+      _registry,
+      _journal,
+      _policy,
+      approvals ?? _approvals,
+      _config,
+      _context,
+      boundary ?? UntrustedBoundary.generate(),
+      transcript == null ? null : TranscriptRecorder(transcript, runId),
+    );
+  }
 }

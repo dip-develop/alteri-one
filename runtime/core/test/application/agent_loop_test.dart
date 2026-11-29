@@ -42,6 +42,7 @@ AgentDeps _deps({
   config ?? FakeConfig(),
   context ?? FakeContext(),
   boundary ?? _testBoundary,
+  null,
 );
 
 void main() {

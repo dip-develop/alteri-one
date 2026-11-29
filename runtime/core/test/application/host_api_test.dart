@@ -156,6 +156,25 @@ final class _FakeJournal implements JournalPort {
 
   @override
   Future<List<ApprovalRecord>> approvalsForRun(RunId runId) async => const [];
+
+  @override
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  }) async => 0;
+
+  @override
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId) async => const [];
+
+  @override
+  Future<void> putCheckpoint(Checkpoint checkpoint) async {}
+
+  @override
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId) async => const [];
+
+  @override
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId) async => null;
 }
 
 /// Builds a [HostApi] over fresh fakes, returned so a test can inspect them.
