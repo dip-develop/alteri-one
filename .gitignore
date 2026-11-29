@@ -5,7 +5,7 @@ pubspec.lock
 *.js.deps
 *.js.map
 .packages
-build/
+/build/
 pubspec_overrides_bak.yaml
 
 # Flutter
