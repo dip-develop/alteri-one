@@ -51,6 +51,11 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
       maxOutputTokens: run.budget.maxOutputTokens,
     );
     messages.add(turn.assistant);
+    // The transcript is a projection: it is written after the message is
+    // appended and its failure never changes the run (ADR-0029). The taint
+    // labels are copied by the recorder, so a later change does not mutate the
+    // entry.
+    await d.transcript?.record(turn.assistant, taints: run.taints);
     // Checked before branching: a cancel requested during the model call must
     // propagate rather than look like a completed run, and must arrive before
     // any tool of the turn runs (see the class documentation).
@@ -67,7 +72,9 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
     // `maxSteps`-exhausted path, leaving the loop silently would report the
     // budget outcome instead of the cancellation.
     run.cancel.throwIfCancelled();
-    messages.add(Message.toolResults(results));
+    final toolResults = Message.toolResults(results);
+    messages.add(toolResults);
+    await d.transcript?.record(toolResults, taints: run.taints);
   }
 
   run.cancel.throwIfCancelled();

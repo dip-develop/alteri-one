@@ -7,11 +7,16 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:hive_ce/hive.dart';
 
 import '../../domain/approval_record.dart';
+import '../../domain/checkpoint.dart';
 import '../../domain/ids.dart';
 import '../../domain/invocation.dart';
 import '../../domain/lifecycle_record.dart';
+import '../../domain/messages.dart';
 import '../../domain/model_call.dart';
+import '../../domain/policy.dart';
 import '../../domain/ports/journal_port.dart';
+import '../../domain/transcript.dart';
+import 'hive_transcript_store.dart';
 
 /// Hive-backed implementation of [JournalPort].
 ///
@@ -20,7 +25,7 @@ import '../../domain/ports/journal_port.dart';
 /// `seq` counter (docs/spec/storage.md, section 15.1). The `approvals` box
 /// holds one [ApprovalRecord] per approval request, keyed `appr:{id}`.
 final class HiveJournal implements JournalPort {
-  new _(this._meta, this._steps, this._approvals);
+  new _(this._meta, this._steps, this._approvals, this._transcripts);
 
   /// Kind discriminator for tool-invocation records.
   static const String _toolKind = 'tool';
@@ -48,19 +53,28 @@ final class HiveJournal implements JournalPort {
   /// section 15.4); until then it holds plaintext.
   final Box<String> _approvals;
 
+  /// The transcript, artifact, and checkpoint store (ADR-0029).
+  ///
+  /// The journal delegates the transcript and checkpoint methods to this one
+  /// store, so the daemon reads a run's transcript through the journal it
+  /// already holds and there is a single `artifacts` directory.
+  final HiveTranscriptStore _transcripts;
+
   /// Opens (or creates) a journal stored under [directory].
   static Future<HiveJournal> open(String directory) async {
     Hive.init(directory);
     final meta = await Hive.openBox<String>('meta');
     final steps = await Hive.openLazyBox<String>('steps');
     final approvals = await Hive.openBox<String>('approvals');
-    return HiveJournal._(meta, steps, approvals);
+    final transcripts = await HiveTranscriptStore.open(directory);
+    return HiveJournal._(meta, steps, approvals, transcripts);
   }
 
   Future<void> close() async {
     await _meta.close();
     await _steps.close();
     await _approvals.close();
+    await _transcripts.close();
   }
 
   int get _seq => int.parse(_meta.get('seq', defaultValue: '0')!);
@@ -434,4 +448,33 @@ final class HiveJournal implements JournalPort {
       granted: json['granted'] as bool?,
     );
   }
+
+  @override
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  }) => _transcripts.appendTranscript(runId, message, taints: taints);
+
+  @override
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId) =>
+      _transcripts.transcriptForRun(runId);
+
+  @override
+  Future<void> putCheckpoint(Checkpoint checkpoint) =>
+      _transcripts.putCheckpoint(checkpoint);
+
+  @override
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId) =>
+      _transcripts.checkpointsForRun(runId);
+
+  @override
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
+      _transcripts.checkpointById(runId, cpId);
+
+  /// The transcript store behind the transcript and checkpoint methods.
+  ///
+  /// Exposed so the composition root can register a [TranscriptPort] over the
+  /// same store the journal uses (ADR-0029).
+  HiveTranscriptStore get transcriptStore => _transcripts;
 }

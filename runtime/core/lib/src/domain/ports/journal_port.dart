@@ -4,10 +4,14 @@
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
 import '../approval_record.dart';
+import '../checkpoint.dart';
 import '../ids.dart';
 import '../invocation.dart';
 import '../lifecycle_record.dart';
+import '../messages.dart';
 import '../model_call.dart';
+import '../policy.dart';
+import '../transcript.dart';
 
 /// Port of the run journal (docs/spec/domain.md, section 8.5).
 ///
@@ -94,4 +98,27 @@ abstract interface class JournalPort {
 
   /// Returns all approval records of a run, oldest request first.
   Future<List<ApprovalRecord>> approvalsForRun(RunId runId);
+
+  /// Appends [message] to the transcript of [runId] and returns its `seq`
+  /// (docs/spec/storage.md, section 15.6; ADR-0029).
+  ///
+  /// The transcript is a projection for resume and compaction, not a gate.
+  /// [taints] are the labels active at this point; the store copies them.
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  });
+
+  /// Returns the transcript of [runId], in `seq` order.
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId);
+
+  /// Writes [checkpoint] and flushes it before returning (section 15.6).
+  Future<void> putCheckpoint(Checkpoint checkpoint);
+
+  /// Returns the checkpoints of [runId], oldest first.
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId);
+
+  /// Returns the checkpoint [cpId] of [runId], or `null` when it is unknown.
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId);
 }
