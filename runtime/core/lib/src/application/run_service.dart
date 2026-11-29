@@ -14,7 +14,10 @@ import '../domain/run_state.dart';
 import 'agent/agent_deps.dart';
 import 'agent/agent_loop.dart';
 import 'agent/approval_service.dart';
+import 'agent/composite_tool_registry.dart';
 import 'agent/run_result.dart';
+import 'agent/subtask_spawn_tool.dart';
+import 'agent/tool_set.dart';
 import 'approval/approval_outcome.dart';
 import 'approval/channel_approval_service.dart';
 import 'approval/serial_queue.dart';
@@ -101,7 +104,11 @@ final class RunService {
       runId: run.id,
       queue: SerialQueue(),
     );
-    final deps = _deps.forRun(run.id, approvals: approvals);
+    final deps = _deps.forRun(
+      run.id,
+      approvals: approvals,
+      registry: _registryFor(run, approvals),
+    );
 
     // The error that is on its way out of `run`. A `bloc.close` failure must
     // never replace it (see the `finally` below).
@@ -339,6 +346,55 @@ final class RunService {
   }
 
   static RunBloc _newRunBloc(RunId runId) => RunBloc(runId: runId);
+
+  /// The tool registry for [run]: the base registry, plus the built-in
+  /// `task__spawn` slice for a `task` run (docs/spec/task-mode.md, section
+  /// 29.4). A chat or resident run gets the base registry unchanged, so the
+  /// tool is never offered outside a task.
+  ToolRegistry _registryFor(Run run, ApprovalService approvals) {
+    if (run.mode != RunMode.task) return _deps.registry;
+    return CompositeToolRegistry([
+      _deps.registry,
+      SubtaskToolRegistry(
+        parent: run,
+        runner: _subtaskRunner(approvals),
+        approvals: approvals,
+        ledger: BudgetLedger(run.budget),
+      ),
+    ]);
+  }
+
+  /// Builds the production [SubtaskRunner]: it drives the agent loop on the
+  /// child run with the parent's approval channel, so a subtask's approval
+  /// request reaches the owner through the parent (section 29.4). The child
+  /// gets its own `task__spawn` slice, so nesting works up to the depth cap.
+  SubtaskRunner _subtaskRunner(ApprovalService approvals) {
+    return (SubtaskRequest request, Run child) async {
+      final registry = CompositeToolRegistry([
+        _deps.registry,
+        SubtaskToolRegistry(
+          parent: child,
+          runner: _subtaskRunner(approvals),
+          approvals: approvals,
+          ledger: BudgetLedger(child.budget),
+        ),
+      ]);
+      final deps = _deps.forRun(
+        child.id,
+        approvals: approvals,
+        registry: registry,
+      );
+      final RunResult result = await runAgent(child, deps);
+      return switch (result) {
+        RunCompleted(:final text) => SubtaskOutcome(
+          text,
+          Set.of(child.taints),
+          true,
+        ),
+        RunBudgetExceeded() => SubtaskOutcome('', Set.of(child.taints), false),
+      };
+    };
+  }
 }
 
 /// Bridges an approval request to [RunBloc], [ApprovalsBloc], the journal,

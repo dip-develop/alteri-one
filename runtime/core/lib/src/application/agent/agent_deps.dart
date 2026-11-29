@@ -109,6 +109,12 @@ final class AgentDepsFactory {
   /// The same instance across runs, so the `seq` counter is shared.
   JournalPort get journal => _journal;
 
+  /// The base tool registry the factory hands to a run that gets no override.
+  ///
+  /// The run service composes the per-run `task__spawn` slice on top of this
+  /// for a `task` run (docs/spec/task-mode.md, section 29.4).
+  ToolRegistry get registry => _registry;
+
   /// The default owner approval service of a run that gets none.
   ///
   /// The application service passes a per-run bridge to [forRun]; the bridge
@@ -126,15 +132,21 @@ final class AgentDepsFactory {
   ///
   /// [boundary] replaces the boundary of this run and is a test seam: in
   /// production one secure boundary is generated per run (ADR-0017).
+  ///
+  /// [registry] replaces the base tool registry for this run only; the run
+  /// service passes a composite that adds the `task__spawn` slice for a `task`
+  /// run (docs/spec/task-mode.md, section 29.4). When it is `null` the base
+  /// registry is used.
   AgentDeps forRun(
     RunId runId, {
     ApprovalService? approvals,
     UntrustedBoundary? boundary,
+    ToolRegistry? registry,
   }) {
     final transcript = _transcript;
     return AgentDeps(
       JournalingLlm(_llm, _journal, runId),
-      _registry,
+      registry ?? _registry,
       _journal,
       _policy,
       approvals ?? _approvals,
