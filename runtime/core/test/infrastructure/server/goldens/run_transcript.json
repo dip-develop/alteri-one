@@ -1,0 +1,1 @@
+{"run_id":"run-1","entries":[{"seq":1,"role":"user","text":"list the files","tool_calls":[],"tool_results":[],"taints":["web"],"at":"2026-01-01T12:00:00.000Z"},{"seq":2,"role":"assistant","text":"","tool_calls":[{"id":"call-1","name":"workspace__list","input":{"path":"."},"malformed":false,"reason":null}],"tool_results":[],"taints":[],"at":"2026-01-01T12:00:00.000Z"}]}

@@ -218,6 +218,90 @@ void main() {
     });
   });
 
+  group('GET /v1/runs/{id}/transcript', () {
+    test('returns the transcript (golden)', () async {
+      final runs = FakeRunResource(initial: [seededRun()]);
+      runs.seedTranscript('run-1', [
+        TranscriptEntryView(
+          seq: 1,
+          role: 'user',
+          text: 'list the files',
+          toolCalls: const [],
+          toolResults: const [],
+          taints: const ['web'],
+          at: createdAt.toIso8601String(),
+        ),
+        TranscriptEntryView(
+          seq: 2,
+          role: 'assistant',
+          text: '',
+          toolCalls: const [
+            {
+              'id': 'call-1',
+              'name': 'workspace__list',
+              'input': {'path': '.'},
+              'malformed': false,
+              'reason': null,
+            },
+          ],
+          toolResults: const [],
+          taints: const [],
+          at: createdAt.toIso8601String(),
+        ),
+      ]);
+      final api = newApi(runs: runs);
+
+      final response = await api.handler(
+        req('GET', 'v1/runs/run-1/transcript', token: 'full'),
+      );
+
+      expect(response.statusCode, 200);
+      await expectGolden(response, 'run_transcript.json');
+    });
+
+    test('a token without read.io scope gets 403', () async {
+      final runs = FakeRunResource(initial: [seededRun()]);
+      final api = newApi(runs: runs);
+
+      // `read` covers state but not tool inputs and outputs (section 16.2).
+      final response = await api.handler(
+        req('GET', 'v1/runs/run-1/transcript', token: 'read'),
+      );
+
+      expect(response.statusCode, 403);
+    });
+
+    test('a missing token gets 401', () async {
+      final api = newApi(runs: FakeRunResource(initial: [seededRun()]));
+
+      final response = await api.handler(
+        req('GET', 'v1/runs/run-1/transcript'),
+      );
+
+      expect(response.statusCode, 401);
+    });
+
+    test('an unknown id is 404', () async {
+      final api = newApi(runs: FakeRunResource());
+
+      final response = await api.handler(
+        req('GET', 'v1/runs/ghost/transcript', token: 'full'),
+      );
+
+      expect(response.statusCode, 404);
+    });
+
+    test('an absent runs port is 404', () async {
+      final api = newApi();
+
+      final response = await api.handler(
+        req('GET', 'v1/runs/run-1/transcript', token: 'full'),
+      );
+
+      expect(response.statusCode, 404);
+    });
+  });
+
   group('POST /v1/runs/{id}:action', () {
     test(':cancel moves a running run to cancelled', () async {
       final runs = FakeRunResource(initial: [seededRun()]);
@@ -615,12 +699,17 @@ final class FakeRunResource implements RunResourcePort {
   }
 
   final Map<String, RunView> _runs = {};
+  final Map<String, List<TranscriptEntryView>> _transcripts = {};
   final List<RunCreateRequest> created = [];
   int _next = 1;
   RunState? lastStateFilter;
   int? lastLimit;
 
   RunState? stateOf(String id) => _runs[id]?.state;
+
+  /// Seeds the transcript returned for [id].
+  void seedTranscript(String id, List<TranscriptEntryView> entries) =>
+      _transcripts[id] = entries;
 
   @override
   Future<RunView> createRun(RunCreateRequest request) async {
@@ -652,6 +741,16 @@ final class FakeRunResource implements RunResourcePort {
 
   @override
   Future<RunView?> getRun(String id) async => _runs[id];
+
+  @override
+  Future<TranscriptView?> getTranscript(String id) async {
+    final view = _runs[id];
+    if (view == null) return null;
+    return TranscriptView(
+      runId: view.id,
+      entries: _transcripts[id] ?? const [],
+    );
+  }
 
   @override
   Future<RunActionResult> cancelRun(String id) => _apply(id, RunEvent.cancel);
