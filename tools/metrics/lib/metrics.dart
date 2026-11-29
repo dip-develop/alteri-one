@@ -444,6 +444,7 @@ Future<MetricResult> _measureToolCallOverhead() async {
       config,
       const PromptContextBuilder(),
       UntrustedBoundary.fromHex('00000000000000000000000000000000'),
+      null,
     );
     final run = Run(
       id: RunId('run-1'),
@@ -638,6 +639,32 @@ final class _NullJournal implements JournalPort {
   Future<ApprovalRecord?> approvalById(ApprovalId id) async => null;
   @override
   Future<List<ApprovalRecord>> approvalsForRun(RunId runId) async => const [];
+  @override
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  }) async => 0;
+  @override
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId) async => const [];
+  @override
+  Future<void> putCheckpoint(Checkpoint checkpoint) async {}
+  @override
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId) async => const [];
+  @override
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId) async => null;
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) async => 0;
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) async =>
+      const [];
 }
 
 /// Writes the report to [jsonPath] and [markdownPath] and prints a summary.

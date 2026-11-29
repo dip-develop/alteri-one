@@ -8,6 +8,7 @@ import 'package:hive_ce/hive.dart';
 
 import '../../domain/approval_record.dart';
 import '../../domain/checkpoint.dart';
+import '../../domain/host_effect.dart';
 import '../../domain/ids.dart';
 import '../../domain/invocation.dart';
 import '../../domain/lifecycle_record.dart';
@@ -38,6 +39,9 @@ final class HiveJournal implements JournalPort {
 
   /// Kind discriminator for denied extension host-call records.
   static const String _hostCallKind = 'host_call';
+
+  /// Kind discriminator for host-effect records (invariant 5).
+  static const String _hostEffectKind = 'host_effect';
 
   /// Metadata box (sequence counter).
   final Box<String> _meta;
@@ -447,6 +451,53 @@ final class HiveJournal implements JournalPort {
       tool: json['tool'] as String?,
       granted: json['granted'] as bool?,
     );
+  }
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) async {
+    final seq = await _nextSeq();
+    final record = <String, Object?>{
+      'v': 1,
+      'kind': _hostEffectKind,
+      'seq': seq,
+      'runId': runId.value,
+      'op': op.name,
+      'path': path,
+      'risk': risk.name,
+      'beforeHash': beforeHash,
+      'afterHash': afterHash,
+      'at': DateTime.now().toUtc().toIso8601String(),
+    };
+    // Written and flushed before the effect runs (invariant 5); a failure
+    // propagates so the caller never reaches the effect (fail-closed).
+    await _steps.put(_key(runId, seq), jsonEncode(record));
+    await _steps.flush();
+    return seq;
+  }
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) async {
+    final records = await _recordsForRun(runId, _hostEffectKind);
+    return [
+      for (final json in records)
+        HostEffectRecord(
+          json['seq'] as int,
+          RunId(json['runId'] as String),
+          HostEffectOp.values.byName(json['op'] as String),
+          json['path'] as String,
+          Risk.values.byName(json['risk'] as String),
+          DateTime.parse(json['at'] as String),
+          json['beforeHash'] as String?,
+          json['afterHash'] as String?,
+        ),
+    ];
   }
 
   @override

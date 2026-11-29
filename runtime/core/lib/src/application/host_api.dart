@@ -3,10 +3,12 @@
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
+import '../domain/host_effect.dart';
 import '../domain/ids.dart';
 import '../domain/memory.dart';
 import '../domain/ports/journal_port.dart';
 import '../domain/ports/memory_port.dart';
+import 'host_effect_journal.dart';
 
 /// The permissions an extension may exercise, computed once at load as the
 /// intersection `manifest.permissions ∩ extensions/<id>.yaml`
@@ -132,6 +134,7 @@ final class HostApi {
     required this.net,
     required this.memory,
     required this.journal,
+    this.hostEffects,
   });
 
   /// The effective permission set, fixed at load.
@@ -154,6 +157,15 @@ final class HostApi {
 
   /// The journal that records denied host-calls.
   final JournalPort journal;
+
+  /// Journals each mutating operation before it runs (invariant 5), or `null`
+  /// when the extension's host-calls are not journalled (a test or a run
+  /// without the task seam).
+  ///
+  /// When set, a mutating operation writes its host-effect record (and, for a
+  /// write-class op, takes a checkpoint) before the effect; a journaling
+  /// failure aborts the effect (fail-closed).
+  final HostEffectJournal? hostEffects;
 
   /// Returns the secret named [name] to the caller.
   ///
@@ -180,10 +192,19 @@ final class HostApi {
 
   /// Writes [bytes] to the file at [path].
   ///
-  /// Requires `host.fs:<path>`.
+  /// Requires `host.fs:<path>`. The write is journalled (and a checkpoint is
+  /// taken) before the file changes; if journaling fails the file is untouched.
   Future<void> writeFile(String path, List<int> bytes) async {
     final permission = 'host.fs:$path';
     await _authorize('writeFile', permission);
+    final effects = hostEffects;
+    if (effects != null) {
+      await effects.record(
+        op: HostEffectOp.write,
+        path: path,
+        risk: Risk.write,
+      );
+    }
     await files.write(path, bytes);
   }
 

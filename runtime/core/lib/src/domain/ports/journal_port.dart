@@ -5,6 +5,7 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
 import '../approval_record.dart';
 import '../checkpoint.dart';
+import '../host_effect.dart';
 import '../ids.dart';
 import '../invocation.dart';
 import '../lifecycle_record.dart';
@@ -121,4 +122,22 @@ abstract interface class JournalPort {
 
   /// Returns the checkpoint [cpId] of [runId], or `null` when it is unknown.
   Future<Checkpoint?> checkpointById(RunId runId, String cpId);
+
+  /// Appends a host-effect record for [runId] and flushes it before returning
+  /// (invariant 5: the journal is written before any side effect).
+  ///
+  /// Returns the record's `seq`. [beforeHash] is the hash of the affected file
+  /// captured before a mutation; [afterHash] is `null` until the effect
+  /// completes.
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  });
+
+  /// Returns the host-effect records of [runId], in `seq` order.
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId);
 }
