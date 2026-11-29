@@ -4,10 +4,15 @@
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
 import '../approval_record.dart';
+import '../checkpoint.dart';
+import '../host_effect.dart';
 import '../ids.dart';
 import '../invocation.dart';
 import '../lifecycle_record.dart';
+import '../messages.dart';
 import '../model_call.dart';
+import '../policy.dart';
+import '../transcript.dart';
 
 /// Port of the run journal (docs/spec/domain.md, section 8.5).
 ///
@@ -94,4 +99,45 @@ abstract interface class JournalPort {
 
   /// Returns all approval records of a run, oldest request first.
   Future<List<ApprovalRecord>> approvalsForRun(RunId runId);
+
+  /// Appends [message] to the transcript of [runId] and returns its `seq`
+  /// (docs/spec/storage.md, section 15.6; ADR-0029).
+  ///
+  /// The transcript is a projection for resume and compaction, not a gate.
+  /// [taints] are the labels active at this point; the store copies them.
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  });
+
+  /// Returns the transcript of [runId], in `seq` order.
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId);
+
+  /// Writes [checkpoint] and flushes it before returning (section 15.6).
+  Future<void> putCheckpoint(Checkpoint checkpoint);
+
+  /// Returns the checkpoints of [runId], oldest first.
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId);
+
+  /// Returns the checkpoint [cpId] of [runId], or `null` when it is unknown.
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId);
+
+  /// Appends a host-effect record for [runId] and flushes it before returning
+  /// (invariant 5: the journal is written before any side effect).
+  ///
+  /// Returns the record's `seq`. [beforeHash] is the hash of the affected file
+  /// captured before a mutation; [afterHash] is `null` until the effect
+  /// completes.
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  });
+
+  /// Returns the host-effect records of [runId], in `seq` order.
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId);
 }

@@ -16,6 +16,7 @@ import '../../application/approval/approval_channel.dart';
 import '../../application/approvals_bloc.dart';
 import '../../application/config/profile_loader.dart';
 import '../../application/extensions_bloc.dart';
+import '../../application/host_api.dart';
 import '../../application/memory_backend_registry.dart';
 import '../../application/run_service.dart';
 import '../../application/state_publisher.dart';
@@ -176,6 +177,7 @@ final class Daemon {
     ToolRegistry? toolRegistry,
     List<MemoryBackendHandle> memoryBackends = const <MemoryBackendHandle>[],
     MemoryBackendPortResolver? memoryBackendResolver,
+    HostApiFactory? hostApiFactory,
     StopSignal? stopSignal,
   }) async {
     if (_started) throw StateError('The daemon is already started');
@@ -200,6 +202,13 @@ final class Daemon {
         await getIt.unregister<ToolRegistry>();
       }
       getIt.registerSingleton<ToolRegistry>(toolRegistry);
+    }
+    // Install the host-call factory before any extension is loaded, so a loaded
+    // extension's transport gets a per-extension HostApi attached at register
+    // time (ADR-0030). Null leaves every host-call fail-closed (forbidden).
+    final factory = hostApiFactory;
+    if (factory != null) {
+      getIt<ExtensionsBloc>().useHostApiFactory(factory);
     }
 
     final service = getIt<RunService>();

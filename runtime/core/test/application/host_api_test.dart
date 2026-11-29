@@ -1,6 +1,8 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:io';
+
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
@@ -39,6 +41,24 @@ final class _FakeFileSystem implements HostFileSystem {
     writes++;
     _files[path] = bytes;
   }
+
+  @override
+  Future<void> create(String path, List<int> bytes) async {
+    writes++;
+    _files[path] = bytes;
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    _files.remove(path);
+  }
+
+  @override
+  Future<List<String>> list(String path) async => _files.keys.toList();
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) async =>
+      const [];
 }
 
 /// A [HostNet] returning a fixed body, counting calls.
@@ -156,6 +176,39 @@ final class _FakeJournal implements JournalPort {
 
   @override
   Future<List<ApprovalRecord>> approvalsForRun(RunId runId) async => const [];
+
+  @override
+  Future<int> appendTranscript(
+    RunId runId,
+    Message message, {
+    required Set<UntrustedSource> taints,
+  }) async => 0;
+
+  @override
+  Future<List<TranscriptEntry>> transcriptForRun(RunId runId) async => const [];
+
+  @override
+  Future<void> putCheckpoint(Checkpoint checkpoint) async {}
+
+  @override
+  Future<List<Checkpoint>> checkpointsForRun(RunId runId) async => const [];
+
+  @override
+  Future<Checkpoint?> checkpointById(RunId runId, String cpId) async => null;
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) async => 0;
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) async =>
+      const [];
 }
 
 /// Builds a [HostApi] over fresh fakes, returned so a test can inspect them.
@@ -399,5 +452,179 @@ void main() {
     expect(permissions.grants('net:api.example.com'), isTrue);
     expect(permissions.grants('net:sub.api.example.com'), isFalse);
     expect(permissions.grants('net:other.example.com'), isFalse);
+  });
+
+  group('HostApi file-system ops', () {
+    test('readText is allowed with a covering host.fs root', () async {
+      final h = _build(
+        permissions: {'host.fs:/data'},
+        files: {
+          '/data/a.txt': [104, 105],
+        },
+      );
+
+      expect(await h.api.readText('/data/a.txt'), 'hi');
+      expect(h.files.reads, 1);
+      expect(h.journal.hostCallDenials, isEmpty);
+    });
+
+    test('readText is denied for a sibling path and is journalled', () async {
+      final h = _build(permissions: {'host.fs:/data'});
+
+      await expectLater(
+        h.api.readText('/data2/a.txt'),
+        throwsA(isA<HostCallForbidden>()),
+      );
+      expect(h.files.reads, 0);
+      expect(h.journal.hostCallDenials, [
+        'weather readText host.fs:/data2/a.txt',
+      ]);
+    });
+
+    test('writeText and createText are journalled and allowed', () async {
+      final h = _build(permissions: {'host.fs:/data'});
+
+      await h.api.writeText('/data/out.txt', 'hello');
+      await h.api.createText('/data/new.txt', 'x');
+
+      expect(h.files.writes, 2);
+      expect(h.journal.hostCallDenials, isEmpty);
+    });
+
+    test(
+      'delete is denied without a covering root and is journalled',
+      () async {
+        final h = _build(permissions: {'host.fs:/data'});
+
+        await expectLater(
+          h.api.delete('/etc/passwd'),
+          throwsA(isA<HostCallForbidden>()),
+        );
+        expect(h.journal.hostCallDenials, [
+          'weather delete host.fs:/etc/passwd',
+        ]);
+      },
+    );
+
+    test('list and search are allowed with a covering root', () async {
+      final h = _build(permissions: {'host.fs:/data'});
+
+      expect(await h.api.list('/data'), isA<List<String>>());
+      expect(await h.api.search('/data', 'needle'), isEmpty);
+      expect(h.journal.hostCallDenials, isEmpty);
+    });
+
+    test('host.fs subtree grant covers children but not siblings', () {
+      final permissions = EffectivePermissions(const {'host.fs:/data'});
+      expect(permissions.grantsFs('/data'), isTrue);
+      expect(permissions.grantsFs('/data/a/b.txt'), isTrue);
+      expect(permissions.grantsFs('/data2'), isFalse);
+      expect(permissions.grantsFs('/etc/passwd'), isFalse);
+    });
+  });
+
+  group('HostApi shell', () {
+    test('shell is denied by default and is journalled', () async {
+      final h = _build();
+
+      await expectLater(
+        h.api.shellRun(const ['echo', 'hi']),
+        throwsA(isA<HostCallForbidden>()),
+      );
+      expect(h.journal.hostCallDenials, ['weather shell host.shell']);
+    });
+
+    test('shell runs argv through the HostShell seam when granted', () async {
+      final shell = RecordingHostShell(
+        result: const {'exitCode': 0, 'stdout': 'hi\n'},
+      );
+      final api = HostApi(
+        permissions: EffectivePermissions(const {'host.shell'}),
+        extensionId: 'workspace',
+        secrets: _FakeSecretStore(const {}),
+        files: _FakeFileSystem(),
+        net: _FakeNet(''),
+        memory: _FakeMemory(),
+        journal: _FakeJournal(),
+        shell: shell,
+      );
+
+      final result = await api.shellRun(const ['echo', 'hi']);
+
+      expect(result['stdout'], 'hi\n');
+      expect(shell.calls, [
+        ['echo', 'hi'],
+      ]);
+    });
+
+    test('shell rejects a metacharacter before running', () async {
+      final shell = RecordingHostShell();
+      final api = HostApi(
+        permissions: EffectivePermissions(const {'host.shell'}),
+        extensionId: 'workspace',
+        secrets: _FakeSecretStore(const {}),
+        files: _FakeFileSystem(),
+        net: _FakeNet(''),
+        memory: _FakeMemory(),
+        journal: _FakeJournal(),
+        shell: shell,
+      );
+
+      await expectLater(
+        api.shellRun(const ['echo', 'a;b']),
+        throwsA(isA<ShellRejectedException>()),
+      );
+      expect(shell.calls, isEmpty, reason: 'the effect must not run');
+    });
+
+    test('dispatch maps an unknown op to InvalidRequestException', () async {
+      final h = _build();
+
+      await expectLater(
+        h.api.dispatch('bogus', const {}),
+        throwsA(isA<InvalidRequestException>()),
+      );
+    });
+  });
+
+  group('resolveHostWorkspacePath', () {
+    test('rejects a parent-directory escape', () async {
+      final dir = await Directory.systemTemp.createTemp('host_fs_');
+      addTearDown(() => dir.delete(recursive: true));
+
+      expect(
+        () => resolveHostWorkspacePath(root: dir.path, path: '../etc/passwd'),
+        throwsA(isA<InvalidPathException>()),
+      );
+    });
+
+    test('rejects a symlink escape', () async {
+      final root = await Directory.systemTemp.createTemp('host_fs_root_');
+      final outside = await Directory.systemTemp.createTemp('host_fs_out_');
+      addTearDown(() async {
+        await root.delete(recursive: true);
+        await outside.delete(recursive: true);
+      });
+      await Link('${root.path}/escape').create(outside.path);
+
+      expect(
+        () => resolveHostWorkspacePath(
+          root: root.path,
+          path: 'escape/secret.txt',
+        ),
+        throwsA(isA<InvalidPathException>()),
+      );
+    });
+
+    test('allows a path within the root', () async {
+      final dir = await Directory.systemTemp.createTemp('host_fs_');
+      addTearDown(() => dir.delete(recursive: true));
+
+      final resolved = resolveHostWorkspacePath(
+        root: dir.path,
+        path: 'sub/a.txt',
+      );
+      expect(resolved, startsWith(dir.path));
+    });
   });
 }

@@ -90,6 +90,7 @@ void main() {
       ToolRegistry? registry,
       PolicyGate? policy,
       ApprovalService? approval,
+      TranscriptPort? transcript,
     }) => AgentDepsFactory(
       llm,
       registry ?? FakeRegistry((_) => ToolSet(const [])),
@@ -98,6 +99,7 @@ void main() {
       approval ?? FakeApprovals(false),
       const FailClosedAgentConfig(),
       const PromptContextBuilder(),
+      transcript,
     );
 
     test('binds a completed run to RunBloc and publishes run.started and '
@@ -127,6 +129,35 @@ void main() {
       final finished = runs.last as RunFinished;
       expect(finished.result, 'all done');
       expect(finished.runId, 'run-1');
+    });
+
+    test('records the transcript through the run', () async {
+      final transcript = FakeTranscriptStore();
+      final tool = FakeTool(fakeSpec('echo'), output: 'tool-out');
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) {
+          return _toolTurn([_call('c1', 'ext__echo')]);
+        }
+        return _finalTurn('done');
+      });
+
+      await service(
+        deps: factory(
+          llm: llm,
+          transcript: transcript,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+        ),
+        factory: (id) => RunBloc(runId: id),
+      ).run(fakeRun());
+      await _settle();
+
+      final entries = transcript.entriesFor(RunId('run-1'));
+      // One assistant turn with the tool call, one tool-results message, and
+      // the final assistant turn.
+      expect(entries, hasLength(3));
+      expect(entries.first.message.role, MessageRole.assistant);
+      expect(entries[1].message.role, MessageRole.tool);
+      expect(entries.last.message.text, 'done');
     });
 
     test('publishes run.started with the profile', () async {

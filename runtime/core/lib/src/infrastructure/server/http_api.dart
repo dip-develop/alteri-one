@@ -33,9 +33,10 @@ import 'sse.dart';
 /// (section 16.2). The resource logic lives behind the [RunResourcePort],
 /// [ApprovalResourcePort], and [ExtensionResourcePort] seams so the routes do
 /// not depend on the concrete application services; the daemon composition
-/// (Step 9) supplies the adapters. The `transcript` and `invocations/{seq}/io`
-/// routes (`read.io`) are a later step and are intentionally absent; the
-/// extension `:load`/`:unload` routes (`admin`) are added in M5 Step 16.
+/// (Step 9) supplies the adapters. The `transcript` route (`read.io`) is added
+/// in M6 Step 4; the `invocations/{seq}/io` route (`read.io`) is a later step
+/// and is intentionally absent; the extension `:load`/`:unload` routes
+/// (`admin`) are added in M5 Step 16.
 ///
 /// Step 7 adds the SSE transport (section 16.4): `GET /v1/events` (scope
 /// `read`) replays journalled lifecycle events after `since`/`Last-Event-ID`
@@ -284,6 +285,16 @@ final class HttpApi {
     final id = colon < 0 ? last : last.substring(0, colon);
     final action = colon < 0 ? null : last.substring(colon + 1);
     if (action == null) {
+      // `v1/runs/{id}/transcript` (scope `read.io`).
+      if (segments.length == 4 && segments[3] == 'transcript') {
+        if (method == 'GET') {
+          return await _getTranscript(request, runs, id);
+        }
+        return _text(404, 'not found');
+      }
+      if (segments.length > 3) {
+        return _text(404, 'not found');
+      }
       if (method == 'GET') {
         return await _getRun(request, runs, id);
       }
@@ -352,6 +363,26 @@ final class HttpApi {
       return _text(404, ApiErrorCode.runNotFound);
     }
     return _json(200, view.toJson());
+  }
+
+  /// Handles `GET /v1/runs/{id}/transcript` (section 16.3, scope `read.io`):
+  /// the run's messages, assistant turns, and tool results in `seq` order.
+  ///
+  /// An unknown run id is a 404. The `read.io` scope is required because the
+  /// transcript may hold personal data in tool inputs and outputs
+  /// (section 16.2).
+  Future<Response> _getTranscript(
+    Request request,
+    RunResourcePort runs,
+    String id,
+  ) async {
+    final denied = _authorize(request, Scope.readIo);
+    if (denied != null) return denied;
+    final transcript = await runs.getTranscript(id);
+    if (transcript == null) {
+      return _text(404, ApiErrorCode.runNotFound);
+    }
+    return _json(200, transcript.toJson());
   }
 
   Future<Response> _runAction(

@@ -1,0 +1,268 @@
+// Copyright 2026 The AlteriOne Authors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// The `dart:io`-backed host file-system, shell, and host-API factory
+/// (docs/spec/extensions.md, section 11.7; ADR-0030).
+///
+/// Path-safety lives here, never in the extension: every path is resolved
+/// against the run's root and rejected if it escapes through `..` or a symlink.
+/// The application layer depends on the [HostFileSystem]/[HostShell]/
+/// [HostApiFactory] seams; this file is the only place that imports `dart:io`
+/// for the host-call channel.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../../application/host_api.dart';
+import '../../domain/ports/journal_port.dart';
+import '../../domain/ports/memory_port.dart';
+
+/// Resolves [path] against [root], rejecting any escape.
+///
+/// The path must not contain a `..` segment and, once resolved (following
+/// symlinks), must stay within [root]. A relative [path] is joined to [root];
+/// an absolute [path] is used as-is but still confined to [root]. Throws
+/// [InvalidPathException] on any escape. The root itself is resolved first, so
+/// a symlinked root is handled correctly.
+String resolveHostWorkspacePath({required String root, required String path}) {
+  if (_hasParentSegment(path)) {
+    throw InvalidPathException(path);
+  }
+  final rootResolved = _canonicalize(root);
+  final candidate = path.startsWith('/') ? path : '$rootResolved/$path';
+  final resolved = _canonicalize(candidate);
+  if (resolved != rootResolved && !resolved.startsWith('$rootResolved/')) {
+    throw InvalidPathException(path);
+  }
+  return resolved;
+}
+
+bool _hasParentSegment(String path) {
+  for (final segment in path.split(RegExp(r'[/\\]'))) {
+    if (segment == '..') return true;
+  }
+  return false;
+}
+
+/// Resolves [path] to an absolute path with symlinks followed.
+///
+/// `dart:io` has no canonicalize, so a non-existent path is resolved by
+/// canonicalizing its nearest existing ancestor and re-appending the missing
+/// segments. This is what makes a symlink escape detectable even when the leaf
+/// does not exist yet.
+String _canonicalize(String path) {
+  final file = File(path);
+  try {
+    return file.resolveSymbolicLinksSync();
+  } on FileSystemException {
+    final parent = file.parent.path;
+    if (parent == path || parent.isEmpty || parent == '.') {
+      return file.absolute.path;
+    }
+    return '${_canonicalize(parent)}/${_basename(path)}';
+  }
+}
+
+String _basename(String path) {
+  final trimmed = path.endsWith('/')
+      ? path.substring(0, path.length - 1)
+      : path;
+  final index = trimmed.lastIndexOf('/');
+  return index < 0 ? trimmed : trimmed.substring(index + 1);
+}
+
+/// The production [HostFileSystem], confined to [root] (ADR-0030).
+final class DaemonHostFileSystem implements HostFileSystem {
+  /// Creates the file system rooted at [root].
+  new(this.root);
+
+  /// The run's workspace root every path is resolved against.
+  final String root;
+
+  String _resolve(String path) =>
+      resolveHostWorkspacePath(root: root, path: path);
+
+  @override
+  Future<List<int>> read(String path) => File(_resolve(path)).readAsBytes();
+
+  @override
+  Future<void> write(String path, List<int> bytes) =>
+      File(_resolve(path)).writeAsBytes(bytes);
+
+  @override
+  Future<void> create(String path, List<int> bytes) async {
+    final file = File(_resolve(path));
+    if (file.existsSync()) {
+      throw StateError('file already exists: $path');
+    }
+    await file.writeAsBytes(bytes);
+  }
+
+  @override
+  Future<void> delete(String path) => File(_resolve(path)).delete();
+
+  @override
+  Future<List<String>> list(String path) async {
+    final directory = Directory(_resolve(path));
+    final names = <String>[];
+    await for (final entity in directory.list()) {
+      names.add(_basename(entity.path));
+    }
+    return names;
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) async {
+    final directory = Directory(_resolve(path));
+    final matches = <Map<String, Object?>>[];
+    await for (final entity in directory.list(recursive: true)) {
+      if (entity is! File) continue;
+      final lines = await entity.readAsLines();
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].contains(query)) {
+          matches.add({'path': entity.path, 'line': i + 1, 'text': lines[i]});
+        }
+      }
+    }
+    return matches;
+  }
+}
+
+/// The production [HostShell]: runs [argv] without a shell, with a timeout
+/// (ADR-0030).
+///
+/// `Process.start` never invokes a shell, so the argv is passed verbatim. The
+/// [timeout] bounds the whole command; on expiry the process is killed and a
+/// `timeout` result is returned.
+final class ProcessHostShell implements HostShell {
+  /// Creates the shell with the given [timeout] (default 30 s).
+  const new({this.timeout = const Duration(seconds: 30)});
+
+  /// The maximum wall time a command may run.
+  final Duration timeout;
+
+  @override
+  Future<Map<String, Object?>> run(List<String> argv) async {
+    final process = await Process.start(argv.first, argv.skip(1).toList());
+    final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+    final stderrFuture = process.stderr.transform(utf8.decoder).join();
+    int exitCode;
+    try {
+      exitCode = await process.exitCode.timeout(timeout);
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+      return <String, Object?>{
+        'exitCode': -1,
+        'stdout': await stdoutFuture,
+        'stderr': await stderrFuture,
+        'timeout': true,
+      };
+    }
+    return <String, Object?>{
+      'exitCode': exitCode,
+      'stdout': await stdoutFuture,
+      'stderr': await stderrFuture,
+    };
+  }
+}
+
+/// The production [HostApiFactory]: builds a per-extension [HostApi] over a
+/// `dart:io`-backed file system rooted at [root] (ADR-0030).
+final class DaemonHostApiFactory implements HostApiFactory {
+  /// Creates the factory over the host seams and the run [root].
+  new({
+    required this.root,
+    required this.secrets,
+    required this.net,
+    required this.memory,
+    required this.journal,
+    this.shell = const ProcessHostShell(),
+  });
+
+  /// The run's workspace root.
+  final String root;
+  final SecretStore secrets;
+  final HostNet net;
+  final MemoryPort memory;
+  final JournalPort journal;
+  final HostShell shell;
+
+  @override
+  HostApi build(String extensionId, EffectiveApproval approval) => HostApi(
+    permissions: approval.permissions,
+    extensionId: extensionId,
+    secrets: secrets,
+    files: DaemonHostFileSystem(root),
+    net: net,
+    memory: memory,
+    journal: journal,
+    shell: shell,
+  );
+}
+
+/// A [HostShell] that records the argv a [HostApi] would run, for tests.
+///
+/// Not exported from the barrel; the core tests construct it directly.
+final class RecordingHostShell implements HostShell {
+  /// The argvs passed to [run].
+  final List<List<String>> calls = <List<String>>[];
+
+  /// The result [run] returns.
+  final Map<String, Object?> result;
+
+  /// Creates the shell returning [result] (default `{exitCode: 0}`).
+  new({this.result = const {'exitCode': 0, 'stdout': ''}});
+
+  @override
+  Future<Map<String, Object?>> run(List<String> argv) async {
+    calls.add(List.of(argv));
+    return result;
+  }
+}
+
+/// A [HostFileSystem] over fixed maps, for tests.
+///
+/// Not exported from the barrel; the core tests construct it directly.
+final class RecordingHostFileSystem implements HostFileSystem {
+  new({Map<String, List<int>>? files})
+    : _files = <String, List<int>>{...?files};
+
+  final Map<String, List<int>> _files;
+  final List<String> reads = <String>[];
+  final List<String> writes = <String>[];
+  final List<String> creates = <String>[];
+  final List<String> deletes = <String>[];
+
+  @override
+  Future<List<int>> read(String path) async {
+    reads.add(path);
+    return _files[path] ?? const [];
+  }
+
+  @override
+  Future<void> write(String path, List<int> bytes) async {
+    writes.add(path);
+    _files[path] = bytes;
+  }
+
+  @override
+  Future<void> create(String path, List<int> bytes) async {
+    creates.add(path);
+    _files[path] = bytes;
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    deletes.add(path);
+    _files.remove(path);
+  }
+
+  @override
+  Future<List<String>> list(String path) async => _files.keys.toList();
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) async =>
+      const [];
+}
