@@ -410,6 +410,20 @@ final class FakeJournal implements JournalPort {
   @override
   Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
       Future.value(_checkpoints[runId]?[cpId]);
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) async => 0;
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) async =>
+      const [];
 }
 
 /// A [TranscriptPort] that keeps entries and checkpoints in memory, so a test

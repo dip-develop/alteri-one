@@ -107,6 +107,27 @@ final class _FinishFailsJournal implements JournalPort {
   @override
   Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
       _inner.checkpointById(runId, cpId);
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) => _inner.appendHostEffect(
+    runId,
+    op,
+    path,
+    risk,
+    beforeHash: beforeHash,
+    afterHash: afterHash,
+  );
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) =>
+      _inner.hostEffectsForRun(runId);
 }
 
 /// A turn with a final reply and no tool calls.

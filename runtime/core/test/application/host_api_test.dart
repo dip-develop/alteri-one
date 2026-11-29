@@ -175,6 +175,20 @@ final class _FakeJournal implements JournalPort {
 
   @override
   Future<Checkpoint?> checkpointById(RunId runId, String cpId) async => null;
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) async => 0;
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) async =>
+      const [];
 }
 
 /// Builds a [HostApi] over fresh fakes, returned so a test can inspect them.

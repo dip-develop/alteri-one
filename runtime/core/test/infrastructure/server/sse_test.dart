@@ -515,6 +515,20 @@ final class _FakeJournal implements JournalPort {
   @override
   Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
       throw UnimplementedError();
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) =>
+      throw UnimplementedError();
 }
 
 /// A [TokenResolver] backed by a fixed token-to-device map.

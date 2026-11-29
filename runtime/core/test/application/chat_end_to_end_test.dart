@@ -140,6 +140,27 @@ final class _RecordingJournal implements JournalPort {
   @override
   Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
       _inner.checkpointById(runId, cpId);
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) => _inner.appendHostEffect(
+    runId,
+    op,
+    path,
+    risk,
+    beforeHash: beforeHash,
+    afterHash: afterHash,
+  );
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) =>
+      _inner.hostEffectsForRun(runId);
 }
 
 /// A [JournalPort] that delegates to [inner] but fails [modelStarted], so a
@@ -243,6 +264,27 @@ final class _FailOnModelStarted implements JournalPort {
   @override
   Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
       _inner.checkpointById(runId, cpId);
+
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) => _inner.appendHostEffect(
+    runId,
+    op,
+    path,
+    risk,
+    beforeHash: beforeHash,
+    afterHash: afterHash,
+  );
+
+  @override
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) =>
+      _inner.hostEffectsForRun(runId);
 }
 
 /// A real `chat` run with test defaults.
