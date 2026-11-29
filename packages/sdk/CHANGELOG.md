@@ -4,6 +4,16 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.4.0
+
+- Add the extension→host call channel (ADR-0030): a `HostClient` interface
+  (`read`/`write`/`create`/`delete`/`list`/`search`/`shell`/`secret`/
+  `netGet`/`memoryStore`/`memoryRecall`, JSON-native values only) exposed as
+  `ExtensionContext.host`, and a `HostCallException` for a refused or failed
+  call. In loaded mode the calls travel as `host.request`/`host.result`/
+  `host.error` frames; the runtime tracks concurrent requests by correlation
+  id. Requires `alteri_one_contracts` 0.5.0.
+
 ## 0.3.0
 
 - `runExtension` and `ExtensionRuntime` now construct and parse the typed

@@ -11,4 +11,5 @@
 library;
 
 export 'src/extension.dart';
+export 'src/host_client.dart';
 export 'src/run_extension.dart';

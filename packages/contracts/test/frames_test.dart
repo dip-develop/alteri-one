@@ -172,4 +172,97 @@ void main() {
       expect((roundTripped as RunStarted).runId, 'r1');
     });
   });
+
+  group('HostRequestFrame', () {
+    test('serializes kind, id, op, and args', () {
+      final frame = HostRequestFrame(
+        kind: hostRequestFrameKind,
+        id: 'h0',
+        op: 'read',
+        args: const {'path': '/data/a.txt'},
+      );
+      expect(frame.toJson(), {
+        'kind': 'host.request',
+        'id': 'h0',
+        'op': 'read',
+        'args': {'path': '/data/a.txt'},
+      });
+    });
+
+    test('round-trips and omits an absent args', () {
+      final original = HostRequestFrame(
+        kind: hostRequestFrameKind,
+        id: 'h1',
+        op: 'list',
+      );
+      expect(original.toJson().containsKey('args'), isFalse);
+      final decoded = HostRequestFrame.fromJson(original.toJson());
+      expect(decoded.kind, 'host.request');
+      expect(decoded.id, 'h1');
+      expect(decoded.op, 'list');
+      expect(decoded.args, isNull);
+    });
+  });
+
+  group('HostResultFrame', () {
+    test('serializes kind, id, and result', () {
+      final frame = HostResultFrame(
+        kind: hostResultFrameKind,
+        id: 'h0',
+        result: 'hello',
+      );
+      expect(frame.toJson(), {
+        'kind': 'host.result',
+        'id': 'h0',
+        'result': 'hello',
+      });
+    });
+
+    test('round-trips a structured result', () {
+      final original = HostResultFrame(
+        kind: hostResultFrameKind,
+        id: 'h2',
+        result: <String, Object?>{'exitCode': 0, 'stdout': 'ok'},
+      );
+      final decoded = HostResultFrame.fromJson(original.toJson());
+      expect(decoded.id, 'h2');
+      expect(decoded.result, {'exitCode': 0, 'stdout': 'ok'});
+    });
+
+    test('round-trips a null result by omitting it', () {
+      final original = HostResultFrame(kind: hostResultFrameKind, id: 'h3');
+      expect(original.toJson().containsKey('result'), isFalse);
+      final decoded = HostResultFrame.fromJson(original.toJson());
+      expect(decoded.result, isNull);
+    });
+  });
+
+  group('HostErrorFrame', () {
+    test('serializes kind, id, code, and message', () {
+      final frame = HostErrorFrame(
+        kind: hostErrorFrameKind,
+        id: 'h0',
+        code: 'forbidden',
+        message: 'no permission',
+      );
+      expect(frame.toJson(), {
+        'kind': 'host.error',
+        'id': 'h0',
+        'code': 'forbidden',
+        'message': 'no permission',
+      });
+    });
+
+    test('round-trips through JSON', () {
+      final decoded = HostErrorFrame.fromJson(const {
+        'kind': 'host.error',
+        'id': 'h9',
+        'code': 'invalid_path',
+        'message': 'path escapes root',
+      });
+      expect(decoded.kind, 'host.error');
+      expect(decoded.code, 'invalid_path');
+      expect(decoded.message, 'path escapes root');
+    });
+  });
 }

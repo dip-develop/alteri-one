@@ -117,6 +117,44 @@ void main(List<String> args, SendPort host) {
 }
 ''';
 
+/// A module that, on a `call` frame, sends a `host.request` to the host and
+/// replies to the original call with the host's `host.result`/`host.error`
+/// payload, so the test can assert the round-trip through the attached
+/// [HostCallPort] (ADR-0030). The op and args come from the call's tool and
+/// input.
+const _hostCallModule = r'''
+import 'dart:isolate';
+
+void main(List<String> args, SendPort host) {
+  final port = ReceivePort();
+  host.send(<String, Object?>{'kind': 'hello', 'port': port.sendPort});
+  port.listen((Object? message) {
+    if (message is! Map<String, Object?>) return;
+    switch (message['kind']) {
+      case 'call':
+        host.send(<String, Object?>{
+          'kind': 'host.request',
+          'id': 'h1',
+          'op': message['tool'],
+          'args': message['input'],
+        });
+      case 'host.result':
+        host.send(<String, Object?>{
+          'kind': 'call.result',
+          'id': 'c0',
+          'output': <String, Object?>{'ok': message['result']},
+        });
+      case 'host.error':
+        host.send(<String, Object?>{
+          'kind': 'call.result',
+          'id': 'c0',
+          'output': <String, Object?>{'err': message['code']},
+        });
+    }
+  });
+}
+''';
+
 Future<File> _writeModule(String source) async {
   final dir = await Directory.systemTemp.createTemp('m5_iso_transport');
   return File('${dir.path}/module.dart')..writeAsStringSync(source);
@@ -163,6 +201,25 @@ final class _GrantingApprovals implements ApprovalReader {
     _granted,
     const <String>{},
   );
+}
+
+/// A [HostCallPort] that returns canned results or throws, so the transport's
+/// host-request routing and error mapping can be asserted without a real
+/// [HostApi] (ADR-0030).
+final class _FakeHostApi implements HostCallPort {
+  @override
+  Future<Object?> dispatch(String op, Map<String, Object?> args) async {
+    switch (op) {
+      case 'read':
+        return 'contents:${args['path']}';
+      case 'boom':
+        throw const HostCallForbidden('host.fs:x');
+      case 'escape':
+        throw const InvalidPathException('/x');
+      default:
+        throw InvalidRequestException('unknown $op');
+    }
+  }
 }
 
 void main() {
@@ -357,6 +414,100 @@ void main() {
       final event = await reported;
       expect(event, isA<RunStarted>());
       expect((event as RunStarted).runId, 'resync:runs');
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+  });
+
+  group('IsolateExtensionTransport host channel', () {
+    test('a host.request is routed to the attached port and replied', () async {
+      final module = await _writeModule(_hostCallModule);
+      final transport = IsolateExtensionTransport(
+        verifier: _AcceptingVerifier(),
+      );
+      final loaded = await transport.spawn(
+        uri: module.uri,
+        handshakeTimeout: const Duration(seconds: 5),
+      );
+      loaded.attachHostApi(_FakeHostApi());
+
+      final output = await loaded.call('read', {
+        'path': '/data/a.txt',
+      }, CancelToken());
+      expect(output, {'ok': 'contents:/data/a.txt'});
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('a denied host-call is answered host.error forbidden', () async {
+      final module = await _writeModule(_hostCallModule);
+      final transport = IsolateExtensionTransport(
+        verifier: _AcceptingVerifier(),
+      );
+      final loaded = await transport.spawn(
+        uri: module.uri,
+        handshakeTimeout: const Duration(seconds: 5),
+      );
+      loaded.attachHostApi(_FakeHostApi());
+
+      final output = await loaded.call('boom', const {}, CancelToken());
+      expect(output, {'err': 'forbidden'});
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('an unknown op is answered host.error invalid_request', () async {
+      final module = await _writeModule(_hostCallModule);
+      final transport = IsolateExtensionTransport(
+        verifier: _AcceptingVerifier(),
+      );
+      final loaded = await transport.spawn(
+        uri: module.uri,
+        handshakeTimeout: const Duration(seconds: 5),
+      );
+      loaded.attachHostApi(_FakeHostApi());
+
+      final output = await loaded.call('bogus', const {}, CancelToken());
+      expect(output, {'err': 'invalid_request'});
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('a path escape is answered host.error invalid_path', () async {
+      final module = await _writeModule(_hostCallModule);
+      final transport = IsolateExtensionTransport(
+        verifier: _AcceptingVerifier(),
+      );
+      final loaded = await transport.spawn(
+        uri: module.uri,
+        handshakeTimeout: const Duration(seconds: 5),
+      );
+      loaded.attachHostApi(_FakeHostApi());
+
+      final output = await loaded.call('escape', const {}, CancelToken());
+      expect(output, {'err': 'invalid_path'});
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('an unattached port answers forbidden (fail-closed)', () async {
+      final module = await _writeModule(_hostCallModule);
+      final transport = IsolateExtensionTransport(
+        verifier: _AcceptingVerifier(),
+      );
+      final loaded = await transport.spawn(
+        uri: module.uri,
+        handshakeTimeout: const Duration(seconds: 5),
+      );
+      // No attachHostApi: the default is fail-closed.
+
+      final output = await loaded.call('read', {'path': '/x'}, CancelToken());
+      expect(output, {'err': 'forbidden'});
 
       await loaded.kill();
       await module.parent.delete(recursive: true);

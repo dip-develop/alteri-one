@@ -43,6 +43,7 @@ Future<int> runAlteriOne(
   ToolRegistry? toolRegistry,
   List<MemoryBackendHandle> memoryBackends = const <MemoryBackendHandle>[],
   MemoryBackendPortResolver? memoryBackendResolver,
+  HostApiFactory? hostApiFactory,
   Stream<void>? serveStop,
 }) async {
   final env = environment ?? Platform.environment;
@@ -64,6 +65,7 @@ Future<int> runAlteriOne(
       toolRegistry: toolRegistry,
       memoryBackends: memoryBackends,
       memoryBackendResolver: memoryBackendResolver,
+      hostApiFactory: hostApiFactory,
       serveStop: serveStop,
     );
   }
@@ -103,6 +105,7 @@ Future<int> _serve({
   required ToolRegistry? toolRegistry,
   required List<MemoryBackendHandle> memoryBackends,
   required MemoryBackendPortResolver? memoryBackendResolver,
+  required HostApiFactory? hostApiFactory,
   required Stream<void>? serveStop,
 }) async {
   final LlmPort? llm = serveLlm ?? await _llmFromProviders(providers);
@@ -144,6 +147,7 @@ Future<int> _serve({
       toolRegistry: toolRegistry,
       memoryBackends: memoryBackends,
       memoryBackendResolver: memoryBackendResolver,
+      hostApiFactory: hostApiFactory,
     );
   } on StateError catch (error) {
     await subscription.cancel();

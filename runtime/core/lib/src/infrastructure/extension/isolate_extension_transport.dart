@@ -37,6 +37,7 @@ import '../../application/host_api.dart';
 import '../../application/state_publisher.dart';
 import '../../domain/cancel_token.dart';
 import '../../domain/ports/extension_transport.dart';
+import '../../domain/ports/host_call_port.dart';
 import '../../domain/ports/manifest_verifier.dart';
 
 /// Thrown by [IsolateLoadedExtension.call] when the extension replies
@@ -167,6 +168,10 @@ final class IsolateLoadedExtension implements LoadedExtension {
   bool _draining = false;
   bool _killed = false;
 
+  /// The host-call port serving this extension's `host.request` frames, or
+  /// `null` (fail-closed: every host-call is answered `forbidden`).
+  HostCallPort? _hostApi;
+
   final Completer<SendPort> _hello = Completer<SendPort>();
   bool _ready = false;
 
@@ -190,6 +195,9 @@ final class IsolateLoadedExtension implements LoadedExtension {
   // memory wiring lands (docs/plan/M5.md Step 14).
   @override
   MemoryBackendHandle? get memoryBackend => null;
+
+  @override
+  void attachHostApi(HostCallPort? api) => _hostApi = api;
 
   /// Receives the `hello` frame, verifies the manifest, and marks the extension
   /// ready. Throws [ExtensionTimeout] or [ExtensionRejected] on failure.
@@ -219,11 +227,86 @@ final class IsolateLoadedExtension implements LoadedExtension {
         _pending
             .remove(error.id)
             ?.completeError(ExtensionCallException(error.code, error.message));
+      case hostRequestFrameKind:
+        unawaited(_handleHostRequest(HostRequestFrame.fromJson(message)));
       case eventFrameKind:
         _events.add(AgentEvent.fromJson(EventFrame.fromJson(message).event));
       default:
         break; // Unknown kinds are ignored (forward compatibility).
     }
+  }
+
+  /// Routes one `host.request` frame to the attached [HostCallPort] and replies
+  /// with a `host.result` or `host.error` frame (ADR-0030).
+  ///
+  /// An unattached port answers `forbidden` (fail-closed); an unknown op or a
+  /// rejected argv answers `invalid_request`; a path escape answers
+  /// `invalid_path`; any other failure answers `failed`. The reply is sent on
+  /// the extension's port, never on the host's, so a reply cannot loop back.
+  Future<void> _handleHostRequest(HostRequestFrame frame) async {
+    final extension = _extension;
+    if (extension == null) return;
+    final api = _hostApi;
+    if (api == null) {
+      _sendHostError(
+        extension,
+        frame.id,
+        ApiErrorCode.forbidden,
+        'no host api attached',
+      );
+      return;
+    }
+    try {
+      final result = await api.dispatch(frame.op, frame.args ?? const {});
+      extension.send(
+        HostResultFrame(
+          kind: hostResultFrameKind,
+          id: frame.id,
+          result: result,
+        ).toJson(),
+      );
+    } on HostCallForbidden {
+      _sendHostError(
+        extension,
+        frame.id,
+        ApiErrorCode.forbidden,
+        'permission denied',
+      );
+    } on InvalidPathException catch (error) {
+      _sendHostError(extension, frame.id, ApiErrorCode.invalidPath, error.path);
+    } on InvalidRequestException catch (error) {
+      _sendHostError(
+        extension,
+        frame.id,
+        ApiErrorCode.invalidRequest,
+        error.message,
+      );
+    } on ShellRejectedException catch (error) {
+      _sendHostError(
+        extension,
+        frame.id,
+        ApiErrorCode.invalidRequest,
+        error.message,
+      );
+    } on Object catch (error) {
+      _sendHostError(extension, frame.id, 'failed', '$error');
+    }
+  }
+
+  void _sendHostError(
+    SendPort extension,
+    String id,
+    String code,
+    String message,
+  ) {
+    extension.send(
+      HostErrorFrame(
+        kind: hostErrorFrameKind,
+        id: id,
+        code: code,
+        message: message,
+      ).toJson(),
+    );
   }
 
   void _handleHandshakeFrame(Object? message) {

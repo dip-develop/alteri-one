@@ -5,6 +5,7 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 
 import '../cancel_token.dart';
+import 'host_call_port.dart';
 
 /// Thrown by [ExtensionTransport.spawn] when an extension is rejected during
 /// the handshake: a signature or permission check failed, or the module sent
@@ -88,4 +89,12 @@ abstract interface class LoadedExtension {
   /// cross-isolate memory wiring lands (docs/plan/M5.md Step 14); built-in
   /// extensions expose it directly.
   MemoryBackendHandle? get memoryBackend => null;
+
+  /// Attaches the host-call port that serves this extension's `host.request`
+  /// frames (ADR-0030).
+  ///
+  /// Default is `null` (fail-closed): until a port is attached every host-call
+  /// is answered `forbidden`. The composition root attaches the per-extension
+  /// [HostApi] once the owner approval is known.
+  void attachHostApi(HostCallPort? api);
 }

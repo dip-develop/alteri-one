@@ -24,6 +24,10 @@ abstract final class ApiErrorCode {
   /// Validation failed (400).
   static const invalidRequest = 'invalid_request';
 
+  /// A host file-system path escaped the run's roots or contained `..`
+  /// (400).
+  static const invalidPath = 'invalid_path';
+
   /// The extension is unloaded or has crashed (503).
   static const extensionUnavailable = 'extension_unavailable';
 
