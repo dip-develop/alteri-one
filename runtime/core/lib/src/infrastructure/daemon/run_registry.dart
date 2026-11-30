@@ -200,6 +200,27 @@ final class RunRegistry implements RunResourcePort {
     if (entry.state != RunState.paused) {
       return RunActionConflict('run $id is not paused');
     }
+    // A pause is observed only at the next step boundary, so the prior
+    // execution may still be unwinding when resume arrives. Await it *before*
+    // clearing the signal: clearing first would let the first loop run on
+    // instead of returning its paused outcome, so two loops would execute the
+    // same run concurrently. The prior loop sees the still-set signal, returns
+    // `RunPaused`, and only then does the resumed loop start.
+    final prior = entry.execution;
+    if (prior != null) {
+      try {
+        await prior;
+      } on Object {
+        // The prior outcome is already recorded by the observer attached in
+        // `createRun`; a resume must not replace it.
+      }
+    }
+    // The prior loop may have reached a terminal state while we waited (for
+    // example a failure on the step that was running when the pause arrived);
+    // only a run that is still paused is resumable.
+    if (entry.state != RunState.paused) {
+      return RunActionConflict('run $id is not paused');
+    }
     // A fresh, cleared signal: the resumed run must not be paused again on its
     // first step. The context is rebuilt from the transcript inside the
     // service, not from this process's memory (section 29.3).

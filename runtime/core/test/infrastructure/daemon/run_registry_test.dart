@@ -24,6 +24,29 @@ Turn _finalTurn(String text) => Turn(text, Message.assistant(text), const []);
 ToolCall _call(String id, String name) =>
     ToolCall.valid(id: id, name: name, input: const {'q': 'x'});
 
+/// A [ToolPort] that runs [onCall], signals [entered], and then blocks until
+/// [gate] completes, so a test can hold the loop inside a step.
+final class _BlockingTool(
+  @override final ToolSpec spec,
+  final Completer<void> gate,
+  final void Function()? onCall,
+) implements ToolPort {
+  /// Completes when [call] is entered.
+  final Completer<void> entered = Completer<void>();
+
+  /// Number of calls.
+  int calls = 0;
+
+  @override
+  Future<Object?> call(Map<String, Object?> input, CancelToken cancel) async {
+    calls++;
+    onCall?.call();
+    if (!entered.isCompleted) entered.complete();
+    await gate.future;
+    return 'ok';
+  }
+}
+
 /// Polls [registry] until run [id] reaches [state], or 2 s elapse.
 Future<RunView> _awaitState(
   RunRegistry registry,
@@ -125,6 +148,62 @@ void main() {
       expect(completed.state, RunState.completed);
       // The resumed loop continued from the last completed step: the tool did
       // not run again.
+      expect(tool.calls, 1);
+    });
+
+    test('a resume during the pause window waits for the prior loop to unwind', () async {
+      final journal = FakeJournal();
+      final transcript = FakeTranscriptStore();
+      final gate = Completer<void>();
+      late RunRegistry registry;
+      // The tool requests the pause and then blocks, so the loop is still
+      // inside the step when the pause is requested: the signal is set but the
+      // loop has not observed it at the next step boundary yet.
+      final tool = _BlockingTool(
+        fakeSpec('echo'),
+        gate,
+        () => unawaited(registry.pauseRun('run-0')),
+      );
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) return _toolTurn([_call('c1', 'ext__echo')]);
+        return _finalTurn('done');
+      });
+      registry = buildRegistry(
+        llm: llm,
+        registry: FakeRegistry((_) => ToolSet([tool])),
+        journal: journal,
+        transcript: transcript,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'task', input: 'hi'),
+      );
+      await tool.entered.future;
+      // The pause is recorded at once, but the loop is still in the step.
+      expect((await registry.getRun('run-0'))!.state, RunState.paused);
+
+      // Resume in the pause window. The registry must await the prior loop
+      // before starting a new one, so no second loop runs while the first is
+      // still unwinding.
+      final resuming = registry.resumeRun('run-0');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Only the first step's model call happened: a concurrent second loop
+      // would already have issued its own model call.
+      expect(llm.requests, hasLength(1));
+
+      // Let the first loop finish the step and observe the still-set pause.
+      gate.complete();
+      expect(await resuming, isA<RunActionApplied>());
+
+      final completed = await _awaitState(
+        registry,
+        'run-0',
+        RunState.completed,
+      );
+      expect(completed.state, RunState.completed);
+      // Exactly two model calls: the original step and the resumed final turn.
+      expect(llm.requests, hasLength(2));
+      // The tool ran once; the resumed loop continued from the transcript.
       expect(tool.calls, 1);
     });
 
