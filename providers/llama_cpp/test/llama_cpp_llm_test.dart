@@ -69,6 +69,50 @@ void main() {
       expect(call.input, {'zone': 'utc'});
     });
 
+    test('parses the usage block into Turn.usage', () async {
+      final server = _FakeServer(
+        '{"choices":[{"message":{"role":"assistant","content":"done"}}],'
+        '"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}',
+      );
+      await server.start();
+      addTearDown(server.close);
+
+      final port = LlamaCppLlm(
+        options: LlamaCppOptions.fromMap({'base_url': server.base.toString()}),
+      );
+
+      final turn = await port.complete(
+        messages: [Message.user('hi')],
+        tools: const [],
+        maxOutputTokens: 128,
+      );
+
+      expect(turn.usage, isNotNull);
+      expect(turn.usage!.inputTokens, 11);
+      expect(turn.usage!.outputTokens, 7);
+      expect(turn.usage!.totalTokens, 18);
+    });
+
+    test('leaves Turn.usage null when the server reports no usage', () async {
+      final server = _FakeServer(
+        '{"choices":[{"message":{"content":"done"}}]}',
+      );
+      await server.start();
+      addTearDown(server.close);
+
+      final port = LlamaCppLlm(
+        options: LlamaCppOptions.fromMap({'base_url': server.base.toString()}),
+      );
+
+      final turn = await port.complete(
+        messages: [Message.user('hi')],
+        tools: const [],
+        maxOutputTokens: 128,
+      );
+
+      expect(turn.usage, isNull);
+    });
+
     test('a schema-less tool is sent without parameters', () async {
       final server = _FakeServer(
         '{"choices":[{"message":{"content":"done"}}]}',

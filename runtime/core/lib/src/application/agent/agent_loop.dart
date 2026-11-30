@@ -45,6 +45,11 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
   // (docs/spec/domain.md, section 8.3; docs/spec/task-mode.md, section 29.5).
   final startedAt = Stopwatch()..start();
 
+  // Tokens consumed by this run's own model turns. The per-run `maxTokens`
+  // check at the top of each step compares against this, and the daemon-wide
+  // daily ledger is charged the same amount (section 29.5).
+  var tokensUsed = 0;
+
   // The effective budget is read fresh every step: a `task__spawn` reserves its
   // share from the ledger mid-loop, so the parent's remaining steps and output
   // tokens drop and it stops at `budgetExceeded` sooner (section 29.4). A run
@@ -54,10 +59,16 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
 
     final Budget budget = _effectiveBudget(run, d);
 
-    // The step and wall-clock caps are checked before each step; exhausting
-    // either moves the run to `budgetExceeded` (section 8.3). The per-reply
-    // `maxOutputTokens` cap is passed to the model below.
-    if (step >= budget.maxSteps || startedAt.elapsed >= budget.maxDuration) {
+    // The step, wall-clock, token, and daily-spending caps are checked before
+    // each step; exhausting any moves the run to `budgetExceeded`
+    // (section 8.3). The per-reply `maxOutputTokens` cap is passed to the model
+    // below. The token check uses the effective (ledger-adjusted) `maxTokens`,
+    // so a subtask reservation lowers what the parent may still spend; the
+    // daily check is global across every run of the daemon.
+    if (step >= budget.maxSteps ||
+        startedAt.elapsed >= budget.maxDuration ||
+        tokensUsed >= budget.maxTokens ||
+        (d.daily?.exceeded ?? false)) {
       return RunResult.budgetExceeded();
     }
 
@@ -76,6 +87,15 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
     // labels are copied by the recorder, so a later change does not mutate the
     // entry.
     await d.transcript?.record(turn.assistant, taints: run.taints);
+    // Charge the tokens this turn consumed: the per-run `maxTokens` budget is
+    // enforced at the top of the next step, and the daemon-wide daily limit is
+    // charged here so a later run sees the spend (section 29.5). A provider
+    // that reports no usage leaves both untouched.
+    final TokenUsage? usage = turn.usage;
+    if (usage != null) {
+      tokensUsed += usage.totalTokens;
+      d.daily?.charge(usage.totalTokens);
+    }
     // Checked before branching: a cancel requested during the model call must
     // propagate rather than look like a completed run, and must arrive before
     // any tool of the turn runs (see the class documentation).

@@ -89,6 +89,22 @@ void main() {
       expect(plain.hasToolCalls, isFalse);
       expect(withTools.hasToolCalls, isTrue);
     });
+
+    test('Turn carries optional usage and totals the tokens', () {
+      final without = Turn('hi', Message.assistant('hi'), const []);
+      expect(without.usage, isNull);
+
+      final withUsage = Turn(
+        'hi',
+        Message.assistant('hi'),
+        const [],
+        usage: const TokenUsage(30, 12),
+      );
+      expect(withUsage.usage, isNotNull);
+      expect(withUsage.usage!.inputTokens, 30);
+      expect(withUsage.usage!.outputTokens, 12);
+      expect(withUsage.usage!.totalTokens, 42);
+    });
   });
 
   group('LlmPort', () {

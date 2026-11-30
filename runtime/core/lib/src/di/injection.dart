@@ -6,6 +6,7 @@ import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 import '../application/agent/approval_service.dart';
+import '../application/agent/daily_spend_ledger.dart';
 import '../application/approval/approval_channel.dart';
 import '../application/approval/channel_approval_service.dart';
 import '../application/bloc_defaults.dart';
@@ -126,4 +127,22 @@ void registerLlmPort(LlmPort port) {
     throw StateError('An LlmPort is already registered');
   }
   getIt.registerSingleton<LlmPort>(port);
+}
+
+/// Installs the daemon-wide daily token spending limit
+/// (docs/spec/task-mode.md, section 29.5).
+///
+/// Replaces the fail-closed unlimited default registered by [configureCore]
+/// with a [DailySpendLedger] over [limit] tokens per day. Call it after
+/// [configureCore] and before `AgentDepsFactory` or `RunService` is first
+/// resolved, so the factory captures the configured ledger. A `null` [limit]
+/// leaves the limit unset (unlimited).
+void registerDailySpendLimit(int? limit) {
+  // A lazy singleton that was never resolved is replaced silently; one already
+  // built is unregistered and rebuilt, so the unlimited default cannot survive.
+  // ignore: discarded_futures
+  getIt.unregister<DailySpendLedger>();
+  getIt.registerLazySingleton<DailySpendLedger>(
+    () => DailySpendLedger(limit: limit),
+  );
 }

@@ -92,6 +92,22 @@ final class ToolResultBlock(
   bool get isOk => errorCode == null;
 }
 
+/// Token usage a provider reported for one model turn
+/// (docs/spec/domain.md, section 8.3).
+///
+/// Additive and optional: a provider that does not report usage leaves
+/// [Turn.usage] `null`, so existing callers are unaffected.
+final class const TokenUsage(
+  /// Tokens in the prompt (the messages sent to the model).
+  final int inputTokens,
+
+  /// Tokens in the completion (the model's reply).
+  final int outputTokens,
+) {
+  /// Total tokens billed for the turn: input plus output.
+  int get totalTokens => inputTokens + outputTokens;
+}
+
 /// One model turn (docs/spec/domain.md, sections 8.5 and 9).
 final class Turn(
   /// Reply text; may be empty when the model only requested tools.
@@ -101,8 +117,13 @@ final class Turn(
   final Message assistant,
 
   /// Tool calls the model requested, unexecuted.
-  final List<ToolCall> toolCalls,
-) {
+  final List<ToolCall> toolCalls, {
+
+  /// Token usage the provider reported for this turn, or `null` when it
+  /// reported none. The budget enforcement in the core draws down the run's
+  /// token budget from this (docs/spec/task-mode.md, section 29.5).
+  final TokenUsage? usage,
+}) {
   /// Whether the model wants tools to run.
   bool get hasToolCalls => toolCalls.isNotEmpty;
 }

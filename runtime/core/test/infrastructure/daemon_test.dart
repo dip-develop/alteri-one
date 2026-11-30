@@ -89,6 +89,22 @@ void main() {
       expect(config.mode, 'local');
       expect(config.bindHost, '127.0.0.1');
     });
+
+    test('reads the daily spending limit from the daily block', () {
+      const loader = DaemonConfigLoader();
+
+      final config = loader.load(fileYaml: 'daily:\n  max_tokens: 500000\n');
+
+      expect(config.dailyTokenLimit, 500000);
+    });
+
+    test('a missing daily block leaves the limit unset', () {
+      const loader = DaemonConfigLoader();
+
+      final config = loader.load(fileYaml: 'mode: local\n');
+
+      expect(config.dailyTokenLimit, isNull);
+    });
   });
 
   group('single-instance lock', () {

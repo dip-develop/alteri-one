@@ -9,6 +9,7 @@ import '../../domain/ports/transcript_port.dart';
 import 'agent_config.dart';
 import 'approval_service.dart';
 import 'context_builder.dart';
+import 'daily_spend_ledger.dart';
 import 'journaling_llm.dart';
 import 'subtask_spawn_tool.dart';
 import 'tool_set.dart';
@@ -62,9 +63,23 @@ final class AgentDeps(
   /// lowers what the parent can still spend and the parent stops at
   /// `budgetExceeded` sooner. A `null` ledger leaves the loop on `run.budget`.
   BudgetLedger? budget,
+
+  /// The daemon-wide daily token spending limit the run charges its model
+  /// turns to (docs/spec/task-mode.md, section 29.5), or `null` for a run that
+  /// is not bound by the daily limit (a chat run in a test, or a daemon with
+  /// no `daily` block configured).
+  ///
+  /// The same instance is shared by every run of the daemon, so the limit is
+  /// global; the loop charges each turn's usage and stops at `budgetExceeded`
+  /// once the day's spending reaches the limit.
+  DailySpendLedger? daily,
 }) {
   /// The run's mutable budget pool, or `null` when it spawns no subtask.
   final BudgetLedger? budget = budget;
+
+  /// The daemon-wide daily spending ledger, or `null` when the run is not
+  /// bound by the daily limit.
+  final DailySpendLedger? daily = daily;
 }
 
 /// Hands out [AgentDeps] for one run
@@ -90,8 +105,9 @@ final class AgentDepsFactory {
     this._approvals,
     this._config,
     this._context,
-    this._transcript,
-  );
+    this._transcript, {
+    this.daily,
+  });
 
   /// The undecorated model provider.
   final LlmPort _llm;
@@ -117,6 +133,10 @@ final class AgentDepsFactory {
   /// The transcript store, or `null` when the run has no transcript
   /// (ADR-0029).
   final TranscriptPort? _transcript;
+
+  /// The daemon-wide daily spending ledger every run charges, or `null` when
+  /// the daemon configured no daily limit.
+  final DailySpendLedger? daily;
 
   /// The journal every per-run decorator and the tool path write to.
   ///
@@ -175,6 +195,7 @@ final class AgentDepsFactory {
       boundary ?? UntrustedBoundary.generate(),
       transcript == null ? null : TranscriptRecorder(transcript, runId),
       budget: budget,
+      daily: daily,
     );
   }
 }

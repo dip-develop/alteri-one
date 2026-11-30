@@ -4,6 +4,14 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.3.0
+
+- Added an additive, optional `usage` (`TokenUsage` with `inputTokens` and
+  `outputTokens`) to `Turn`, so a provider can report the tokens a turn
+  consumed and the core can enforce the per-run `max_tokens` and the global
+  daily spending limit (docs/spec/task-mode.md, section 29.5). Existing
+  callers that omit `usage` are unaffected: `Turn.usage` is `null`.
+
 ## 0.2.0
 
 - Added the model-call vocabulary and port that every LLM provider implements:
