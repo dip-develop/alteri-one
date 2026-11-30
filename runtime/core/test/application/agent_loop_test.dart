@@ -794,6 +794,56 @@ void main() {
       expect(llm.requests.last.last.toolResults.single.isOk, isTrue);
     });
 
+    test(
+      'returns budgetExceeded when the wall-clock budget is exhausted',
+      () async {
+        final llm = FakeLlm((call, messages) => _finalTurn('never'));
+
+        final result = await runAgent(
+          fakeRun(budget: Budget(4, 60_000, Duration.zero, 2_048)),
+          _deps(llm: llm),
+        );
+
+        expect(result, isA<RunBudgetExceeded>());
+        expect(
+          llm.requests,
+          isEmpty,
+          reason: 'time is up before the first step',
+        );
+      },
+    );
+
+    test('passes the per-reply output cap to the model', () async {
+      final llm = FakeLlm((call, messages) => _finalTurn('ok'));
+
+      await runAgent(
+        fakeRun(budget: Budget(4, 60_000, const Duration(seconds: 30), 1234)),
+        _deps(llm: llm),
+      );
+
+      expect(llm.outputCaps, [1234]);
+    });
+
+    test('stops at the task budget step cap of 200', () async {
+      final tool = FakeTool(fakeSpec('a'), output: 'done');
+      final llm = FakeLlm(
+        (call, messages) => _toolTurn([_call('c$call', 'ext__a')]),
+      );
+
+      final result = await runAgent(
+        fakeRun(budget: Budget.task(), tools: {'ext__a'}),
+        _deps(
+          llm: llm,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+        ),
+      );
+
+      expect(result, isA<RunBudgetExceeded>());
+      expect(llm.requests, hasLength(200));
+      expect(tool.calls, 200);
+    });
+
     test('throws when the token is cancelled before the first step', () async {
       final cancel = CancelToken()..cancel();
       final context = FakeContext();

@@ -508,6 +508,9 @@ final class FakeLlm implements LlmPort {
   /// The tool specs of each request, copied at call time.
   final List<List<ToolSpec>> toolSets = [];
 
+  /// The `maxOutputTokens` cap of each request, in call order.
+  final List<int> outputCaps = [];
+
   @override
   Future<Turn> complete({
     required List<Message> messages,
@@ -517,6 +520,7 @@ final class FakeLlm implements LlmPort {
     final call = requests.length;
     requests.add(List.of(messages));
     toolSets.add(List.of(tools));
+    outputCaps.add(maxOutputTokens);
     log?.add('llm.complete $call');
     return Future.value(onComplete(call, List.of(messages)));
   }
@@ -769,12 +773,14 @@ Run fakeRun({
   CancelToken? cancel,
   Set<UntrustedSource> taints = const {},
   RunMode mode = RunMode.task,
+  Budget? budget,
 }) => Run(
   id: id ?? RunId('run-1'),
   profile: profile,
   mode: mode,
   prompt: 'hello',
-  budget: Budget(maxSteps, 60_000, const Duration(seconds: 30), 2_048),
+  budget:
+      budget ?? Budget(maxSteps, 60_000, const Duration(seconds: 30), 2_048),
   capabilities: RunCapabilities(tools, const {}, const [], MemoryRights.none),
   taints: taints,
   cancel: cancel ?? CancelToken(),
