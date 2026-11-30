@@ -27,6 +27,7 @@ export 'src/application/agent/journaling_llm.dart';
 export 'src/application/agent/profile_agent_config.dart';
 export 'src/application/agent/run_result.dart';
 export 'src/application/agent/skill_load_tool.dart';
+export 'src/application/agent/subtask_spawn_tool.dart';
 export 'src/application/agent/tool_set.dart';
 export 'src/application/agent/transcript_recorder.dart';
 export 'src/application/agent/untrusted_wrap.dart';

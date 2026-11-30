@@ -52,6 +52,10 @@ final class Run({
 
   /// Cooperative cancellation token.
   required final CancelToken cancel,
+
+  /// Subtask nesting depth: 0 for a top-level run, +1 for each
+  /// `task__spawn` (docs/spec/task-mode.md, section 29.4).
+  final int depth = 0,
 }) {
   /// The run's taint labels. Never changed from outside.
   final Set<UntrustedSource> _taints = {...taints};

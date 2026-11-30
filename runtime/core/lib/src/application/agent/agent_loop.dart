@@ -1,6 +1,7 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import '../../domain/budget.dart';
 import '../../domain/invocation.dart';
 import '../../domain/messages.dart';
 import '../../domain/policy.dart';
@@ -38,8 +39,14 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
   // shared or constant list.
   final messages = [...await d.context.build(run)];
 
-  for (var step = 0; step < run.budget.maxSteps; step++) {
+  // The effective budget is read fresh every step: a `task__spawn` reserves its
+  // share from the ledger mid-loop, so the parent's remaining steps and output
+  // tokens drop and it stops at `budgetExceeded` sooner (section 29.4). A run
+  // without a ledger keeps the immutable `run.budget`.
+  for (var step = 0; step < _effectiveBudget(run, d).maxSteps; step++) {
     run.cancel.throwIfCancelled();
+
+    final Budget budget = _effectiveBudget(run, d);
 
     // A fresh snapshot on every step: a tool unloaded mid-run disappears from
     // the next step and its later calls become `tool_unavailable`.
@@ -48,7 +55,7 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
     final turn = await d.llm.complete(
       messages: messages,
       tools: tools.specs,
-      maxOutputTokens: run.budget.maxOutputTokens,
+      maxOutputTokens: budget.maxOutputTokens,
     );
     messages.add(turn.assistant);
     // The transcript is a projection: it is written after the message is
@@ -80,6 +87,11 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
   run.cancel.throwIfCancelled();
   return RunResult.budgetExceeded();
 }
+
+/// The budget the loop must honor for [run]: the ledger's remaining budget when
+/// the run has one, otherwise the immutable `run.budget` (section 29.4).
+Budget _effectiveBudget(Run run, AgentDeps d) =>
+    d.budget?.remaining ?? run.budget;
 
 /// Handles one tool call: policy, approval, journal, and execution.
 ///
