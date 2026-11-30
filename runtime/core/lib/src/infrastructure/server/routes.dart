@@ -14,6 +14,7 @@
 /// type it does not need and makes each route testable in isolation.
 library;
 
+import '../../domain/checkpoint.dart';
 import '../../domain/ids.dart';
 import '../../domain/run_state.dart';
 import '../../domain/transcript.dart';
@@ -76,6 +77,7 @@ final class RunView {
     this.sessionId,
     this.result,
     this.steps = 0,
+    this.changedFiles = const [],
   });
 
   /// The run identifier.
@@ -99,6 +101,10 @@ final class RunView {
   /// Journal steps completed so far.
   final int steps;
 
+  /// The files the run changed, built from the journal's host-effect records
+  /// (docs/spec/task-mode.md, section 29.2), not from the model's words.
+  final List<String> changedFiles;
+
   /// The JSON object for this view.
   Map<String, Object?> toJson() => {
     'id': id,
@@ -108,6 +114,7 @@ final class RunView {
     'result': result,
     'created_at': createdAt.toIso8601String(),
     'steps': steps,
+    'changed_files': changedFiles,
   };
 }
 
@@ -223,6 +230,94 @@ final class TranscriptView {
   Map<String, Object?> toJson() => {
     'run_id': runId,
     'entries': entries.map((e) => e.toJson()).toList(),
+  };
+}
+
+/// One file recorded in a checkpoint as `GET /v1/runs/{id}/checkpoints`
+/// reports it (docs/spec/api.md, section 16.3; docs/spec/storage.md,
+/// section 15.6).
+///
+/// Interim wire DTO, same seam as [RunCreateRequest]. The JSON field names
+/// `path`, `sha256`, and `restorable` are the intended contract; every key is
+/// always present so the shape is stable for golden tests. A file that was too
+/// large to copy carries `restorable: false` and the `not restorable` marker
+/// the owner sees (section 15.6).
+final class CheckpointFileView {
+  /// Creates a checkpoint file view.
+  const new({
+    required this.path,
+    required this.sha256,
+    required this.restorable,
+  });
+
+  /// Builds a view from a stored [CheckpointFile].
+  factory fromFile(CheckpointFile file) => CheckpointFileView(
+    path: file.path,
+    sha256: file.sha256,
+    restorable: file.restorable,
+  );
+
+  /// The file path, normalized against the workspace root.
+  final String path;
+
+  /// The lowercase-hex SHA-256 of the file content.
+  final String sha256;
+
+  /// Whether the file content was stored and can be restored.
+  final bool restorable;
+
+  /// The JSON object for this view.
+  Map<String, Object?> toJson() => {
+    'path': path,
+    'sha256': sha256,
+    'restorable': restorable,
+    if (!restorable) 'marker': CheckpointFile.notRestorableMarker,
+  };
+}
+
+/// A checkpoint as `GET /v1/runs/{id}/checkpoints` reports it
+/// (docs/spec/api.md, section 16.3).
+///
+/// Interim wire DTO, same seam as [RunCreateRequest]. The JSON field names
+/// `cp_id`, `files`, `transcript_seq`, and `at` are the intended contract;
+/// every key is always present so the shape is stable for golden tests.
+final class CheckpointView {
+  /// Creates a checkpoint view.
+  const new({
+    required this.cpId,
+    required this.files,
+    required this.transcriptSeq,
+    required this.at,
+  });
+
+  /// Builds a view from a stored [Checkpoint].
+  factory fromCheckpoint(Checkpoint checkpoint) => CheckpointView(
+    cpId: checkpoint.cpId,
+    files: [
+      for (final file in checkpoint.files) CheckpointFileView.fromFile(file),
+    ],
+    transcriptSeq: checkpoint.transcriptSeq,
+    at: checkpoint.at,
+  );
+
+  /// The checkpoint identifier, unique within the run.
+  final String cpId;
+
+  /// The files captured, in a stable order.
+  final List<CheckpointFileView> files;
+
+  /// The transcript position at the time of the checkpoint.
+  final int transcriptSeq;
+
+  /// When the checkpoint was created.
+  final DateTime at;
+
+  /// The JSON object for this view.
+  Map<String, Object?> toJson() => {
+    'cp_id': cpId,
+    'files': files.map((f) => f.toJson()).toList(),
+    'transcript_seq': transcriptSeq,
+    'at': at.toIso8601String(),
   };
 }
 
@@ -355,6 +450,22 @@ abstract interface class RunResourcePort {
   /// `seq` order (docs/spec/storage.md, section 15.6). The route exposes it
   /// under the `read.io` scope (section 16.3).
   Future<TranscriptView?> getTranscript(String id);
+
+  /// Returns the checkpoints of run [id], oldest first.
+  ///
+  /// An unknown run id yields an empty list (the route is a 404 when the run is
+  /// unknown, so the port returns `null` for that case). The route exposes the
+  /// list under the `read` scope (section 16.3).
+  Future<List<CheckpointView>?> getCheckpoints(String id);
+
+  /// Restores the checkpoint [checkpointId] of run [id]
+  /// (docs/spec/task-mode.md, section 29.2).
+  ///
+  /// The owner performs the rollback; the route requires confirmation and the
+  /// `run` scope. Returns [RunActionNotFound] when the run or the checkpoint is
+  /// unknown, and [RunActionConflict] when the checkpoint cannot be restored
+  /// (for example it contains a file that was not copied).
+  Future<RunActionResult> restoreRun(String id, String checkpointId);
 
   /// Cancels the run [id].
   Future<RunActionResult> cancelRun(String id);

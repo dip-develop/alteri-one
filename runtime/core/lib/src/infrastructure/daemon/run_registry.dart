@@ -5,10 +5,12 @@ import 'dart:async';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
+import '../../application/agent/checkpoint_recorder.dart';
 import '../../application/agent/run_result.dart';
 import '../../application/run_service.dart';
 import '../../application/state_publisher.dart';
 import '../../domain/cancel_token.dart';
+import '../../domain/checkpoint.dart';
 import '../../domain/ids.dart';
 import '../../domain/invocation.dart';
 import '../../domain/pause_signal.dart';
@@ -65,16 +67,24 @@ final class RunRegistry implements RunResourcePort {
     required RunService service,
     required JournalPort journal,
     required StatePublisher publisher,
+    CheckpointRestorer? restorer,
     // ignore: prefer_initializing_formals
   }) : _service = service,
        // ignore: prefer_initializing_formals
        _journal = journal,
        // ignore: prefer_initializing_formals
-       _publisher = publisher;
+       _publisher = publisher,
+       // ignore: prefer_initializing_formals
+       _restorer = restorer;
 
   final RunService _service;
   final JournalPort _journal;
   final StatePublisher _publisher;
+
+  /// Restores a checkpoint's files, or `null` when the run cannot be restored
+  /// (a daemon without the task checkpoint seam). The owner drives a restore;
+  /// the model cannot (docs/spec/task-mode.md, section 29.2).
+  final CheckpointRestorer? _restorer;
 
   /// The active profile the runs execute; set by the daemon before the first
   /// `createRun`.
@@ -155,6 +165,48 @@ final class RunRegistry implements RunResourcePort {
       entries = const [];
     }
     return TranscriptView.fromEntries(entry.run.id, entries);
+  }
+
+  @override
+  Future<List<CheckpointView>?> getCheckpoints(String id) async {
+    final entry = _runs[id];
+    if (entry == null) return null;
+    List<Checkpoint> checkpoints;
+    try {
+      checkpoints = await _journal.checkpointsForRun(entry.run.id);
+    } on Object {
+      // The checkpoint list is a projection, not a gate: a store that cannot
+      // be read yields an empty list rather than failing the request.
+      checkpoints = const [];
+    }
+    return [for (final cp in checkpoints) CheckpointView.fromCheckpoint(cp)];
+  }
+
+  @override
+  Future<RunActionResult> restoreRun(String id, String checkpointId) async {
+    final entry = _runs[id];
+    if (entry == null) return const RunActionNotFound();
+    final Checkpoint? checkpoint;
+    try {
+      checkpoint = await _journal.checkpointById(entry.run.id, checkpointId);
+    } on Object {
+      return const RunActionNotFound();
+    }
+    if (checkpoint == null) return const RunActionNotFound();
+    final restorer = _restorer;
+    if (restorer == null) {
+      return const RunActionConflict('restore is not available');
+    }
+    final outcome = await restorer.restore(checkpoint);
+    return switch (outcome) {
+      CheckpointRestored() => RunActionApplied(await _viewOf(entry)),
+      CheckpointNotRestorable(:final path) => RunActionConflict(
+        'checkpoint has a file that is not restorable: $path',
+      ),
+      CheckpointRestoreFailed(:final path) => RunActionConflict(
+        'checkpoint artifact is missing: $path',
+      ),
+    };
   }
 
   @override
@@ -304,7 +356,23 @@ final class RunRegistry implements RunResourcePort {
       createdAt: entry.createdAt,
       result: entry.result,
       steps: steps,
+      changedFiles: await _changedFilesOf(entry.run.id),
     );
+  }
+
+  /// The files the run changed, built from the journal's host-effect records
+  /// (docs/spec/task-mode.md, section 29.2), not from the model's words.
+  ///
+  /// A write, create, or delete mutates a file; a `shell` record does not name
+  /// a file, so it is excluded. The paths are distinct and in first-seen order.
+  /// A journal read failure yields an empty list: the list is a projection, not
+  /// a gate.
+  Future<List<String>> _changedFilesOf(RunId runId) async {
+    try {
+      return changedFilesFromEffects(await _journal.hostEffectsForRun(runId));
+    } on Object {
+      return const [];
+    }
   }
 
   Future<int> _stepsOf(RunId runId) async {

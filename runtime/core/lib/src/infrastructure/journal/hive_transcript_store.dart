@@ -84,6 +84,7 @@ final class HiveTranscriptStore implements TranscriptPort {
   ///
   /// Exposed so a checkpoint recorder builds `not restorable` markers with the
   /// same threshold the store uses.
+  @override
   int get oversizeThresholdBytes => _oversizeThresholdBytes;
 
   Future<void> close() async {
@@ -174,6 +175,9 @@ final class HiveTranscriptStore implements TranscriptPort {
     if (!file.existsSync()) return null;
     return await file.readAsBytes();
   }
+
+  @override
+  Future<String> hashContent(List<int> content) async => _sha256Hex(content);
 
   @override
   Future<void> putCheckpoint(Checkpoint checkpoint) async {

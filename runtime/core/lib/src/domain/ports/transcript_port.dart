@@ -39,6 +39,16 @@ abstract interface class TranscriptPort {
   /// Returns the artifact content for [ref], or `null` when it is missing.
   Future<List<int>?> readArtifact(ArtifactRef ref);
 
+  /// Returns the lowercase-hex SHA-256 of [content] without storing it.
+  ///
+  /// A checkpoint records the hash of a file too large to copy (the `not
+  /// restorable` marker, section 15.6); the content is never written.
+  Future<String> hashContent(List<int> content);
+
+  /// The oversize threshold in bytes: content larger than this is recorded by
+  /// hash with the `not restorable` marker and is not copied (section 15.6).
+  int get oversizeThresholdBytes;
+
   /// Writes [checkpoint] and flushes it before returning.
   Future<void> putCheckpoint(Checkpoint checkpoint);
 

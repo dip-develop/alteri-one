@@ -292,6 +292,28 @@ final class HttpApi {
         }
         return _text(404, 'not found');
       }
+      // `v1/runs/{id}/checkpoints` (scope `read`).
+      if (segments.length == 4 && segments[3] == 'checkpoints') {
+        if (method == 'GET') {
+          return await _getCheckpoints(request, runs, id);
+        }
+        return _text(404, 'not found');
+      }
+      // `v1/runs/{id}/checkpoints/{cid}:restore` (scope `run`, confirmation).
+      // The action is on the last segment, so `action` (from `{id}`) is null.
+      if (segments.length == 5 && segments[3] == 'checkpoints') {
+        final last2 = segments[4];
+        final colon2 = last2.indexOf(':');
+        final cid = colon2 < 0 ? last2 : last2.substring(0, colon2);
+        final action2 = colon2 < 0 ? null : last2.substring(colon2 + 1);
+        if (action2 == 'restore') {
+          if (method == 'POST') {
+            return await _restoreCheckpoint(request, runs, id, cid);
+          }
+          return _text(404, 'not found');
+        }
+        return _text(404, 'not found');
+      }
       if (segments.length > 3) {
         return _text(404, 'not found');
       }
@@ -383,6 +405,64 @@ final class HttpApi {
       return _text(404, ApiErrorCode.runNotFound);
     }
     return _json(200, transcript.toJson());
+  }
+
+  /// Handles `GET /v1/runs/{id}/checkpoints` (section 16.3, scope `read`): the
+  /// run's checkpoints, oldest first.
+  ///
+  /// An unknown run id is a 404. A store read failure yields an empty list: the
+  /// checkpoint list is a projection, not a gate.
+  Future<Response> _getCheckpoints(
+    Request request,
+    RunResourcePort runs,
+    String id,
+  ) async {
+    final denied = _authorize(request, Scope.read);
+    if (denied != null) return denied;
+    final checkpoints = await runs.getCheckpoints(id);
+    if (checkpoints == null) {
+      return _text(404, ApiErrorCode.runNotFound);
+    }
+    return _json(200, {
+      'checkpoints': checkpoints.map((c) => c.toJson()).toList(),
+    });
+  }
+
+  /// Handles `POST /v1/runs/{id}/checkpoints/{cid}:restore` (section 16.3,
+  /// scope `run`, requires confirmation): the owner rolls the run back to the
+  /// checkpoint.
+  ///
+  /// The body must be `{"confirm": true}`; anything else is a 400. An unknown
+  /// run or checkpoint is a 404; a checkpoint that cannot be restored (it
+  /// contains a file that was not copied) is a 409. The model cannot start a
+  /// rollback; only the owner confirms.
+  Future<Response> _restoreCheckpoint(
+    Request request,
+    RunResourcePort runs,
+    String id,
+    String checkpointId,
+  ) async {
+    final raw = await _readBody(request);
+    if (raw == null) {
+      return _text(413, 'payload too large');
+    }
+    final denied = _authorize(request, Scope.run);
+    if (denied != null) return denied;
+    final Object? body;
+    try {
+      body = jsonDecode(raw);
+    } on FormatException {
+      return _text(400, ApiErrorCode.invalidRequest);
+    }
+    if (body is! Map<String, Object?> || body['confirm'] != true) {
+      return _text(400, ApiErrorCode.invalidRequest);
+    }
+    final result = await runs.restoreRun(id, checkpointId);
+    return switch (result) {
+      RunActionApplied(:final view) => _json(200, view.toJson()),
+      RunActionNotFound() => _text(404, ApiErrorCode.runNotFound),
+      RunActionConflict(:final message) => _text(409, message),
+    };
   }
 
   Future<Response> _runAction(

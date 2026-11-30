@@ -468,6 +468,12 @@ final class FakeTranscriptStore implements TranscriptPort {
   Future<List<int>?> readArtifact(ArtifactRef ref) async => null;
 
   @override
+  Future<String> hashContent(List<int> content) async => '';
+
+  @override
+  int get oversizeThresholdBytes => 10 * 1024 * 1024;
+
+  @override
   Future<void> putCheckpoint(Checkpoint checkpoint) {
     _checkpoints.putIfAbsent(checkpoint.runId, () => {})[checkpoint.cpId] =
         checkpoint;
