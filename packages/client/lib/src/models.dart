@@ -34,6 +34,7 @@ final class RunView {
     this.sessionId,
     this.result,
     this.steps = 0,
+    this.changedFiles = const <String>[],
   });
 
   /// The run identifier.
@@ -57,6 +58,10 @@ final class RunView {
   /// Journal steps completed so far.
   final int steps;
 
+  /// The files the run changed, built from the journal's host-effect records
+  /// (docs/spec/task-mode.md, section 29.2), not from the model's words.
+  final List<String> changedFiles;
+
   /// Decodes a run view from its JSON object.
   factory fromJson(Map<String, Object?> json) => RunView(
     id: json['id']! as String,
@@ -66,6 +71,8 @@ final class RunView {
     sessionId: json['session_id'] as String?,
     result: json['result'] as String?,
     steps: (json['steps'] as num?)?.toInt() ?? 0,
+    changedFiles:
+        (json['changed_files'] as List?)?.cast<String>() ?? const <String>[],
   );
 
   /// Encodes the run view; mirrors [RunView.fromJson].
@@ -77,6 +84,7 @@ final class RunView {
     'result': result,
     'created_at': createdAt.toIso8601String(),
     'steps': steps,
+    'changed_files': changedFiles,
   };
 }
 
@@ -145,6 +153,98 @@ final class ApprovalDecisionView {
 
   /// Encodes the view; mirrors [ApprovalDecisionView.fromJson].
   Map<String, Object?> toJson() => {'id': id, 'approved': approved};
+}
+
+/// One file recorded in a checkpoint as `GET /v1/runs/{id}/checkpoints`
+/// reports it (docs/spec/api.md, section 16.3).
+///
+/// Interim wire model; see the library documentation for the seam to the
+/// schemantic contracts. [restorable] is `false` for a file that was too large
+/// to copy; [marker] then carries the `not restorable` note the owner sees.
+final class CheckpointFileView {
+  /// Creates a checkpoint file view.
+  const new({
+    required this.path,
+    required this.sha256,
+    required this.restorable,
+    this.marker,
+  });
+
+  /// The file path, normalized against the workspace root.
+  final String path;
+
+  /// The lowercase-hex SHA-256 of the file content.
+  final String sha256;
+
+  /// Whether the file content was stored and can be restored.
+  final bool restorable;
+
+  /// The `not restorable` marker, present only when [restorable] is `false`.
+  final String? marker;
+
+  /// Decodes a checkpoint file view from its JSON object.
+  factory fromJson(Map<String, Object?> json) => CheckpointFileView(
+    path: json['path']! as String,
+    sha256: json['sha256']! as String,
+    restorable: json['restorable']! as bool,
+    marker: json['marker'] as String?,
+  );
+
+  /// Encodes the view; mirrors [CheckpointFileView.fromJson].
+  Map<String, Object?> toJson() => {
+    'path': path,
+    'sha256': sha256,
+    'restorable': restorable,
+    if (marker != null) 'marker': marker,
+  };
+}
+
+/// A checkpoint as `GET /v1/runs/{id}/checkpoints` reports it
+/// (docs/spec/api.md, section 16.3).
+///
+/// Interim wire model; see the library documentation for the seam to the
+/// schemantic contracts.
+final class CheckpointView {
+  /// Creates a checkpoint view.
+  const new({
+    required this.cpId,
+    required this.files,
+    required this.transcriptSeq,
+    required this.at,
+  });
+
+  /// The checkpoint identifier, unique within the run.
+  final String cpId;
+
+  /// The files captured, in a stable order.
+  final List<CheckpointFileView> files;
+
+  /// The transcript position at the time of the checkpoint.
+  final int transcriptSeq;
+
+  /// When the checkpoint was created.
+  final DateTime at;
+
+  /// Decodes a checkpoint view from its JSON object.
+  factory fromJson(Map<String, Object?> json) => CheckpointView(
+    cpId: json['cp_id']! as String,
+    files: (json['files']! as List)
+        .map(
+          (Object? item) =>
+              CheckpointFileView.fromJson(item! as Map<String, Object?>),
+        )
+        .toList(),
+    transcriptSeq: (json['transcript_seq'] as num?)?.toInt() ?? 0,
+    at: DateTime.parse(json['at']! as String),
+  );
+
+  /// Encodes the view; mirrors [CheckpointView.fromJson].
+  Map<String, Object?> toJson() => {
+    'cp_id': cpId,
+    'files': files.map((f) => f.toJson()).toList(),
+    'transcript_seq': transcriptSeq,
+    'at': at.toIso8601String(),
+  };
 }
 
 /// A loaded extension as `GET /v1/extensions` reports it (docs/spec/api.md,

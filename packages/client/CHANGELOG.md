@@ -6,6 +6,11 @@ All notable changes are documented here. The format follows
 
 ## Unreleased
 
+- Add `getCheckpoints()` and `restoreCheckpoint()` for the M6 task-mode run
+  resources (`GET /v1/runs/{id}/checkpoints` and
+  `POST /v1/runs/{id}/checkpoints/{cid}:restore`), with the `CheckpointView`
+  and `CheckpointFileView` wire models; add `changed_files` to `RunView`.
+  (M6 Step 14, #109.)
 - Add `getDoctorReport()` for the read-only `GET /v1/doctor` route, with the
   `DoctorReportView`/`DoctorCheckView` wire models, so `alterione doctor` can
   render the core-known health facts (configuration, scopes, extensions,
