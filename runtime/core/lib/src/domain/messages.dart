@@ -9,4 +9,4 @@
 library;
 
 export 'package:alteri_one_provider_api/alteri_one_provider_api.dart'
-    show Message, MessageRole, ToolCall, ToolResultBlock, Turn;
+    show Message, MessageRole, TokenUsage, ToolCall, ToolResultBlock, Turn;

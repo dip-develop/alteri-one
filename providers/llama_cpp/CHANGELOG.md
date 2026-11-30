@@ -4,6 +4,15 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.3.0
+
+- The `LlmPort` now parses the OpenAI-compatible `usage` block
+  (`prompt_tokens` / `completion_tokens`) from the llama-server response into
+  `Turn.usage`, so the core can enforce the per-run `max_tokens` and the daily
+  spending limit (docs/spec/task-mode.md, section 29.5). A response without a
+  `usage` block leaves `Turn.usage` `null`.
+- Requires `alteri_one_provider_api` `^0.3.0` (the additive `Turn.usage`).
+
 ## 0.2.0
 
 - First functional implementation of the llama.cpp provider

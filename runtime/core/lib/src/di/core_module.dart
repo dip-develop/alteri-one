@@ -10,6 +10,7 @@ import '../application/agent/agent_deps.dart';
 import '../application/agent/approval_service.dart';
 import '../application/agent/composite_tool_registry.dart';
 import '../application/agent/context_builder.dart';
+import '../application/agent/daily_spend_ledger.dart';
 import '../application/agent/extension_tool_registry.dart';
 import '../application/agent/skill_load_tool.dart';
 import '../application/agent/tool_set.dart';
@@ -147,6 +148,13 @@ abstract class CoreModule {
   @lazySingleton
   TranscriptPort transcriptPort() => const _FailClosedTranscriptPort();
 
+  /// The daemon-wide daily token spending ledger (docs/spec/task-mode.md,
+  /// section 29.5). Fail-closed default: unlimited until the composition root
+  /// installs the configured `daily.max_tokens` through
+  /// `registerDailySpendLimit`.
+  @lazySingleton
+  DailySpendLedger dailySpendLedger() => DailySpendLedger(limit: null);
+
   /// The factory that hands out the agent loop's collaborators per run
   /// (docs/adr/0012-model-call-journaling.md).
   ///
@@ -162,6 +170,7 @@ abstract class CoreModule {
     AgentConfig config,
     ContextBuilder context,
     TranscriptPort transcript,
+    DailySpendLedger daily,
   ) => AgentDepsFactory(
     llm,
     registry,
@@ -171,6 +180,7 @@ abstract class CoreModule {
     config,
     context,
     transcript,
+    daily: daily,
   );
 
   /// The service that binds a run to its [RunBloc] and publishes the

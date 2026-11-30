@@ -33,6 +33,7 @@ AgentDeps _deps({
   AgentConfig? config,
   FakeContext? context,
   UntrustedBoundary? boundary,
+  DailySpendLedger? daily,
 }) => AgentDeps(
   llm,
   registry ?? FakeRegistry((_) => ToolSet(const [])),
@@ -43,6 +44,7 @@ AgentDeps _deps({
   context ?? FakeContext(),
   boundary ?? _testBoundary,
   null,
+  daily: daily,
 );
 
 void main() {
@@ -993,6 +995,121 @@ void main() {
         'finished succeeded 1',
       ]);
       expect(llm.toolSets.first.single.llmName, 'weather__forecast');
+    });
+
+    test('returns budgetExceeded when the cumulative token budget is used up', () async {
+      final tool = FakeTool(fakeSpec('a'), output: 'done');
+      final journal = FakeJournal();
+      // Each tool turn reports 60 tokens; the run's `maxTokens` is 100, so the
+      // second turn crosses the limit and the loop stops before a third call
+      // (docs/spec/task-mode.md, section 29.5).
+      final llm = FakeLlm((call, messages) {
+        final toolCall = _call('c$call', 'ext__a');
+        return Turn('', Message.assistant('', [toolCall]), [
+          toolCall,
+        ], usage: const TokenUsage(40, 20));
+      });
+
+      final result = await runAgent(
+        fakeRun(
+          budget: Budget(8, 100, const Duration(seconds: 30), 2_048),
+          tools: {'ext__a'},
+        ),
+        _deps(
+          llm: llm,
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+        ),
+      );
+
+      expect(result, isA<RunBudgetExceeded>());
+      expect(llm.requests, hasLength(2));
+      expect(tool.calls, 2);
+      expect(journal.starts, 2);
+    });
+
+    test('a final answer completes even on the turn that crosses the budget', () async {
+      // The single turn both reports usage over `maxTokens` and is the final
+      // answer (no tool calls): the run completes, it does not report a budget
+      // stop, because the model finished.
+      final llm = FakeLlm(
+        (call, messages) => Turn(
+          'done',
+          Message.assistant('done'),
+          const [],
+          usage: const TokenUsage(200, 100),
+        ),
+      );
+
+      final result = await runAgent(
+        fakeRun(budget: Budget(8, 100, const Duration(seconds: 30), 2_048)),
+        _deps(llm: llm),
+      );
+
+      expect(result, isA<RunCompleted>().having((r) => r.text, 'text', 'done'));
+      expect(llm.requests, hasLength(1));
+    });
+
+    test('stops at budgetExceeded once the daily spending limit is reached', () async {
+      final tool = FakeTool(fakeSpec('a'), output: 'done');
+      final journal = FakeJournal();
+      final daily = DailySpendLedger(limit: 100);
+      // Each tool turn reports 60 tokens; the daily limit is 100, so the second
+      // turn crosses it and the loop stops before a third call. The per-run
+      // `maxTokens` stays high, so only the daily limit can stop the run.
+      final llm = FakeLlm((call, messages) {
+        final toolCall = _call('c$call', 'ext__a');
+        return Turn('', Message.assistant('', [toolCall]), [
+          toolCall,
+        ], usage: const TokenUsage(40, 20));
+      });
+
+      final result = await runAgent(
+        fakeRun(tools: {'ext__a'}),
+        _deps(
+          llm: llm,
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+          daily: daily,
+        ),
+      );
+
+      expect(result, isA<RunBudgetExceeded>());
+      expect(llm.requests, hasLength(2));
+      expect(daily.spentToday, 120);
+      expect(daily.exceeded, isTrue);
+    });
+
+    test('a run with no reported usage never hits the token or daily limit', () async {
+      final tool = FakeTool(fakeSpec('a'), output: 'done');
+      final daily = DailySpendLedger(limit: 10);
+      // The model reports no usage, so neither the per-run token budget nor the
+      // daily ledger is charged; the run finishes normally.
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) {
+          return _toolTurn([_call('c1', 'ext__a')]);
+        }
+        return _finalTurn('finished');
+      });
+
+      final result = await runAgent(
+        fakeRun(
+          budget: Budget(8, 100, const Duration(seconds: 30), 2_048),
+          tools: {'ext__a'},
+        ),
+        _deps(
+          llm: llm,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+          daily: daily,
+        ),
+      );
+
+      expect(result, isA<RunCompleted>());
+      expect(daily.spentToday, 0);
+      expect(daily.exceeded, isFalse);
     });
   });
 }

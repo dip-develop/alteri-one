@@ -169,8 +169,26 @@ final class LlamaCppLlm implements LlmPort {
     }
 
     final assistant = Message.assistant(text, toolCalls);
-    return Turn(text, assistant, toolCalls);
+    return Turn(
+      text,
+      assistant,
+      toolCalls,
+      usage: _parseUsage(decoded?['usage']),
+    );
   }
+
+  /// Parses the OpenAI-compatible `usage` block into [TokenUsage], or `null`
+  /// when the server reported none or the counts are not integers.
+  TokenUsage? _parseUsage(Object? raw) {
+    if (raw is! Map) return null;
+    final int? input = _asInt(raw['prompt_tokens']);
+    final int? output = _asInt(raw['completion_tokens']);
+    if (input == null && output == null) return null;
+    return TokenUsage(input ?? 0, output ?? 0);
+  }
+
+  static int? _asInt(Object? value) =>
+      value is int ? value : (value is num ? value.toInt() : null);
 
   ToolCall _parseToolCall(String id, String name, Object? arguments) {
     if (arguments is Map) {

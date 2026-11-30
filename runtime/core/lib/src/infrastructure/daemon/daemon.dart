@@ -190,6 +190,9 @@ final class Daemon {
     }
 
     configureCore(environment: 'prod');
+    // Install the configured daily spending limit before any run is resolved,
+    // so the agent deps capture the daemon-wide ledger (section 29.5).
+    registerDailySpendLimit(_config.dailyTokenLimit);
     await registerJournal(directory: _paths.journalDirectory);
     _profile ??= ProfileLoader(env: _environment).parse(_config.profile);
     registerProfile(profile: _profile!, channel: approvalChannel);

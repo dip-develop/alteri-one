@@ -34,6 +34,23 @@ final class DaemonConfig {
 
   /// The bind port; `0` (an ephemeral port) by default.
   int get bindPort => _apiInt('port', fallback: 0);
+
+  /// The global daily token spending limit from the `daily` block of
+  /// `alterione.yaml`, or `null` when none is configured
+  /// (docs/spec/prompts-config.md, section 14; docs/spec/task-mode.md,
+  /// section 29.5).
+  ///
+  /// The block is `daily: { max_tokens: <int> }`. A missing block, a missing
+  /// `max_tokens`, or a non-integer value leaves the limit unset (unlimited),
+  /// so the daemon's fail-closed default applies.
+  int? get dailyTokenLimit {
+    final daily = layers['daily'];
+    if (daily is Map) {
+      final value = daily['max_tokens'];
+      if (value is int) return value;
+    }
+    return null;
+  }
 }
 
 /// Loads and merges the daemon configuration layers

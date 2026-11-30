@@ -17,6 +17,8 @@ import 'package:alteri_one_core/src/application/agent/approval_service.dart'
     as _i194;
 import 'package:alteri_one_core/src/application/agent/context_builder.dart'
     as _i186;
+import 'package:alteri_one_core/src/application/agent/daily_spend_ledger.dart'
+    as _i239;
 import 'package:alteri_one_core/src/application/agent/tool_set.dart' as _i454;
 import 'package:alteri_one_core/src/application/approvals_bloc.dart' as _i511;
 import 'package:alteri_one_core/src/application/channels_cubit.dart' as _i456;
@@ -71,6 +73,9 @@ extension GetItInjectableX on _i174.GetIt {
       () => coreModule.memoryBackendRegistry(),
     );
     gh.lazySingleton<_i893.TranscriptPort>(() => coreModule.transcriptPort());
+    gh.lazySingleton<_i239.DailySpendLedger>(
+      () => coreModule.dailySpendLedger(),
+    );
     gh.lazySingleton<_i186.ContextBuilder>(
       () => coreModule.contextBuilder(gh<_i486.SkillRegistry>()),
     );
@@ -102,6 +107,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i411.AgentConfig>(),
         gh<_i186.ContextBuilder>(),
         gh<_i893.TranscriptPort>(),
+        gh<_i239.DailySpendLedger>(),
       ),
     );
     gh.lazySingleton<_i841.RunService>(
