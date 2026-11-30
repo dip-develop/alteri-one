@@ -29,8 +29,9 @@ import 'untrusted_wrap.dart';
 ///
 /// A step takes a fresh tool snapshot, asks the model for one turn, appends the
 /// assistant message, and runs the requested tools concurrently. When the model
-/// requests no tools the run is [RunCompleted]; when the step budget is used up
-/// without such a reply it is [RunBudgetExceeded] (section 8.3).
+/// requests no tools the run is [RunCompleted]; when the step or wall-clock
+/// budget is used up without such a reply it is [RunBudgetExceeded]
+/// (section 8.3).
 ///
 /// Cancellation, model failures, context failures, and registry failures
 /// propagate to the caller; they are not loop outcomes.
@@ -39,14 +40,26 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
   // shared or constant list.
   final messages = [...await d.context.build(run)];
 
+  // The wall clock starts before the first step; the loop checks it before each
+  // step so a run that overruns `maxDuration` stops at `budgetExceeded`
+  // (docs/spec/domain.md, section 8.3; docs/spec/task-mode.md, section 29.5).
+  final startedAt = Stopwatch()..start();
+
   // The effective budget is read fresh every step: a `task__spawn` reserves its
   // share from the ledger mid-loop, so the parent's remaining steps and output
   // tokens drop and it stops at `budgetExceeded` sooner (section 29.4). A run
   // without a ledger keeps the immutable `run.budget`.
-  for (var step = 0; step < _effectiveBudget(run, d).maxSteps; step++) {
+  for (var step = 0; ; step++) {
     run.cancel.throwIfCancelled();
 
     final Budget budget = _effectiveBudget(run, d);
+
+    // The step and wall-clock caps are checked before each step; exhausting
+    // either moves the run to `budgetExceeded` (section 8.3). The per-reply
+    // `maxOutputTokens` cap is passed to the model below.
+    if (step >= budget.maxSteps || startedAt.elapsed >= budget.maxDuration) {
+      return RunResult.budgetExceeded();
+    }
 
     // A fresh snapshot on every step: a tool unloaded mid-run disappears from
     // the next step and its later calls become `tool_unavailable`.
@@ -83,9 +96,6 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
     messages.add(toolResults);
     await d.transcript?.record(toolResults, taints: run.taints);
   }
-
-  run.cancel.throwIfCancelled();
-  return RunResult.budgetExceeded();
 }
 
 /// The budget the loop must honor for [run]: the ledger's remaining budget when
