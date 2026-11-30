@@ -11,6 +11,7 @@ import '../../application/run_service.dart';
 import '../../application/state_publisher.dart';
 import '../../domain/cancel_token.dart';
 import '../../domain/checkpoint.dart';
+import '../../domain/host_effect.dart';
 import '../../domain/ids.dart';
 import '../../domain/invocation.dart';
 import '../../domain/pause_signal.dart';
@@ -197,6 +198,13 @@ final class RunRegistry implements RunResourcePort {
     if (restorer == null) {
       return const RunActionConflict('restore is not available');
     }
+    // Invariant 5 and section 29.2: a rollback is written to the journal before
+    // any file changes. A failure here aborts the restore (fail-closed).
+    try {
+      await _journalRestore(entry.run.id, checkpoint);
+    } on Object {
+      return const RunActionConflict('journal unavailable');
+    }
     final outcome = await restorer.restore(checkpoint);
     return switch (outcome) {
       CheckpointRestored() => RunActionApplied(await _viewOf(entry)),
@@ -323,6 +331,21 @@ final class RunRegistry implements RunResourcePort {
         state: RunState.interrupted.name,
       ),
     );
+  }
+
+  /// Journals a host-effect record for each file the rollback will write,
+  /// before the writer runs (invariant 5; section 29.2). A failure propagates
+  /// so the restore never starts (fail-closed).
+  Future<void> _journalRestore(RunId runId, Checkpoint checkpoint) async {
+    for (final file in checkpoint.files) {
+      await _journal.appendHostEffect(
+        runId,
+        HostEffectOp.write,
+        file.path,
+        Risk.write,
+        beforeHash: file.sha256,
+      );
+    }
   }
 
   void _finish(_RunEntry entry, RunResult result) {

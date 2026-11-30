@@ -83,13 +83,10 @@ final class StoreCheckpointRecorder implements CheckpointRecorder {
 
   @override
   Future<String?> capture({required RunId runId, required String path}) async {
-    final List<int>? content;
-    try {
-      content = await _reader.read(path);
-    } on Object {
-      // A path with no readable content has no before-state to capture.
-      return null;
-    }
+    // A `null` result means the path has no content to capture (a file about
+    // to be created, or already gone). A genuine read error propagates so the
+    // checkpoint is not silently skipped (fail-closed).
+    final content = await _reader.read(path);
     if (content == null) return null;
 
     final bool restorable = content.length <= _store.oversizeThresholdBytes;

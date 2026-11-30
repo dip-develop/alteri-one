@@ -79,6 +79,14 @@ final class _Writer implements HostFileWriter {
   }
 }
 
+/// A [HostFileReader] that always fails, so a test can prove a read error
+/// propagates instead of being treated as "no content".
+final class _FailingReader implements HostFileReader {
+  @override
+  Future<List<int>?> read(String path) =>
+      Future.error(StateError('read failed'));
+}
+
 /// The no-op collaborators [HostApi] requires but these tests do not exercise.
 final class _NoopSecrets implements SecretStore {
   @override
@@ -223,45 +231,66 @@ void main() {
     expect(files.map['/data/out.txt'], [1, 2, 3]);
   });
 
-  test('an oversize file is recorded not restorable and restore refuses', () async {
-    // A 4-byte threshold: the 6-byte file below is too large to copy. Open the
-    // store directly (no journal) so the small threshold is the only store.
-    final dir = await Directory.systemTemp.createTemp('checkpoint_');
-    final store = await HiveTranscriptStore.open(
-      dir.path,
-      oversizeThresholdBytes: 4,
-    );
-    cleanups.add(() async {
-      await store.close();
-      await dir.delete(recursive: true);
-    });
-
-    final files = _Files({
-      '/data/big.bin': [1, 2, 3, 4, 5, 6],
-    });
+  test('a reader error propagates instead of skipping the checkpoint', () async {
+    final journal = await openJournal();
+    final store = journal.transcriptStore;
     final recorder = StoreCheckpointRecorder(
       store: store,
       runId: run(),
-      reader: _Reader(files),
+      reader: _FailingReader(),
     );
-    final hash = await recorder.capture(runId: run(), path: '/data/big.bin');
-    expect(hash, isNotNull);
 
-    final checkpoint = (await store.checkpointsForRun(run())).single;
-    final file = checkpoint.files.single;
-    expect(file.restorable, isFalse);
-    expect(file.sha256, isNotEmpty);
-    // The content was not copied: the artifact is absent.
-    expect(await store.readArtifact(ArtifactRef(file.sha256, 0)), isNull);
-    expect(CheckpointFile.notRestorableMarker, 'not restorable');
-
-    final restorer = StoreCheckpointRestorer(
-      store: store,
-      writer: _Writer(files),
+    // A genuine read error is not swallowed as "no content": the capture fails
+    // and no checkpoint is recorded (fail-closed).
+    await expectLater(
+      recorder.capture(runId: run(), path: '/data/out.txt'),
+      throwsA(isA<StateError>()),
     );
-    final outcome = await restorer.restore(checkpoint);
-    expect(outcome, isA<CheckpointNotRestorable>());
+    expect(await store.checkpointsForRun(run()), isEmpty);
   });
+
+  test(
+    'an oversize file is recorded not restorable and restore refuses',
+    () async {
+      // A 4-byte threshold: the 6-byte file below is too large to copy. Open
+      // the store directly (no journal) so the threshold is the only store.
+      final dir = await Directory.systemTemp.createTemp('checkpoint_');
+      final store = await HiveTranscriptStore.open(
+        dir.path,
+        oversizeThresholdBytes: 4,
+      );
+      cleanups.add(() async {
+        await store.close();
+        await dir.delete(recursive: true);
+      });
+
+      final files = _Files({
+        '/data/big.bin': [1, 2, 3, 4, 5, 6],
+      });
+      final recorder = StoreCheckpointRecorder(
+        store: store,
+        runId: run(),
+        reader: _Reader(files),
+      );
+      final hash = await recorder.capture(runId: run(), path: '/data/big.bin');
+      expect(hash, isNotNull);
+
+      final checkpoint = (await store.checkpointsForRun(run())).single;
+      final file = checkpoint.files.single;
+      expect(file.restorable, isFalse);
+      expect(file.sha256, isNotEmpty);
+      // The content was not copied: the artifact is absent.
+      expect(await store.readArtifact(ArtifactRef(file.sha256, 0)), isNull);
+      expect(CheckpointFile.notRestorableMarker, 'not restorable');
+
+      final restorer = StoreCheckpointRestorer(
+        store: store,
+        writer: _Writer(files),
+      );
+      final outcome = await restorer.restore(checkpoint);
+      expect(outcome, isA<CheckpointNotRestorable>());
+    },
+  );
 
   group('changedFilesFromEffects', () {
     test('lists distinct file paths and excludes shell', () {

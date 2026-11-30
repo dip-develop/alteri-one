@@ -47,6 +47,37 @@ final class _BlockingTool(
   }
 }
 
+/// A [HostFileWriter] that records each write in the shared [log] and updates
+/// [files], so a test can assert the journal record precedes the file change.
+final class _LogWriter implements HostFileWriter {
+  new(this.log, this.files);
+
+  final EventLog log;
+  final Map<String, List<int>> files;
+
+  @override
+  Future<void> write(String path, List<int> bytes) async {
+    log.add('effect $path');
+    files[path] = bytes;
+  }
+}
+
+/// A [CheckpointRestorer] that writes fixed content for each file through
+/// [writer], so a test can drive a rollback without a real artifact store.
+final class _FakeRestorer implements CheckpointRestorer {
+  new(this.writer);
+
+  final HostFileWriter writer;
+
+  @override
+  Future<CheckpointRestoreOutcome> restore(Checkpoint checkpoint) async {
+    for (final file in checkpoint.files) {
+      await writer.write(file.path, const [1, 2, 3]);
+    }
+    return const CheckpointRestored();
+  }
+}
+
 /// Polls [registry] until run [id] reaches [state], or 2 s elapse.
 Future<RunView> _awaitState(
   RunRegistry registry,
@@ -80,6 +111,7 @@ void main() {
     required ToolRegistry registry,
     required JournalPort journal,
     required TranscriptPort transcript,
+    CheckpointRestorer? restorer,
   }) {
     final publisher = StatePublisher.withLimits(capacity: 64);
     final service = RunService(
@@ -96,8 +128,12 @@ void main() {
       publisher: publisher,
       approvalsBloc: ApprovalsBloc(),
     );
-    return RunRegistry(service: service, journal: journal, publisher: publisher)
-      ..profile = profile();
+    return RunRegistry(
+      service: service,
+      journal: journal,
+      publisher: publisher,
+      restorer: restorer,
+    )..profile = profile();
   }
 
   group('RunRegistry pause and resume', () {
@@ -223,6 +259,78 @@ void main() {
       expect(await registry.pauseRun('run-0'), isA<RunActionConflict>());
       expect(await registry.resumeRun('missing'), isA<RunActionNotFound>());
       expect(await registry.pauseRun('missing'), isA<RunActionNotFound>());
+    });
+  });
+
+  group('RunRegistry restore', () {
+    test('a rollback is journaled before the files change', () async {
+      final log = EventLog();
+      final journal = FakeJournal(log);
+      final files = <String, List<int>>{};
+      final registry = buildRegistry(
+        llm: FakeLlm((call, messages) => _finalTurn('ok')),
+        registry: FakeRegistry((_) => ToolSet(const [])),
+        journal: journal,
+        transcript: FakeTranscriptStore(),
+        restorer: _FakeRestorer(_LogWriter(log, files)),
+      );
+      await registry.createRun(
+        const RunCreateRequest(profile: 'task', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+      await journal.putCheckpoint(
+        Checkpoint(
+          RunId('run-0'),
+          'cp1',
+          [CheckpointFile('/data/out.txt', 'abc123', true)],
+          0,
+          DateTime.utc(2026),
+        ),
+      );
+
+      final result = await registry.restoreRun('run-0', 'cp1');
+
+      expect(result, isA<RunActionApplied>());
+      expect(files['/data/out.txt'], [1, 2, 3]);
+      // The rollback record reaches the journal before the writer changes the
+      // file (invariant 5; section 29.2).
+      expect(
+        log.entries.indexOf('journal.hostEffect /data/out.txt'),
+        lessThan(log.entries.indexOf('effect /data/out.txt')),
+      );
+    });
+
+    test('a journaling failure aborts the restore (fail-closed)', () async {
+      final log = EventLog();
+      final journal = FakeJournal(log)..failOnAppendHostEffect = true;
+      final files = <String, List<int>>{};
+      final registry = buildRegistry(
+        llm: FakeLlm((call, messages) => _finalTurn('ok')),
+        registry: FakeRegistry((_) => ToolSet(const [])),
+        journal: journal,
+        transcript: FakeTranscriptStore(),
+        restorer: _FakeRestorer(_LogWriter(log, files)),
+      );
+      await registry.createRun(
+        const RunCreateRequest(profile: 'task', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+      await journal.putCheckpoint(
+        Checkpoint(
+          RunId('run-0'),
+          'cp1',
+          [CheckpointFile('/data/out.txt', 'abc123', true)],
+          0,
+          DateTime.utc(2026),
+        ),
+      );
+
+      final result = await registry.restoreRun('run-0', 'cp1');
+
+      expect(result, isA<RunActionConflict>());
+      // The writer never ran: no file changed.
+      expect(files, isEmpty);
+      expect(log, isNot(contains('effect /data/out.txt')));
     });
   });
 }
