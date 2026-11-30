@@ -657,9 +657,13 @@ final class FakeContext implements ContextBuilder {
   /// Number of [build] calls.
   int builds = 0;
 
+  /// The last run [build] received, for a test to inspect.
+  Run? lastRun;
+
   @override
   Future<List<Message>> build(Run run) {
     builds++;
+    lastRun = run;
     return Future.value(messages);
   }
 }

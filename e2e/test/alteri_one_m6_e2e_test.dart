@@ -33,7 +33,6 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart'
     hide RunView, CheckpointView;
 import 'package:alteri_one_ext_workspace/alteri_one_ext_workspace.dart';
-import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 import 'package:test/test.dart';
 
 /// The bug the run patches: `add` subtracts instead of adding, so the project's
@@ -91,109 +90,6 @@ final class _ScriptedLlm implements LlmPort {
   }
 }
 
-/// The no-op host seams the factory requires but this test does not exercise.
-final class _NoopSecrets implements SecretStore {
-  @override
-  Future<String?> read(String name) async => null;
-}
-
-final class _NoopNet implements HostNet {
-  @override
-  Future<String> get(Uri uri) async => '';
-}
-
-final class _NoopMemory implements MemoryPort {
-  @override
-  Future<MemoryId> store(
-    MemoryDraft draft, {
-    required RunId? runId,
-    required bool untrusted,
-  }) async => MemoryId('mem');
-
-  @override
-  Future<List<MemoryEntry>> recall(MemoryQuery query) async => const [];
-
-  @override
-  Future<void> forget(MemoryId id) async {}
-}
-
-/// A [HostClient] that builds the real per-run [HostApi] lazily.
-///
-/// The built-in tool registry is built before `Daemon.start`, but the daemon's
-/// journal and transcript store are only registered during `start`. The first
-/// host-call happens inside a run (after `start`), so the client resolves the
-/// journal, the transcript store, and the run id from the container on first
-/// use and caches the resulting [HostApiClient]. This exercises the production
-/// [DaemonHostApiFactory] (root confinement, `HostEffectJournal`,
-/// `StoreCheckpointRecorder`) rather than a hand-rolled host.
-final class _LazyHostClient implements HostClient {
-  new(this._root, this._runId);
-
-  final String _root;
-  final RunId _runId;
-  HostApiClient? _inner;
-
-  HostApiClient _client() {
-    return _inner ??= HostApiClient(
-      DaemonHostApiFactory(
-        root: _root,
-        secrets: _NoopSecrets(),
-        net: _NoopNet(),
-        memory: _NoopMemory(),
-        journal: getIt<JournalPort>(),
-        transcript: getIt<TranscriptPort>(),
-        runId: _runId,
-      ).build(
-        'workspace',
-        EffectiveApproval(
-          EffectivePermissions({'host.fs:$_root'}),
-          const {},
-          const {},
-        ),
-      ),
-    );
-  }
-
-  @override
-  Future<String> read(String path) => _client().read(path);
-
-  @override
-  Future<void> write(String path, String content) =>
-      _client().write(path, content);
-
-  @override
-  Future<void> create(String path, String content) =>
-      _client().create(path, content);
-
-  @override
-  Future<void> delete(String path) => _client().delete(path);
-
-  @override
-  Future<List<String>> list(String path) => _client().list(path);
-
-  @override
-  Future<List<Map<String, Object?>>> search(String path, String query) =>
-      _client().search(path, query);
-
-  @override
-  Future<Map<String, Object?>> shell(List<String> argv) =>
-      _client().shell(argv);
-
-  @override
-  Future<String> secret(String name) => _client().secret(name);
-
-  @override
-  Future<String> netGet(String uri) => _client().netGet(uri);
-
-  @override
-  Future<String> memoryStore(Map<String, Object?> draft) =>
-      _client().memoryStore(draft);
-
-  @override
-  Future<List<Map<String, Object?>>> memoryRecall(String query) =>
-      _client().memoryRecall(query);
-}
-
 /// A started daemon with the client, paths, and temp dirs a test drives.
 final class _Rig {
   new({
@@ -214,8 +110,6 @@ final class _Rig {
 
   /// The absolute path of the file the run patches.
   String get mainPath => '${workspace.path}/lib/main.dart';
-
-  Uri get baseUrl => client.baseUrl;
 }
 
 void main() {
@@ -226,6 +120,8 @@ void main() {
         profile: 'assistant',
         input: 'fix the failing test',
       );
+      // The registry numbers runs from zero, so the first run of a fresh daemon
+      // is `run-0`; the scope the daemon publishes is keyed by this id.
       expect(runId, 'run-0');
 
       // The patch runs on the first turn; a checkpoint is written before the
@@ -246,7 +142,8 @@ void main() {
       // finishes with the final report.
       rig.llm.finish = true;
       final resumed = await rig.client.resumeRun(runId);
-      expect(resumed.state, isA<String>());
+      // resumeRun reflects the run as running at once; the loop then completes.
+      expect(resumed.state, 'running');
 
       final completed = await _awaitState(rig.client, runId, 'completed');
       expect(completed.state, 'completed');
@@ -258,7 +155,15 @@ void main() {
       expect(File(rig.mainPath).readAsStringSync(), contains('a + b'));
     }, timeout: const Timeout(Duration(seconds: 30)));
 
-    test('a crash mid-task leaves the transcript and checkpoint durable', () async {
+    // A true `kill -9` of an abrupt process death is deferred: this harness runs
+    // the daemon in-process with a scripted fake [LlmPort], and a real
+    // `alterione serve` subprocess needs a real provider (llama-server) that PR
+    // runs do not have (e2e/AGENTS.md). The test below proves the on-disk
+    // durability a crash relies on: the journal is an append-only, flushed log,
+    // so the transcript and the pre-write checkpoint a graceful stop leaves on
+    // disk are the same records an abrupt kill would leave. Restart-and-resume
+    // after a real kill -9 stays a follow-up once a subprocess harness exists.
+    test('a graceful stop leaves the transcript and checkpoint durable', () async {
       final rig = await _start();
       final runId = await rig.client.createRun(
         profile: 'assistant',
@@ -269,9 +174,9 @@ void main() {
       final checkpoints = await _awaitCheckpoints(rig.client, runId);
       expect(checkpoints, isNotEmpty);
 
-      // Simulate `kill -9`: stop the daemon with a short grace so the blocked
-      // second step is abandoned and the run is marked interrupted. The journal
-      // is flushed and closed, exactly as a crash would leave it on disk.
+      // Stop the daemon so the blocked second step is abandoned and the run is
+      // marked interrupted. The journal is flushed and closed, leaving on disk
+      // exactly the records a crash would leave (the log is flushed per write).
       await rig.daemon.stop();
 
       // A fresh process opens the same journal: the transcript and the
@@ -336,11 +241,12 @@ Future<_Rig> _start() async {
     'new': 'a + b',
   });
 
-  // The built-in registry is built before `start`; its host resolves the
-  // daemon's journal lazily on the first call (inside the run).
-  final context = BuiltInExtensionContext(
-    host: _LazyHostClient(workspace.path, RunId('run-0')),
-  );
+  // The built-in registry is built before `start` with the default run-scoped
+  // host: the daemon publishes the per-run [RunHostScope] (root, run id,
+  // transcript, HostEffectJournal, StoreCheckpointRecorder) around the run, so
+  // the `workspace` tool reaches the real HostApi in production. This is the
+  // production composition, not a hand-rolled host.
+  final context = BuiltInExtensionContext();
   const WorkspaceExtension().register(context);
 
   await daemon.start(llm: llm, toolRegistry: context.registry);

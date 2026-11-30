@@ -19,6 +19,7 @@ import '../../application/config/profile_loader.dart';
 import '../../application/extensions_bloc.dart';
 import '../../application/host_api.dart';
 import '../../application/memory_backend_registry.dart';
+import '../../application/run_host_scope.dart';
 import '../../application/run_service.dart';
 import '../../application/state_publisher.dart';
 import '../../di/injection.dart';
@@ -226,6 +227,7 @@ final class Daemon {
       journal: journal,
       publisher: publisher,
       restorer: _buildCheckpointRestorer(),
+      hostScope: _buildHostScope(),
     )..profile = _profile!;
     _runs = registry;
 
@@ -285,6 +287,42 @@ final class Daemon {
     return StoreCheckpointRestorer(
       store: store,
       writer: DaemonHostFileSystem(workspace.root),
+    );
+  }
+
+  /// Builds the per-run host scope a built-in extension's host-call resolves
+  /// against, or `null` when the profile has no task workspace (ADR-0030).
+  ///
+  /// The scope names the built-in `workspace` extension (the only built-in that
+  /// makes host-calls in the MVP) and grants it `host.fs:<root>` over the run's
+  /// workspace, so a `task` run's `workspace__write`/`patch` reach the real
+  /// [DaemonHostApiFactory] and take a [StoreCheckpointRecorder] checkpoint
+  /// before the file changes (docs/spec/task-mode.md, section 29.2). The
+  /// secrets, net, and memory seams are fail-closed: the workspace file
+  /// operations do not use them. A profile without a `workspace` block leaves
+  /// the builder `null`, so a chat run's built-in host stays fail-closed.
+  RunHostScope Function(RunId runId, String root)? _buildHostScope() {
+    if (_profile?.taskConfig?.workspace == null) return null;
+    final journal = getIt<JournalPort>();
+    final transcript = getIt<TranscriptPort>();
+    return (RunId runId, String root) => RunHostScope(
+      runId: runId,
+      root: root,
+      factory: DaemonHostApiFactory(
+        root: root,
+        secrets: const FailClosedSecretStore(),
+        net: const FailClosedHostNet(),
+        memory: const FailClosedMemoryPort(),
+        journal: journal,
+        transcript: transcript,
+        runId: runId,
+      ),
+      extensionId: 'workspace',
+      approval: EffectiveApproval(
+        EffectivePermissions({'host.fs:$root'}),
+        const <String>{},
+        const <String>{},
+      ),
     );
   }
 

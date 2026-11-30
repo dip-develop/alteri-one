@@ -6,6 +6,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
@@ -331,6 +333,113 @@ void main() {
       // The writer never ran: no file changed.
       expect(files, isEmpty);
       expect(log, isNot(contains('effect /data/out.txt')));
+    });
+  });
+
+  group('RunRegistry createRun fsRoots mapping', () {
+    RunRegistry buildCapturingRegistry(Profile profile, FakeContext context) {
+      final publisher = StatePublisher.withLimits(capacity: 64);
+      final service = RunService(
+        deps: AgentDepsFactory(
+          FakeLlm((call, messages) => _finalTurn('ok')),
+          FakeRegistry((_) => ToolSet(const [])),
+          FakeJournal(),
+          PolicyGate(const {Risk.read: Decision.allow}, false),
+          FakeApprovals(true),
+          const FailClosedAgentConfig(),
+          context,
+          FakeTranscriptStore(),
+        ),
+        publisher: publisher,
+        approvalsBloc: ApprovalsBloc(),
+      );
+      return RunRegistry(
+        service: service,
+        journal: FakeJournal(),
+        publisher: publisher,
+      )..profile = profile;
+    }
+
+    test('a task profile maps its workspace root to fsRoots', () async {
+      final context = FakeContext();
+      final registry = buildCapturingRegistry(
+        Profile(
+          'task',
+          'local',
+          'task',
+          const ['ext__echo'],
+          Budget(10, 60_000, const Duration(seconds: 30), 2_048),
+          const {Risk.read: Decision.allow},
+          const {},
+          MemoryRights.propose,
+          TaskConfig(workspace: Workspace('/data/ws', const [])),
+        ),
+        context,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'task', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      expect(context.builds, 1);
+      expect(context.lastRun?.capabilities.fsRoots, ['/data/ws']);
+    });
+
+    test('a non-task profile maps to empty fsRoots', () async {
+      final context = FakeContext();
+      final registry = buildCapturingRegistry(
+        Profile(
+          'chat',
+          'local',
+          'chat',
+          const [],
+          Budget(10, 60_000, const Duration(seconds: 30), 2_048),
+          const {Risk.read: Decision.allow},
+          const {},
+        ),
+        context,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'chat', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      expect(context.builds, 1);
+      expect(context.lastRun?.capabilities.fsRoots, isEmpty);
+    });
+  });
+
+  group('DaemonHostFileReader', () {
+    test('returns the bytes of an existing file', () async {
+      final dir = await Directory.systemTemp.createTemp('host_reader_');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/a.txt')..writeAsStringSync('hello');
+
+      final bytes = await DaemonHostFileReader(dir.path).read('a.txt');
+
+      expect(bytes, utf8.encode('hello'));
+      expect(file.existsSync(), isTrue);
+    });
+
+    test('a missing file yields null (fail-closed swallow)', () async {
+      final dir = await Directory.systemTemp.createTemp('host_reader_');
+      addTearDown(() => dir.delete(recursive: true));
+
+      final bytes = await DaemonHostFileReader(dir.path).read('missing.txt');
+
+      expect(bytes, isNull);
+    });
+
+    test('a path escape propagates rather than yielding null', () async {
+      final dir = await Directory.systemTemp.createTemp('host_reader_');
+      addTearDown(() => dir.delete(recursive: true));
+
+      expect(
+        () => DaemonHostFileReader(dir.path).read('../etc/passwd'),
+        throwsA(isA<InvalidPathException>()),
+      );
     });
   });
 }

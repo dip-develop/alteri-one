@@ -18,7 +18,9 @@ import 'dart:io';
 import '../../application/agent/checkpoint_recorder.dart';
 import '../../application/host_api.dart';
 import '../../application/host_effect_journal.dart';
+import '../../application/memory_backend_registry.dart';
 import '../../domain/ids.dart';
+import '../../domain/memory.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/memory_port.dart';
 import '../../domain/ports/transcript_port.dart';
@@ -262,6 +264,49 @@ final class DaemonHostApiFactory implements HostApiFactory {
       ),
     );
   }
+}
+
+/// The fail-closed [SecretStore] a production run gets until a real store is
+/// wired: every name resolves to `null` (ADR-0030).
+final class FailClosedSecretStore implements SecretStore {
+  /// Creates the store.
+  const new();
+
+  @override
+  Future<String?> read(String name) async => null;
+}
+
+/// The fail-closed [HostNet] a production run gets until a real client is
+/// wired: every GET is refused (ADR-0030).
+final class FailClosedHostNet implements HostNet {
+  /// Creates the client.
+  const new();
+
+  @override
+  Future<String> get(Uri uri) =>
+      Future.error(const InvalidRequestException('no net configured'));
+}
+
+/// The fail-closed [MemoryPort] a production run gets until a memory backend is
+/// wired: every operation is refused (docs/spec/extensions.md, section 11.6).
+final class FailClosedMemoryPort implements MemoryPort {
+  /// Creates the port.
+  const new();
+
+  @override
+  Future<MemoryId> store(
+    MemoryDraft draft, {
+    required RunId? runId,
+    required bool untrusted,
+  }) => Future.error(const MemoryBackendUnavailable('no memory backend'));
+
+  @override
+  Future<List<MemoryEntry>> recall(MemoryQuery query) =>
+      Future.error(const MemoryBackendUnavailable('no memory backend'));
+
+  @override
+  Future<void> forget(MemoryId id) =>
+      Future.error(const MemoryBackendUnavailable('no memory backend'));
 }
 
 /// A [HostShell] that records the argv a [HostApi] would run, for tests.

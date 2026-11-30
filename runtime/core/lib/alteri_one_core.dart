@@ -47,6 +47,7 @@ export 'src/application/host_api.dart';
 export 'src/application/host_effect_journal.dart';
 export 'src/application/memory_backend_registry.dart';
 export 'src/application/run_bloc.dart';
+export 'src/application/run_host_scope.dart';
 export 'src/application/run_service.dart';
 export 'src/application/scheduler_bloc.dart';
 export 'src/application/skill_registry.dart';
