@@ -419,11 +419,39 @@ final class FakeJournal implements JournalPort {
     Risk risk, {
     String? beforeHash,
     String? afterHash,
-  }) async => 0;
+  }) async {
+    if (failOnAppendHostEffect) {
+      throw StateError('journal unavailable');
+    }
+    final seq = _nextSeq++;
+    _hostEffects.add(
+      HostEffectRecord(
+        seq,
+        runId,
+        op,
+        path,
+        risk,
+        now(),
+        beforeHash,
+        afterHash,
+      ),
+    );
+    records.add('hostEffect $op $path');
+    log?.add('journal.hostEffect $path');
+    return seq;
+  }
 
   @override
-  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) async =>
-      const [];
+  Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) => Future.value(
+    _hostEffects.where((effect) => effect.runId == runId).toList(),
+  );
+
+  /// The host-effect records appended so far, in write order.
+  final List<HostEffectRecord> _hostEffects = <HostEffectRecord>[];
+
+  /// When set, [appendHostEffect] throws instead of recording, so a test can
+  /// prove a rollback never runs when journaling fails (fail-closed).
+  bool failOnAppendHostEffect = false;
 }
 
 /// A [TranscriptPort] that keeps entries and checkpoints in memory, so a test
@@ -466,6 +494,12 @@ final class FakeTranscriptStore implements TranscriptPort {
 
   @override
   Future<List<int>?> readArtifact(ArtifactRef ref) async => null;
+
+  @override
+  Future<String> hashContent(List<int> content) async => '';
+
+  @override
+  int get oversizeThresholdBytes => 10 * 1024 * 1024;
 
   @override
   Future<void> putCheckpoint(Checkpoint checkpoint) {

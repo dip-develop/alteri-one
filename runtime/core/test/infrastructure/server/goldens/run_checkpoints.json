@@ -1,0 +1,1 @@
+{"checkpoints":[{"cp_id":"cp1","files":[{"path":"a.txt","sha256":"abc123","restorable":true},{"path":"big.bin","sha256":"def456","restorable":false,"marker":"not restorable"}],"transcript_seq":4,"at":"2026-01-01T12:00:00.000Z"}]}

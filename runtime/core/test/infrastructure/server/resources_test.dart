@@ -302,6 +302,151 @@ void main() {
     });
   });
 
+  group('GET /v1/runs/{id}/checkpoints', () {
+    test('returns the checkpoints (golden)', () async {
+      final runs = FakeRunResource(initial: [seededRun()]);
+      runs.seedCheckpoints('run-1', [
+        CheckpointView(
+          cpId: 'cp1',
+          files: const [
+            CheckpointFileView(
+              path: 'a.txt',
+              sha256: 'abc123',
+              restorable: true,
+            ),
+            CheckpointFileView(
+              path: 'big.bin',
+              sha256: 'def456',
+              restorable: false,
+            ),
+          ],
+          transcriptSeq: 4,
+          at: createdAt,
+        ),
+      ]);
+      final api = newApi(runs: runs);
+
+      final response = await api.handler(
+        req('GET', 'v1/runs/run-1/checkpoints', token: 'full'),
+      );
+
+      expect(response.statusCode, 200);
+      await expectGolden(response, 'run_checkpoints.json');
+    });
+
+    test('a token without read scope gets 403', () async {
+      final api = newApi(runs: FakeRunResource(initial: [seededRun()]));
+
+      final response = await api.handler(
+        req('GET', 'v1/runs/run-1/checkpoints', token: 'run'),
+      );
+
+      expect(response.statusCode, 403);
+    });
+
+    test('an unknown id is 404', () async {
+      final api = newApi(runs: FakeRunResource());
+
+      final response = await api.handler(
+        req('GET', 'v1/runs/ghost/checkpoints', token: 'full'),
+      );
+
+      expect(response.statusCode, 404);
+    });
+
+    test('an absent runs port is 404', () async {
+      final api = newApi();
+
+      final response = await api.handler(
+        req('GET', 'v1/runs/run-1/checkpoints', token: 'full'),
+      );
+
+      expect(response.statusCode, 404);
+    });
+  });
+
+  group('POST /v1/runs/{id}/checkpoints/{cid}:restore', () {
+    test('restores a checkpoint with confirmation', () async {
+      final runs = FakeRunResource(initial: [seededRun()]);
+      runs.seedCheckpoints('run-1', [
+        CheckpointView(
+          cpId: 'cp1',
+          files: const [],
+          transcriptSeq: 1,
+          at: createdAt,
+        ),
+      ]);
+      final api = newApi(runs: runs);
+
+      final response = await api.handler(
+        req(
+          'POST',
+          'v1/runs/run-1/checkpoints/cp1:restore',
+          token: 'run',
+          body: {'confirm': true},
+        ),
+      );
+
+      expect(response.statusCode, 200);
+      expect(runs.lastRestored, 'cp1');
+    });
+
+    test('without confirmation is 400', () async {
+      final runs = FakeRunResource(initial: [seededRun()]);
+      runs.seedCheckpoints('run-1', [
+        CheckpointView(
+          cpId: 'cp1',
+          files: const [],
+          transcriptSeq: 1,
+          at: createdAt,
+        ),
+      ]);
+      final api = newApi(runs: runs);
+
+      final response = await api.handler(
+        req(
+          'POST',
+          'v1/runs/run-1/checkpoints/cp1:restore',
+          token: 'run',
+          body: {'confirm': false},
+        ),
+      );
+
+      expect(response.statusCode, 400);
+      expect(runs.lastRestored, isNull);
+    });
+
+    test('a token without run scope gets 403', () async {
+      final api = newApi(runs: FakeRunResource(initial: [seededRun()]));
+
+      final response = await api.handler(
+        req(
+          'POST',
+          'v1/runs/run-1/checkpoints/cp1:restore',
+          token: 'read',
+          body: {'confirm': true},
+        ),
+      );
+
+      expect(response.statusCode, 403);
+    });
+
+    test('an unknown checkpoint is 404', () async {
+      final api = newApi(runs: FakeRunResource(initial: [seededRun()]));
+
+      final response = await api.handler(
+        req(
+          'POST',
+          'v1/runs/run-1/checkpoints/ghost:restore',
+          token: 'run',
+          body: {'confirm': true},
+        ),
+      );
+
+      expect(response.statusCode, 404);
+    });
+  });
+
   group('POST /v1/runs/{id}:action', () {
     test(':cancel moves a running run to cancelled', () async {
       final runs = FakeRunResource(initial: [seededRun()]);
@@ -310,7 +455,6 @@ void main() {
       final response = await api.handler(
         req('POST', 'v1/runs/run-1:cancel', token: 'run'),
       );
-
       expect(response.statusCode, 200);
       final body = await decode(response) as Map<String, Object?>;
       expect(body['state'], 'cancelled');
@@ -700,6 +844,7 @@ final class FakeRunResource implements RunResourcePort {
 
   final Map<String, RunView> _runs = {};
   final Map<String, List<TranscriptEntryView>> _transcripts = {};
+  final Map<String, List<CheckpointView>> _checkpoints = {};
   final List<RunCreateRequest> created = [];
   int _next = 1;
   RunState? lastStateFilter;
@@ -710,6 +855,13 @@ final class FakeRunResource implements RunResourcePort {
   /// Seeds the transcript returned for [id].
   void seedTranscript(String id, List<TranscriptEntryView> entries) =>
       _transcripts[id] = entries;
+
+  /// Seeds the checkpoints returned for [id].
+  void seedCheckpoints(String id, List<CheckpointView> checkpoints) =>
+      _checkpoints[id] = checkpoints;
+
+  /// The last checkpoint id passed to [restoreRun], for assertions.
+  String? lastRestored;
 
   @override
   Future<RunView> createRun(RunCreateRequest request) async {
@@ -750,6 +902,23 @@ final class FakeRunResource implements RunResourcePort {
       runId: view.id,
       entries: _transcripts[id] ?? const [],
     );
+  }
+
+  @override
+  Future<List<CheckpointView>?> getCheckpoints(String id) async {
+    if (!_runs.containsKey(id)) return null;
+    return _checkpoints[id] ?? const [];
+  }
+
+  @override
+  Future<RunActionResult> restoreRun(String id, String checkpointId) async {
+    if (!_runs.containsKey(id)) return const RunActionNotFound();
+    final exists = (_checkpoints[id] ?? const []).any(
+      (c) => c.cpId == checkpointId,
+    );
+    if (!exists) return const RunActionNotFound();
+    lastRestored = checkpointId;
+    return RunActionApplied(_runs[id]!);
   }
 
   @override

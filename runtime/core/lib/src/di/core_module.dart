@@ -32,6 +32,7 @@ import '../domain/ports/manifest_verifier.dart';
 import '../domain/ports/skill_parser.dart';
 import '../domain/ports/transcript_port.dart';
 import '../domain/transcript.dart';
+import '../infrastructure/journal/hive_transcript_store.dart';
 import '../infrastructure/skill/skill_md_parser.dart';
 import 'provider_registry.dart';
 import 'runtime_config.dart';
@@ -263,6 +264,14 @@ final class _FailClosedTranscriptPort implements TranscriptPort {
   @override
   Future<List<int>?> readArtifact(ArtifactRef ref) =>
       Future.error(StateError('no transcript store configured'));
+
+  @override
+  Future<String> hashContent(List<int> content) =>
+      Future.error(StateError('no transcript store configured'));
+
+  @override
+  int get oversizeThresholdBytes =>
+      HiveTranscriptStore.defaultOversizeThresholdBytes;
 
   @override
   Future<void> putCheckpoint(Checkpoint checkpoint) =>
