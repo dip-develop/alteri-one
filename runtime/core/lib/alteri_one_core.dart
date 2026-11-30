@@ -67,6 +67,7 @@ export 'src/domain/lifecycle_record.dart';
 export 'src/domain/memory.dart';
 export 'src/domain/messages.dart';
 export 'src/domain/model_call.dart';
+export 'src/domain/pause_signal.dart';
 export 'src/domain/policy.dart';
 export 'src/domain/ports/extension_transport.dart';
 export 'src/domain/ports/host_call_port.dart';

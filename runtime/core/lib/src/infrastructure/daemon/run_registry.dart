@@ -11,6 +11,7 @@ import '../../application/state_publisher.dart';
 import '../../domain/cancel_token.dart';
 import '../../domain/ids.dart';
 import '../../domain/invocation.dart';
+import '../../domain/pause_signal.dart';
 import '../../domain/policy.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/profile.dart';
@@ -32,6 +33,11 @@ final class _RunEntry(
   String? result;
   bool finished = false;
 
+  /// The owner's pause signal for this run; `pauseRun` flips it and the loop
+  /// observes it at the next step boundary (docs/spec/task-mode.md,
+  /// section 29.3).
+  final PauseSignal pause = PauseSignal();
+
   /// The future of the run's execution, set once [RunService.run] is called.
   Future<RunResult>? execution;
 }
@@ -45,10 +51,12 @@ final class _RunEntry(
 /// the lifecycle actions can answer. `cancelRun` cancels the run's
 /// [CancelToken], which the loop observes and turns into a `cancelled` finish.
 ///
-/// Pause and resume are a documented seam: the agent loop has no pause point
-/// yet (checkpoints are deferred, docs/spec/api.md section 16.3), so
-/// [pauseRun] and [resumeRun] report a conflict instead of pretending a paused
-/// run stopped. They return [RunActionConflict] with a clear message.
+/// Pause and resume are backed by the loop's pause point
+/// (docs/spec/task-mode.md, section 29.3): `pauseRun` flips the run's
+/// [PauseSignal] and drives it to `paused` (the current call finishes, then the
+/// loop returns a paused outcome), and `resumeRun` rebuilds the context from the
+/// transcript and continues from the last completed step. A paused run is not
+/// finished, so a later `resumeRun` can start it again.
 final class RunRegistry implements RunResourcePort {
   /// Creates the registry over [service], [journal], and [publisher].
   // The named parameters (`service:`, `journal:`, ...) keep their public names,
@@ -100,7 +108,7 @@ final class RunRegistry implements RunResourcePort {
     );
     final entry = _RunEntry(run, DateTime.now().toUtc());
     _runs[runId.value] = entry;
-    final execution = _service.run(run);
+    final execution = _service.run(run, pause: entry.pause);
     entry.execution = execution;
     // The registry observes the outcome to update the tracked state; the error
     // is handled here so an unawaited run never becomes an unhandled async
@@ -167,19 +175,71 @@ final class RunRegistry implements RunResourcePort {
   }
 
   @override
-  Future<RunActionResult> pauseRun(String id) async =>
-      _unsupported(id, 'pause');
-
-  @override
-  Future<RunActionResult> resumeRun(String id) async =>
-      _unsupported(id, 'resume');
-
-  RunActionResult _unsupported(String id, String action) {
+  Future<RunActionResult> pauseRun(String id) async {
     final entry = _runs[id];
     if (entry == null) return const RunActionNotFound();
-    return RunActionConflict(
-      '$action is not available until checkpoint support lands (M4b)',
+    if (_isTerminal(entry.state)) {
+      return RunActionConflict('run $id is already ${entry.state.name}');
+    }
+    if (entry.state == RunState.paused) {
+      return RunActionConflict('run $id is already paused');
+    }
+    // The loop observes the signal at the next step boundary and returns a
+    // paused outcome; reflect the request at once so a client that reads the
+    // run back before the loop unwinds still sees the pause. `_finish` then
+    // confirms `paused` when the loop returns.
+    entry.pause.request();
+    entry.state = RunState.paused;
+    return RunActionApplied(await _viewOf(entry));
+  }
+
+  @override
+  Future<RunActionResult> resumeRun(String id) async {
+    final entry = _runs[id];
+    if (entry == null) return const RunActionNotFound();
+    if (entry.state != RunState.paused) {
+      return RunActionConflict('run $id is not paused');
+    }
+    // A pause is observed only at the next step boundary, so the prior
+    // execution may still be unwinding when resume arrives. Await it *before*
+    // clearing the signal: clearing first would let the first loop run on
+    // instead of returning its paused outcome, so two loops would execute the
+    // same run concurrently. The prior loop sees the still-set signal, returns
+    // `RunPaused`, and only then does the resumed loop start.
+    final prior = entry.execution;
+    if (prior != null) {
+      try {
+        await prior;
+      } on Object {
+        // The prior outcome is already recorded by the observer attached in
+        // `createRun`; a resume must not replace it.
+      }
+    }
+    // The prior loop may have reached a terminal state while we waited (for
+    // example a failure on the step that was running when the pause arrived);
+    // only a run that is still paused is resumable.
+    if (entry.state != RunState.paused) {
+      return RunActionConflict('run $id is not paused');
+    }
+    // A fresh, cleared signal: the resumed run must not be paused again on its
+    // first step. The context is rebuilt from the transcript inside the
+    // service, not from this process's memory (section 29.3).
+    entry.pause.clear();
+    entry.finished = false;
+    entry.state = RunState.running;
+    final execution = _service.resume(entry.run, pause: entry.pause);
+    entry.execution = execution;
+    // Observe the resumed execution exactly as `createRun` observes the first
+    // one, so a terminal outcome updates the tracked state and a second pause
+    // is possible.
+    unawaited(
+      execution.then(
+        (result) => _finish(entry, result),
+        onError: (Object _) =>
+            _finishError(entry, _cancelledOrFailed(entry.run)),
+      ),
     );
+    return RunActionApplied(await _viewOf(entry));
   }
 
   /// Marks every run that is still unfinished as [RunState.interrupted] and
@@ -232,6 +292,7 @@ final class RunRegistry implements RunResourcePort {
   RunState _stateOf(RunResult result) => switch (result) {
     RunCompleted() => RunState.completed,
     RunBudgetExceeded() => RunState.budgetExceeded,
+    RunPaused() => RunState.paused,
   };
 
   Future<RunView> _viewOf(_RunEntry entry) async {
