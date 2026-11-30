@@ -10,6 +10,7 @@ import 'agent_config.dart';
 import 'approval_service.dart';
 import 'context_builder.dart';
 import 'journaling_llm.dart';
+import 'subtask_spawn_tool.dart';
 import 'tool_set.dart';
 import 'transcript_recorder.dart';
 import 'untrusted_wrap.dart';
@@ -50,8 +51,21 @@ final class AgentDeps(
   /// The loop calls it after appending an assistant turn and after a tool
   /// batch. A `null` recorder (a chat run, or a test) leaves the transcript
   /// seam unused and the loop behaves exactly as before.
-  final TranscriptRecorder? transcript,
-);
+  final TranscriptRecorder? transcript, {
+
+  /// The mutable budget pool a `task` run reserves subtask shares from
+  /// (docs/spec/task-mode.md, section 29.4), or `null` for a run that spawns
+  /// none.
+  ///
+  /// The loop reads its step and output-token limits from [remaining] instead
+  /// of the immutable `run.budget`, so a subtask that reserves its share
+  /// lowers what the parent can still spend and the parent stops at
+  /// `budgetExceeded` sooner. A `null` ledger leaves the loop on `run.budget`.
+  BudgetLedger? budget,
+}) {
+  /// The run's mutable budget pool, or `null` when it spawns no subtask.
+  final BudgetLedger? budget = budget;
+}
 
 /// Hands out [AgentDeps] for one run
 /// (docs/adr/0012-model-call-journaling.md).
@@ -137,11 +151,17 @@ final class AgentDepsFactory {
   /// service passes a composite that adds the `task__spawn` slice for a `task`
   /// run (docs/spec/task-mode.md, section 29.4). When it is `null` the base
   /// registry is used.
+  ///
+  /// [budget] is the run's mutable budget pool; the run service passes the same
+  /// ledger it gave the `task__spawn` slice, so a subtask reservation lowers
+  /// what the loop may still spend (section 29.4). When it is `null` the loop
+  /// uses the immutable `run.budget`.
   AgentDeps forRun(
     RunId runId, {
     ApprovalService? approvals,
     UntrustedBoundary? boundary,
     ToolRegistry? registry,
+    BudgetLedger? budget,
   }) {
     final transcript = _transcript;
     return AgentDeps(
@@ -154,6 +174,7 @@ final class AgentDepsFactory {
       _context,
       boundary ?? UntrustedBoundary.generate(),
       transcript == null ? null : TranscriptRecorder(transcript, runId),
+      budget: budget,
     );
   }
 }

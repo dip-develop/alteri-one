@@ -104,10 +104,17 @@ final class RunService {
       runId: run.id,
       queue: SerialQueue(),
     );
+    // One ledger per task run, shared by the `task__spawn` slice and the loop:
+    // a subtask reservation must lower what the parent loop may still spend
+    // (docs/spec/task-mode.md, section 29.4). A chat or resident run gets none.
+    final BudgetLedger? ledger = run.mode == RunMode.task
+        ? BudgetLedger(run.budget)
+        : null;
     final deps = _deps.forRun(
       run.id,
       approvals: approvals,
-      registry: _registryFor(run, approvals),
+      registry: _registryFor(run, approvals, ledger),
+      budget: ledger,
     );
 
     // The error that is on its way out of `run`. A `bloc.close` failure must
@@ -351,7 +358,14 @@ final class RunService {
   /// `task__spawn` slice for a `task` run (docs/spec/task-mode.md, section
   /// 29.4). A chat or resident run gets the base registry unchanged, so the
   /// tool is never offered outside a task.
-  ToolRegistry _registryFor(Run run, ApprovalService approvals) {
+  ///
+  /// [ledger] is the run's shared budget pool; the same instance is given to
+  /// the agent loop, so a subtask reservation is visible to both.
+  ToolRegistry _registryFor(
+    Run run,
+    ApprovalService approvals,
+    BudgetLedger? ledger,
+  ) {
     if (run.mode != RunMode.task) return _deps.registry;
     return CompositeToolRegistry([
       _deps.registry,
@@ -359,7 +373,7 @@ final class RunService {
         parent: run,
         runner: _subtaskRunner(approvals),
         approvals: approvals,
-        ledger: BudgetLedger(run.budget),
+        ledger: ledger!,
       ),
     ]);
   }
@@ -370,19 +384,24 @@ final class RunService {
   /// gets its own `task__spawn` slice, so nesting works up to the depth cap.
   SubtaskRunner _subtaskRunner(ApprovalService approvals) {
     return (SubtaskRequest request, Run child) async {
+      // The child's own ledger, shared by its `task__spawn` slice and its loop,
+      // so a nested subtask reservation lowers the child's remaining budget too
+      // (docs/spec/task-mode.md, section 29.4).
+      final BudgetLedger ledger = BudgetLedger(child.budget);
       final registry = CompositeToolRegistry([
         _deps.registry,
         SubtaskToolRegistry(
           parent: child,
           runner: _subtaskRunner(approvals),
           approvals: approvals,
-          ledger: BudgetLedger(child.budget),
+          ledger: ledger,
         ),
       ]);
       final deps = _deps.forRun(
         child.id,
         approvals: approvals,
         registry: registry,
+        budget: ledger,
       );
       final RunResult result = await runAgent(child, deps);
       return switch (result) {

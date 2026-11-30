@@ -5,6 +5,8 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
 
+import 'agent_fakes.dart';
+
 /// A [SubtaskRunner] that records the request and child run it received and
 /// returns [outcome], so a test can assert what the tool built.
 final class RecordingRunner {
@@ -175,6 +177,58 @@ void main() {
 
       // The child cannot get more than the parent had.
       expect(runner.children.single.budget.maxSteps, 10);
+      expect(ledger.remaining.maxSteps, 0);
+    });
+
+    test('a reservation lowers the parent loop effective budget', () async {
+      final parentRun = parent(
+        tools: const {'a__one', 'task__spawn'},
+        budget: Budget(6, 60_000, const Duration(hours: 8), 2_048),
+      );
+      final ledger = BudgetLedger(parentRun.budget);
+      final runner = RecordingRunner(const SubtaskOutcome('done', {}, true));
+      final tool = SubtaskSpawnTool(
+        parent: parentRun,
+        runner: runner.call,
+        approvals: RecordingApprovals(),
+        ledger: ledger,
+        share: Budget(4, 20_000, const Duration(minutes: 30), 2_048),
+      );
+      final calls = [
+        ToolCall.valid(
+          id: 'c0',
+          name: 'task__spawn',
+          input: const {
+            'goal': 'sub',
+            'tools': ['a__one'],
+          },
+        ),
+      ];
+      // The model asks to spawn on every turn, so each step reserves more.
+      final llm = FakeLlm(
+        (call, messages) => Turn('', Message.assistant('', calls), calls),
+      );
+
+      final result = await runAgent(
+        parentRun,
+        AgentDeps(
+          llm,
+          FakeRegistry((_) => ToolSet([tool])),
+          FakeJournal(),
+          PolicyGate(const {Risk.read: Decision.allow}, false),
+          RecordingApprovals(),
+          FakeConfig(),
+          FakeContext(),
+          UntrustedBoundary.fromHex('00112233445566778899aabbccddeeff'),
+          null,
+          budget: ledger,
+        ),
+      );
+
+      // The parent budget is 6 steps; two spawns reserve 4 + 2, so the loop
+      // stops at `budgetExceeded` after two steps, not the original six.
+      expect(result, isA<RunBudgetExceeded>());
+      expect(llm.requests, hasLength(2));
       expect(ledger.remaining.maxSteps, 0);
     });
   });
