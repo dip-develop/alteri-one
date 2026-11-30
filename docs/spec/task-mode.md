@@ -1,6 +1,8 @@
 # 29. Task mode (MVP)
 
 > Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+>
+> Status: **implemented in M6** (`docs/plan/M6.md`; ADR-0029 transcript ownership, ADR-0030 host-call channel, ADR-0031 context compaction, ADR-0032 token-usage budget). Context compaction is specified and its design verified by the Step 1 spike; the loop wiring is staged with the compaction work.
 
 The purpose of this mode is to execute a task to completion. The agent explores code, changes files, runs checks, and can resume after a pause or a crash.
 

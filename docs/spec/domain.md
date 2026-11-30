@@ -136,10 +136,11 @@ final class Budget(
   final int maxOutputTokens,
 ) {
   factory Budget.standard() => Budget(12, 60_000, const Duration(seconds: 180), 2_048);
+  factory Budget.task() => Budget(200, 60_000, const Duration(hours: 8), 2_048);
 }
 ```
 
-Budgets are set per run. A global daily spending limit is configured as well (section 14). Exceeding a budget moves the run to `budgetExceeded`.
+`Budget.standard()` is the chat default; `Budget.task()` is the task default (section 29.5): 200 steps and an 8-hour wall clock, with `max_tokens` from the profile. All four limits are enforced by the loop (M6, [ADR-0032](../adr/0032-token-usage-budget.md)); `max_tokens` and the global daily limit are enforced once the provider reports `Turn.usage`. Budgets are set per run. A global daily spending limit is configured as well (section 14). Exceeding a budget moves the run to `budgetExceeded`.
 
 ### 8.4 Journal step
 

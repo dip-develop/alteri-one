@@ -64,9 +64,13 @@ Rules:
 - The artifact quota is set in configuration (default 2 GB). When it is exceeded, new checkpoints fail with an error. Old data is never deleted silently.
 - Files larger than the threshold (default 10 MB) are not copied. The checkpoint records only the hash and the marker "not restorable". The owner can see that restore is impossible for such a file.
 
+Implemented in M6: the store, the `TranscriptRecorder` write protocol, the quota and the oversize rules are specified in [ADR-0029](../adr/0029-transcript-ownership.md).
+
 ### 15.7 Context compaction
 
 Long tasks eventually exceed the model's context window. The transcript in the journal stays complete. The model context receives a summary of older turns plus the most recent turns. The summary is produced by the same LLM provider in a separate call. Its result is written to the journal as an event that references the range of messages it summarizes. If that range contained untrusted labels, the summary carries the same labels. Summary quality is verified by the conformance suite (section 12.4) and by task tests.
+
+The design and the T18 resolution (goals and open items preserved, with a deterministic extractive fallback) are recorded in [ADR-0031](../adr/0031-context-compaction.md) and verified by the M6 Step 1 spike (`docs/spikes/m6-context-compaction.md`).
 
 ### 15.8 Format migrations
 

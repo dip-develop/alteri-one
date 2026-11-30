@@ -140,7 +140,7 @@ The command `alterione build distributions/home` (in `runtime/bin`, ADR-0025):
 4. Compiles the binary (`dart build cli`, with `dart compile exe` as the T11 fallback where `dart build cli` is unavailable).
 5. Compiles the loaded extensions to AOT and signs them (`tools/signing`, ADR-0026).
 
-The `minimal` build contains only chat and no extensions. The `official` build ships the built-in `workspace`, `memory_hive`, and `weather` (a reference example); `lsp` and `mcp` are commented out of `official` (M7/M8 scaffolds), and `workspace` is an M6 item.
+The `minimal` build contains only chat and no extensions. The `official` build ships the built-in `workspace`, `memory_hive`, and `weather` (a reference example); `lsp` and `mcp` are commented out of `official` (M7/M8 scaffolds). The `workspace` extension shipped in M6 (section 29.1; [ADR-0030](../adr/0030-host-call-channel.md)).
 
 `alterione doctor` compares the binary's contents with its `distribution.yaml` and reports any mismatch.
 
