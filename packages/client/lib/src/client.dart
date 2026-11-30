@@ -137,6 +137,29 @@ final class AlteriOneClient {
   /// Resumes the run [id] via `POST /v1/runs/{id}:resume`.
   Future<RunView> resumeRun(String id) => _runAction(id, 'resume');
 
+  /// Lists the checkpoints of run [id], oldest first, via
+  /// `GET /v1/runs/{id}/checkpoints` (docs/spec/api.md, section 16.3).
+  Future<List<CheckpointView>> getCheckpoints(String id) async {
+    final http.Response response = await _exec(
+      _request('GET', 'runs/$id/checkpoints'),
+    );
+    return _list(response, 'checkpoints', CheckpointView.fromJson);
+  }
+
+  /// Restores the checkpoint [checkpointId] of run [id] via
+  /// `POST /v1/runs/{id}/checkpoints/{cid}:restore` (scope `run`, requires
+  /// confirmation). The owner confirms; the model cannot start a rollback.
+  Future<RunView> restoreCheckpoint(String id, String checkpointId) async {
+    final http.Response response = await _exec(
+      _request(
+        'POST',
+        'runs/$id/checkpoints/$checkpointId:restore',
+        body: <String, Object?>{'confirm': true},
+      ),
+    );
+    return RunView.fromJson(_object(response));
+  }
+
   /// Lists the approvals still waiting for a decision via
   /// `GET /v1/approvals`.
   Future<List<ApprovalRequestView>> listApprovals({bool pending = true}) async {

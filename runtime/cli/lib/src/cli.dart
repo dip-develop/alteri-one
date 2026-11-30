@@ -19,6 +19,7 @@ import 'client_builder.dart';
 import 'commands/chat_command.dart';
 import 'commands/doctor_command.dart';
 import 'commands/run_command.dart';
+import 'commands/runs_command.dart';
 import 'commands/service_command.dart';
 import 'commands/status_command.dart';
 import 'commands/watch_command.dart';
@@ -73,6 +74,8 @@ final class AlteriOneCli {
         return _runStatus(rest);
       case 'run':
         return _runRun(rest);
+      case 'runs':
+        return _runRuns(rest);
       case 'chat':
         return _runChat(rest);
       case 'watch':
@@ -136,6 +139,86 @@ final class AlteriOneCli {
       follow: results.flag('follow'),
       jsonOutput: results.flag('json'),
     ).execute();
+  }
+
+  Future<int> _runRuns(List<String> args) {
+    final ArgParser parser = _baseParser()
+      ..addOption('state', help: 'filter runs by state (ls only)')
+      ..addOption('limit', help: 'maximum number of runs (ls only)');
+    final ArgResults? results = _parse(parser, args);
+    if (results == null) return Future<int>.value(ExitCode.usage);
+    if (results.flag('help')) return _help(parser);
+    final List<String> rest = results.rest;
+    final String? sub = rest.isEmpty ? null : rest.first;
+    final List<String> tail = rest.length > 1
+        ? rest.sublist(1)
+        : const <String>[];
+    final RunsAction? action = _runsAction(parser, sub, tail, results);
+    if (action == null) return Future<int>.value(ExitCode.usage);
+    return RunsCommand(
+      io: _io,
+      baseUrl: baseUrl,
+      token: token,
+      buildClient: _buildClient,
+      action: action,
+      jsonOutput: results.flag('json'),
+    ).execute();
+  }
+
+  RunsAction? _runsAction(
+    ArgParser parser,
+    String? sub,
+    List<String> tail,
+    ArgResults results,
+  ) {
+    switch (sub) {
+      case 'ls':
+        final String? limitText = results.option('limit');
+        final int? limit = limitText == null ? null : int.tryParse(limitText);
+        if (limitText != null && limit == null) {
+          err.writeln('runs ls: --limit must be an integer');
+          return null;
+        }
+        return RunsList(state: results.option('state'), limit: limit);
+      case 'show':
+        return _requireId(parser, 'show', tail, RunsShow.new);
+      case 'cancel':
+        return _requireId(parser, 'cancel', tail, RunsCancel.new);
+      case 'pause':
+        return _requireId(parser, 'pause', tail, RunsPause.new);
+      case 'resume':
+        return _requireId(parser, 'resume', tail, RunsResume.new);
+      case 'checkpoints':
+        return _requireId(parser, 'checkpoints', tail, RunsCheckpoints.new);
+      case 'restore':
+        if (tail.length < 2) {
+          err.writeln('runs restore: expected <id> <checkpoint>');
+          err.writeln(parser.usage);
+          return null;
+        }
+        return RunsRestore(tail[0], tail[1]);
+      default:
+        err.writeln(
+          'runs: expected ls, show, cancel, pause, resume, '
+          'checkpoints, or restore',
+        );
+        err.writeln(parser.usage);
+        return null;
+    }
+  }
+
+  RunsAction? _requireId(
+    ArgParser parser,
+    String name,
+    List<String> tail,
+    RunsAction Function(String id) build,
+  ) {
+    if (tail.isEmpty) {
+      err.writeln('runs $name: missing run id');
+      err.writeln(parser.usage);
+      return null;
+    }
+    return build(tail.first);
   }
 
   Future<int> _runChat(List<String> args) {
@@ -238,7 +321,9 @@ final class AlteriOneCli {
 
   void _printUsage() {
     out.writeln('usage: alterione <command> [options]');
-    out.writeln('commands: serve, status, run, chat, watch, doctor, service');
+    out.writeln(
+      'commands: serve, status, run, runs, chat, watch, doctor, service',
+    );
   }
 
   static AlteriOneClient _defaultClient(Uri baseUrl, {String? token}) =>
