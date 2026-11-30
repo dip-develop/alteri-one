@@ -102,6 +102,12 @@ String generateMain({
   buffer
     ..writeln()
     ..writeln('Future<void> main(List<String> args) async {')
+    // The context's host is the run-scoped default: the daemon publishes the
+    // per-run [RunHostScope] (root, run id, transcript, HostEffectJournal,
+    // StoreCheckpointRecorder) around each run, so a built-in `workspace` tool
+    // reaches the real HostApi in production without the composition root
+    // naming a host at load time (ADR-0030). A run outside a task workspace
+    // leaves the scope absent and the host fail-closed.
     ..writeln('  final context = BuiltInExtensionContext();');
   for (final BuiltInExtension extension in builtInExtensions) {
     buffer.writeln('  const ${extension.extensionClass}().register(context);');

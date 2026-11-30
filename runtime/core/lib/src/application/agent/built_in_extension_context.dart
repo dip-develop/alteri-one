@@ -5,8 +5,10 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 
 import '../../domain/cancel_token.dart';
+import '../../domain/ids.dart';
 import '../../domain/ports/tool_port.dart';
 import '../host_api.dart';
+import '../run_host_scope.dart';
 import 'tool_set.dart';
 
 /// The [ExtensionContext] a personal build hands to each built-in extension's
@@ -19,13 +21,15 @@ import 'tool_set.dart';
 /// collected too, but the observation wiring (M5 Step 12) and the memory
 /// backend registry (M5 Step 14) consume them in a later step.
 ///
-/// The host-call surface is [host]: it defaults to a fail-closed client that
-/// refuses every call, so a built-in extension is denied until the composition
-/// root hands in a real [HostClient] (a [HostApiClient] over the extension's
-/// [HostApi], ADR-0030).
+/// The host-call surface is [host]: it defaults to a [HostClient] that resolves
+/// the current run's real [HostApi] from the ambient [RunHostScope] (ADR-0030),
+/// so a built-in extension is served in production without the composition root
+/// naming a host at load time. Outside a run (a chat run, or a test that never
+/// enters [RunHostScope.run]) the scope is absent and every call is refused
+/// (fail-closed).
 final class BuiltInExtensionContext implements ExtensionContext {
-  /// Creates an empty context with the given [host], or a fail-closed one.
-  new({HostClient? host}) : _host = host ?? const _DenyHostClient();
+  /// Creates an empty context with the given [host], or a run-scoped one.
+  new({HostClient? host}) : _host = host ?? _ScopedHostClient();
 
   final List<_BuiltInTool> _tools = <_BuiltInTool>[];
   final Map<StateTopic, OnEvent> _observers = <StateTopic, OnEvent>{};
@@ -143,8 +147,72 @@ final class HostApiClient implements HostClient {
           .cast<Map<String, Object?>>();
 }
 
-/// The fail-closed [HostClient] a built-in extension gets until the composition
-/// root hands in a real one: every call is refused (ADR-0030).
+/// The default [HostClient] of a built-in extension: it resolves the current
+/// run's real [HostApi] from the ambient [RunHostScope] on the first host-call
+/// and caches it for the run (ADR-0030).
+///
+/// Outside a run the scope is absent, so every call is refused (fail-closed).
+/// The built [HostApiClient] is rebuilt when the run id changes, so a resumed
+/// run (same id) reuses it and a later run (new id) gets a fresh one.
+final class _ScopedHostClient implements HostClient {
+  HostClient? _inner;
+  RunId? _cachedFor;
+
+  HostClient _client() {
+    final scope = RunHostScope.current;
+    if (scope == null) return const _DenyHostClient();
+    final cached = _inner;
+    if (cached != null && _cachedFor == scope.runId) return cached;
+    final client = HostApiClient(
+      scope.factory.build(scope.extensionId, scope.approval),
+    );
+    _inner = client;
+    _cachedFor = scope.runId;
+    return client;
+  }
+
+  @override
+  Future<String> read(String path) => _client().read(path);
+
+  @override
+  Future<void> write(String path, String content) =>
+      _client().write(path, content);
+
+  @override
+  Future<void> create(String path, String content) =>
+      _client().create(path, content);
+
+  @override
+  Future<void> delete(String path) => _client().delete(path);
+
+  @override
+  Future<List<String>> list(String path) => _client().list(path);
+
+  @override
+  Future<List<Map<String, Object?>>> search(String path, String query) =>
+      _client().search(path, query);
+
+  @override
+  Future<Map<String, Object?>> shell(List<String> argv) =>
+      _client().shell(argv);
+
+  @override
+  Future<String> secret(String name) => _client().secret(name);
+
+  @override
+  Future<String> netGet(String uri) => _client().netGet(uri);
+
+  @override
+  Future<String> memoryStore(Map<String, Object?> draft) =>
+      _client().memoryStore(draft);
+
+  @override
+  Future<List<Map<String, Object?>>> memoryRecall(String query) =>
+      _client().memoryRecall(query);
+}
+
+/// The fail-closed [HostClient] a built-in extension gets outside a run (no
+/// [RunHostScope]): every call is refused (ADR-0030).
 final class _DenyHostClient implements HostClient {
   const new();
 

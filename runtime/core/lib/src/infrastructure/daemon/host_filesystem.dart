@@ -15,9 +15,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../application/agent/checkpoint_recorder.dart';
 import '../../application/host_api.dart';
+import '../../application/host_effect_journal.dart';
+import '../../application/memory_backend_registry.dart';
+import '../../domain/ids.dart';
+import '../../domain/memory.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/memory_port.dart';
+import '../../domain/ports/transcript_port.dart';
 
 /// Resolves [path] against [root], rejecting any escape.
 ///
@@ -74,7 +80,10 @@ String _basename(String path) {
 }
 
 /// The production [HostFileSystem], confined to [root] (ADR-0030).
-final class DaemonHostFileSystem implements HostFileSystem {
+///
+/// Also a [HostFileWriter] so the checkpoint restorer writes restored bytes
+/// back through the same confined path (docs/spec/task-mode.md, section 29.2).
+final class DaemonHostFileSystem implements HostFileSystem, HostFileWriter {
   /// Creates the file system rooted at [root].
   new(this.root);
 
@@ -130,6 +139,29 @@ final class DaemonHostFileSystem implements HostFileSystem {
   }
 }
 
+/// The production [HostFileReader] over a [DaemonHostFileSystem] root, for the
+/// checkpoint recorder (docs/spec/task-mode.md, section 29.2).
+///
+/// A path with no content (a file about to be created, or already gone) yields
+/// `null` so the recorder records no file; every other read error propagates so
+/// the checkpoint is not silently skipped (fail-closed).
+final class DaemonHostFileReader implements HostFileReader {
+  /// Creates the reader over [root].
+  new(this.root);
+
+  /// The run's workspace root every path is resolved against.
+  final String root;
+
+  @override
+  Future<List<int>?> read(String path) async {
+    try {
+      return await DaemonHostFileSystem(root).read(path);
+    } on FileSystemException {
+      return null;
+    }
+  }
+}
+
 /// The production [HostShell]: runs [argv] without a shell, with a timeout
 /// (ADR-0030).
 ///
@@ -170,6 +202,13 @@ final class ProcessHostShell implements HostShell {
 
 /// The production [HostApiFactory]: builds a per-extension [HostApi] over a
 /// `dart:io`-backed file system rooted at [root] (ADR-0030).
+///
+/// When [transcript] and [runId] are given, the built [HostApi] journals every
+/// mutating host operation and takes a [StoreCheckpointRecorder] checkpoint
+/// before a write-class effect, so a `task` run creates a checkpoint before the
+/// file changes and the daemon's `RunView.changedFiles` is built from the
+/// journal (docs/spec/task-mode.md, section 29.2). A `null` store or run id
+/// leaves the host-calls un-journalled (a chat run or a test).
 final class DaemonHostApiFactory implements HostApiFactory {
   /// Creates the factory over the host seams and the run [root].
   new({
@@ -179,6 +218,8 @@ final class DaemonHostApiFactory implements HostApiFactory {
     required this.memory,
     required this.journal,
     this.shell = const ProcessHostShell(),
+    this.transcript,
+    this.runId,
   });
 
   /// The run's workspace root.
@@ -188,6 +229,13 @@ final class DaemonHostApiFactory implements HostApiFactory {
   final MemoryPort memory;
   final JournalPort journal;
   final HostShell shell;
+
+  /// The transcript, artifact, and checkpoint store the recorder writes to, or
+  /// `null` when the run has no checkpoint seam.
+  final TranscriptPort? transcript;
+
+  /// The run the host-calls belong to, or `null` when they are not journalled.
+  final RunId? runId;
 
   @override
   HostApi build(String extensionId, EffectiveApproval approval) => HostApi(
@@ -199,7 +247,66 @@ final class DaemonHostApiFactory implements HostApiFactory {
     memory: memory,
     journal: journal,
     shell: shell,
+    hostEffects: _buildEffects(),
   );
+
+  HostEffectJournal? _buildEffects() {
+    final store = transcript;
+    final id = runId;
+    if (store == null || id == null) return null;
+    return HostEffectJournal(
+      journal,
+      id,
+      checkpoints: StoreCheckpointRecorder(
+        store: store,
+        runId: id,
+        reader: DaemonHostFileReader(root),
+      ),
+    );
+  }
+}
+
+/// The fail-closed [SecretStore] a production run gets until a real store is
+/// wired: every name resolves to `null` (ADR-0030).
+final class FailClosedSecretStore implements SecretStore {
+  /// Creates the store.
+  const new();
+
+  @override
+  Future<String?> read(String name) async => null;
+}
+
+/// The fail-closed [HostNet] a production run gets until a real client is
+/// wired: every GET is refused (ADR-0030).
+final class FailClosedHostNet implements HostNet {
+  /// Creates the client.
+  const new();
+
+  @override
+  Future<String> get(Uri uri) =>
+      Future.error(const InvalidRequestException('no net configured'));
+}
+
+/// The fail-closed [MemoryPort] a production run gets until a memory backend is
+/// wired: every operation is refused (docs/spec/extensions.md, section 11.6).
+final class FailClosedMemoryPort implements MemoryPort {
+  /// Creates the port.
+  const new();
+
+  @override
+  Future<MemoryId> store(
+    MemoryDraft draft, {
+    required RunId? runId,
+    required bool untrusted,
+  }) => Future.error(const MemoryBackendUnavailable('no memory backend'));
+
+  @override
+  Future<List<MemoryEntry>> recall(MemoryQuery query) =>
+      Future.error(const MemoryBackendUnavailable('no memory backend'));
+
+  @override
+  Future<void> forget(MemoryId id) =>
+      Future.error(const MemoryBackendUnavailable('no memory backend'));
 }
 
 /// A [HostShell] that records the argv a [HostApi] would run, for tests.

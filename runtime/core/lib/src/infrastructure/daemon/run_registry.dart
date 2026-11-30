@@ -7,6 +7,7 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
 import '../../application/agent/checkpoint_recorder.dart';
 import '../../application/agent/run_result.dart';
+import '../../application/run_host_scope.dart';
 import '../../application/run_service.dart';
 import '../../application/state_publisher.dart';
 import '../../domain/cancel_token.dart';
@@ -69,6 +70,7 @@ final class RunRegistry implements RunResourcePort {
     required JournalPort journal,
     required StatePublisher publisher,
     CheckpointRestorer? restorer,
+    RunHostScope Function(RunId runId, String root)? hostScope,
     // ignore: prefer_initializing_formals
   }) : _service = service,
        // ignore: prefer_initializing_formals
@@ -76,7 +78,9 @@ final class RunRegistry implements RunResourcePort {
        // ignore: prefer_initializing_formals
        _publisher = publisher,
        // ignore: prefer_initializing_formals
-       _restorer = restorer;
+       _restorer = restorer,
+       // ignore: prefer_initializing_formals
+       _hostScope = hostScope;
 
   final RunService _service;
   final JournalPort _journal;
@@ -86,6 +90,15 @@ final class RunRegistry implements RunResourcePort {
   /// (a daemon without the task checkpoint seam). The owner drives a restore;
   /// the model cannot (docs/spec/task-mode.md, section 29.2).
   final CheckpointRestorer? _restorer;
+
+  /// Builds the per-run host scope a built-in extension's host-call resolves
+  /// against, or `null` when the profile has no task workspace (ADR-0030).
+  ///
+  /// The daemon supplies it so a built-in `workspace` tool runs against the
+  /// real per-run [HostApi] (root confinement, `HostEffectJournal`,
+  /// `StoreCheckpointRecorder`); a `null` builder leaves every built-in
+  /// host-call fail-closed.
+  final RunHostScope Function(RunId runId, String root)? _hostScope;
 
   /// The active profile the runs execute; set by the daemon before the first
   /// `createRun`.
@@ -103,6 +116,12 @@ final class RunRegistry implements RunResourcePort {
   @override
   Future<RunView> createRun(RunCreateRequest request) async {
     final runId = RunId('run-${_counter++}');
+    // A `task` profile's workspace root becomes the run's file-system root
+    // (docs/spec/task-mode.md, section 29.1); every host path is confined to it.
+    final taskConfig = profile.taskConfig;
+    final fsRoots = taskConfig == null
+        ? const <String>[]
+        : <String>[taskConfig.workspace.root];
     final run = Run(
       id: runId,
       profile: request.profile,
@@ -112,14 +131,17 @@ final class RunRegistry implements RunResourcePort {
       capabilities: RunCapabilities(
         profile.tools.toSet(),
         const {},
-        const [],
+        fsRoots,
         profile.memory,
       ),
       cancel: CancelToken(),
     );
     final entry = _RunEntry(run, DateTime.now().toUtc());
     _runs[runId.value] = entry;
-    final execution = _service.run(run, pause: entry.pause);
+    final execution = _runInScope(
+      run,
+      () => _service.run(run, pause: entry.pause),
+    );
     entry.execution = execution;
     // The registry observes the outcome to update the tracked state; the error
     // is handled here so an unawaited run never becomes an unhandled async
@@ -287,7 +309,10 @@ final class RunRegistry implements RunResourcePort {
     entry.pause.clear();
     entry.finished = false;
     entry.state = RunState.running;
-    final execution = _service.resume(entry.run, pause: entry.pause);
+    final execution = _runInScope(
+      entry.run,
+      () => _service.resume(entry.run, pause: entry.pause),
+    );
     entry.execution = execution;
     // Observe the resumed execution exactly as `createRun` observes the first
     // one, so a terminal outcome updates the tracked state and a second pause
@@ -346,6 +371,17 @@ final class RunRegistry implements RunResourcePort {
         beforeHash: file.sha256,
       );
     }
+  }
+
+  /// Runs [body] inside the run's host scope when the profile has a task
+  /// workspace and a scope builder is wired, so a built-in extension's
+  /// host-call resolves the real per-run [HostApi] (ADR-0030). A `null` builder
+  /// or a profile without a workspace leaves the body unwrapped (fail-closed).
+  Future<RunResult> _runInScope(Run run, Future<RunResult> Function() body) {
+    final builder = _hostScope;
+    final root = profile.taskConfig?.workspace.root;
+    if (builder == null || root == null) return body();
+    return RunHostScope.run(scope: builder(run.id, root), body: body);
   }
 
   void _finish(_RunEntry entry, RunResult result) {

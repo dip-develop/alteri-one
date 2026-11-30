@@ -95,6 +95,14 @@ deferred to a later step.
   by the built-in parity test and the isolate-transport host-channel tests.
 - The shell allowlist and risk-downgrade remain open; until they land every
   `shell` call is destructive and denied without `host.shell`.
-- The production `HostApiFactory` needs the run's workspace root, which the
-  daemon does not carry yet (M6 Step 2/6); until it is wired the default is
-  fail-closed and no host-call is served.
+- The production `HostApiFactory` is wired per run (M6 Step 15): the daemon
+  publishes a `RunHostScope` (root, run id, transcript, `HostEffectJournal`,
+  `StoreCheckpointRecorder`) as a zone value around each run, and a built-in
+  extension's default host client resolves the real `HostApi` from it on the
+  first host-call. A run outside a task workspace (a chat run, or a test that
+  never enters the scope) leaves the scope absent and the host fail-closed.
+- Residual: the scope names a single built-in extension (`workspace`, the only
+  built-in that makes host-calls in the MVP) with one `host.fs:<root>` grant.
+  Resolving a different grant per built-in extension, and a per-run host for
+  *loaded* extensions (whose `HostApi` is attached once at load, not per run),
+  remain open; the loaded path stays fail-closed until that lands.
