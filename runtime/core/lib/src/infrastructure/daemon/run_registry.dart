@@ -103,6 +103,12 @@ final class RunRegistry implements RunResourcePort {
   @override
   Future<RunView> createRun(RunCreateRequest request) async {
     final runId = RunId('run-${_counter++}');
+    // A `task` profile's workspace root becomes the run's file-system root
+    // (docs/spec/task-mode.md, section 29.1); every host path is confined to it.
+    final taskConfig = profile.taskConfig;
+    final fsRoots = taskConfig == null
+        ? const <String>[]
+        : <String>[taskConfig.workspace.root];
     final run = Run(
       id: runId,
       profile: request.profile,
@@ -112,7 +118,7 @@ final class RunRegistry implements RunResourcePort {
       capabilities: RunCapabilities(
         profile.tools.toSet(),
         const {},
-        const [],
+        fsRoots,
         profile.memory,
       ),
       cancel: CancelToken(),

@@ -10,6 +10,7 @@ import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 
+import '../../application/agent/checkpoint_recorder.dart';
 import '../../application/agent/run_result.dart';
 import '../../application/agent/tool_set.dart';
 import '../../application/approval/approval_channel.dart';
@@ -26,6 +27,7 @@ import '../../domain/ids.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/llm_port.dart';
 import '../../domain/ports/manifest_verifier.dart';
+import '../../domain/ports/transcript_port.dart';
 import '../../domain/profile.dart';
 import '../journal/hive_journal.dart';
 import '../paths.dart';
@@ -37,6 +39,7 @@ import '../server/routes.dart';
 import '../server/scope.dart';
 import '../server/token_store.dart';
 import 'daemon_config.dart';
+import 'host_filesystem.dart';
 import 'instance_lock.dart';
 import 'run_registry.dart';
 import 'stop_signal.dart';
@@ -222,6 +225,7 @@ final class Daemon {
       service: service,
       journal: journal,
       publisher: publisher,
+      restorer: _buildCheckpointRestorer(),
     )..profile = _profile!;
     _runs = registry;
 
@@ -264,6 +268,24 @@ final class Daemon {
       _stopSignal = stopSignal;
       _stopSubscription = stopSignal.onStop.listen((_) => stop());
     }
+  }
+
+  /// Builds the checkpoint restorer for a `task` run's workspace, or `null` when
+  /// the profile has no task workspace (docs/spec/task-mode.md, section 29.2).
+  ///
+  /// The owner drives a restore through `RunRegistry.restoreRun`; the restorer
+  /// reads a restorable file's content from the artifact store and writes it back
+  /// through the same confined `dart:io` file system rooted at the run's
+  /// workspace. A profile without a `workspace` block leaves restore unavailable
+  /// (the registry then reports a conflict).
+  CheckpointRestorer? _buildCheckpointRestorer() {
+    final workspace = _profile?.taskConfig?.workspace;
+    if (workspace == null) return null;
+    final store = getIt<TranscriptPort>();
+    return StoreCheckpointRestorer(
+      store: store,
+      writer: DaemonHostFileSystem(workspace.root),
+    );
   }
 
   /// Registers the built-in memory backend handles the generated entry

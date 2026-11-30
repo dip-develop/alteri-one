@@ -95,9 +95,14 @@ final class ProfileLoader {
   /// validation steps. The generated getters still reject a wrong type while
   /// the profile is mapped.
   Profile parse(Map<String, Object?> json) {
-    _rejectUnknownKeys(json);
+    // A profile read from YAML carries nested `YamlMap`/`YamlList` values, but
+    // the generated `fromJson` casts nested blocks to `Map<String, dynamic>`.
+    // Deep-convert to plain Dart maps and lists so a `workspace` or `budget`
+    // block loads (the shallow `_plain` in `load` only fixes the top level).
+    final plain = _deepPlain(json);
+    _rejectUnknownKeys(plain);
     try {
-      return _map(ProfileConfig.fromJson(json), json);
+      return _map(ProfileConfig.fromJson(plain), plain);
     } on ConfigurationException {
       rethrow;
     } on Object catch (error) {
@@ -263,6 +268,24 @@ final class ProfileLoader {
     for (final MapEntry(:key, :value) in document.entries)
       key.toString(): value,
   };
+
+  /// Deep-converts [document] to plain Dart maps and lists, so a nested
+  /// `YamlMap`/`YamlList` becomes a `Map<String, Object?>`/`List` the generated
+  /// `fromJson` can cast.
+  Map<String, Object?> _deepPlain(Map<Object?, Object?> document) => {
+    for (final MapEntry(:key, :value) in document.entries)
+      key.toString(): _deepValue(value),
+  };
+
+  Object? _deepValue(Object? value) {
+    if (value is Map) {
+      return _deepPlain(value);
+    }
+    if (value is List) {
+      return [for (final Object? item in value) _deepValue(item)];
+    }
+    return value;
+  }
 }
 
 /// Recursively substitutes `${env:NAME}` in [node] with the value from [env].
