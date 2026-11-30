@@ -1177,5 +1177,96 @@ void main() {
       expect(byRun['run-a']!.last, isA<RunFinished>());
       expect(byRun['run-b']!.last, isA<RunFinished>());
     });
+
+    test('replays the transcript into the same context on resume', () async {
+      final transcript = FakeTranscriptStore();
+      final signal = PauseSignal();
+      final tool = FakeTool(
+        fakeSpec('echo'),
+        output: 'tool-out',
+        onCall: signal.request,
+      );
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) return _toolTurn([_call('c1', 'ext__echo')]);
+        return _finalTurn('done');
+      });
+      final svc = service(
+        deps: factory(
+          llm: llm,
+          transcript: transcript,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+        ),
+        factory: (id) => RunBloc(runId: id),
+      );
+      final run = fakeRun(tools: {'ext__echo'});
+
+      final paused = await svc.run(run, pause: signal);
+      expect(paused, isA<RunPaused>());
+      expect(transcript.entriesFor(run.id), isNotEmpty);
+
+      // Determinism (section 29.3): replaying the transcript twice yields the
+      // same context.
+      List<String> texts(List<Message> messages) => [
+        for (final message in messages) message.text,
+      ];
+      final first = await svc.rebuildContext(run);
+      final second = await svc.rebuildContext(run);
+      expect(texts(first), texts(second));
+      // The rebuilt context is the base context plus every transcript message.
+      final base = await const PromptContextBuilder().build(run);
+      expect(first.length, base.length + transcript.entriesFor(run.id).length);
+
+      final resumed = await svc.resume(run, pause: PauseSignal());
+      expect(resumed, isA<RunCompleted>());
+      // The resumed loop's first request is the rebuilt context, and the tool
+      // that ran before the pause did not run again.
+      expect(texts(llm.requests[1]), texts(first));
+      expect(tool.calls, 1);
+    });
+
+    test('resumes from the transcript after a crash, with no process memory', () async {
+      final transcript = FakeTranscriptStore();
+      final signal = PauseSignal();
+      final crashTool = FakeTool(
+        fakeSpec('echo'),
+        output: 'tool-out',
+        onCall: signal.request,
+      );
+      final llmA = FakeLlm((call, messages) {
+        if (call == 0) return _toolTurn([_call('c1', 'ext__echo')]);
+        return _finalTurn('never');
+      });
+      final svcA = service(
+        deps: factory(
+          llm: llmA,
+          transcript: transcript,
+          registry: FakeRegistry((_) => ToolSet([crashTool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+        ),
+        factory: (id) => RunBloc(runId: id),
+      );
+      final run = fakeRun(tools: {'ext__echo'});
+      expect(await svcA.run(run, pause: signal), isA<RunPaused>());
+
+      // A new process: a fresh service and model that share only the transcript
+      // store, so the context can only come from the transcript.
+      final llmB = FakeLlm((call, messages) => _finalTurn('recovered'));
+      final svcB = service(
+        deps: factory(
+          llm: llmB,
+          journal: FakeJournal(),
+          transcript: transcript,
+          registry: FakeRegistry((_) => ToolSet([FakeTool(fakeSpec('echo'))])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+        ),
+        factory: (id) => RunBloc(runId: id),
+      );
+      final resumed = await svcB.resume(run);
+      expect(resumed, isA<RunCompleted>());
+      // The first request of the new process carries the pre-crash tool result.
+      final first = llmB.requests.single;
+      expect(first.any((message) => message.role == MessageRole.tool), isTrue);
+    });
   });
 }

@@ -31,14 +31,24 @@ import 'untrusted_wrap.dart';
 /// assistant message, and runs the requested tools concurrently. When the model
 /// requests no tools the run is [RunCompleted]; when the step or wall-clock
 /// budget is used up without such a reply it is [RunBudgetExceeded]
-/// (section 8.3).
+/// (section 8.3); when the owner has paused the run it is [RunPaused]
+/// (docs/spec/task-mode.md, section 29.3).
+///
+/// [initialMessages] replaces the context the loop would build from [run]. A
+/// resume passes the context rebuilt from the transcript so the loop continues
+/// from the last completed step (section 29.3); a fresh run leaves it `null`.
 ///
 /// Cancellation, model failures, context failures, and registry failures
 /// propagate to the caller; they are not loop outcomes.
-Future<RunResult> runAgent(Run run, AgentDeps d) async {
+Future<RunResult> runAgent(
+  Run run,
+  AgentDeps d, {
+  List<Message>? initialMessages,
+}) async {
   // Copy: the loop appends turns and results, and the builder may return a
   // shared or constant list.
-  final messages = [...await d.context.build(run)];
+  final List<Message> seed = initialMessages ?? await d.context.build(run);
+  final messages = [...seed];
 
   // The wall clock starts before the first step; the loop checks it before each
   // step so a run that overruns `maxDuration` stops at `budgetExceeded`
@@ -56,6 +66,12 @@ Future<RunResult> runAgent(Run run, AgentDeps d) async {
   // without a ledger keeps the immutable `run.budget`.
   for (var step = 0; ; step++) {
     run.cancel.throwIfCancelled();
+    // The owner's pause is checked at the same point as cancellation: the
+    // previous step's call has finished, and no new call starts while the
+    // signal is set (docs/spec/task-mode.md, sections 29.3 and 29.5).
+    if (d.pause?.isPaused ?? false) {
+      return RunResult.paused();
+    }
 
     final Budget budget = _effectiveBudget(run, d);
 

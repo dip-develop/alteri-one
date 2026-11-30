@@ -8,6 +8,8 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import '../domain/cancel_token.dart';
 import '../domain/ids.dart';
 import '../domain/invocation.dart';
+import '../domain/messages.dart';
+import '../domain/pause_signal.dart';
 import '../domain/ports/journal_port.dart';
 import '../domain/run.dart';
 import '../domain/run_state.dart';
@@ -86,14 +88,24 @@ final class RunService {
   /// Creates the bloc of one run.
   final RunBlocFactory _blocFactory;
 
-  /// Runs [run] to one of the two loop outcomes
-  /// (docs/spec/domain.md, section 9).
+  /// Runs [run] to one of the loop outcomes
+  /// (docs/spec/domain.md, section 9; docs/spec/task-mode.md, section 29.3).
   ///
-  /// Publishes `run.started` and the terminal `run.finished`, then closes the
-  /// bloc. A cancellation exception and every other error are rethrown after
-  /// the bloc reached its terminal state; a loop outcome is never turned into
-  /// an exception.
-  Future<RunResult> run(Run run) async {
+  /// Publishes `run.started` and, unless the run was paused, the terminal
+  /// `run.finished`, then closes the bloc. A cancellation exception and every
+  /// other error are rethrown after the bloc reached its terminal state; a
+  /// loop outcome is never turned into an exception.
+  ///
+  /// [pause] is the owner's pause signal: when it is set at a step boundary the
+  /// loop returns [RunPaused], the bloc settles to `paused`, and no
+  /// `run.finished` is written, so the run stays resumable. [initialMessages]
+  /// replaces the built context; a resume passes the transcript-rebuilt context
+  /// so the loop continues from the last completed step.
+  Future<RunResult> run(
+    Run run, {
+    PauseSignal? pause,
+    List<Message>? initialMessages,
+  }) async {
     final bloc = _blocFactory(run.id);
     final approvals = _RunApprovalBridge(
       inner: _deps.approvals,
@@ -115,6 +127,7 @@ final class RunService {
       approvals: approvals,
       registry: _registryFor(run, approvals, ledger),
       budget: ledger,
+      pause: pause,
     );
 
     // The error that is on its way out of `run`. A `bloc.close` failure must
@@ -142,8 +155,21 @@ final class RunService {
       // journal is projected, the bloc reaches its terminal state, and the
       // error is rethrown unchanged with its original stack trace.
       try {
-        final result = await runAgent(run, deps);
-        await _succeed(bloc, run, deps, result);
+        final result = await runAgent(
+          run,
+          deps,
+          initialMessages: initialMessages,
+        );
+        switch (result) {
+          case RunPaused():
+            // A pause is not terminal: the bloc settles to `paused` and no
+            // `run.finished` is written, so the registry keeps the run
+            // resumable (docs/spec/task-mode.md, section 29.3).
+            await _pause(bloc, run, deps);
+          case RunCompleted():
+          case RunBudgetExceeded():
+            await _succeed(bloc, run, deps, result);
+        }
         return result;
       } on RunCancelledException catch (error, stackTrace) {
         failure = error;
@@ -166,6 +192,35 @@ final class RunService {
     }
   }
 
+  /// Projects the journal, records the steps, and pauses the run.
+  ///
+  /// A pause is not terminal: the steps completed so far are recorded, the bloc
+  /// settles to `paused`, and no `run.finished` is written, so the registry
+  /// keeps the run resumable (docs/spec/task-mode.md, section 29.3).
+  Future<void> _pause(RunBloc bloc, Run run, AgentDeps deps) async {
+    await _recordSteps(bloc, deps.journal, run.id);
+    bloc.add(const RunPausedEvent());
+    await _settle(bloc, RunState.paused);
+  }
+
+  /// Resumes a paused [run] from the transcript
+  /// (docs/spec/task-mode.md, section 29.3).
+  ///
+  /// The context is rebuilt from the transcript, not from process memory, and
+  /// the loop continues from the last completed step. [pause] is a fresh,
+  /// cleared signal so the resumed run is not paused again on its first step.
+  Future<RunResult> resume(Run run, {PauseSignal? pause}) async {
+    final messages = await _deps.resumedContext(run);
+    return await this.run(run, pause: pause, initialMessages: messages);
+  }
+
+  /// Rebuilds the opening messages of [run] from the transcript
+  /// (docs/spec/task-mode.md, section 29.3).
+  ///
+  /// Replaying the same transcript yields the same list; a test compares two
+  /// calls to prove the determinism section 29.3 requires.
+  Future<List<Message>> rebuildContext(Run run) => _deps.resumedContext(run);
+
   /// Projects the journal, records the steps, and completes the run.
   Future<void> _succeed(
     RunBloc bloc,
@@ -186,6 +241,10 @@ final class RunService {
         runState = RunState.budgetExceeded;
         resultText = null;
         bloc.add(const RunBudgetExceededEvent());
+      case RunPaused():
+        // `run` routes a paused outcome to `_pause`, never here; the case is
+        // present only to keep the switch exhaustive.
+        throw StateError('a paused run is not completed');
     }
     await _settle(bloc, runState);
     final seq = await _journalFinished(deps.journal, run, runState, resultText);
@@ -410,7 +469,10 @@ final class RunService {
           Set.of(child.taints),
           true,
         ),
-        RunBudgetExceeded() => SubtaskOutcome('', Set.of(child.taints), false),
+        // A subtask runs without a pause signal, so it never pauses; the case
+        // is here only to keep the switch exhaustive.
+        RunBudgetExceeded() ||
+        RunPaused() => SubtaskOutcome('', Set.of(child.taints), false),
       };
     };
   }

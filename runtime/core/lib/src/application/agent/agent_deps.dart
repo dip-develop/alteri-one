@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import '../../domain/ids.dart';
+import '../../domain/messages.dart';
+import '../../domain/pause_signal.dart';
 import '../../domain/policy.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/llm_port.dart';
 import '../../domain/ports/transcript_port.dart';
+import '../../domain/run.dart';
 import 'agent_config.dart';
 import 'approval_service.dart';
 import 'context_builder.dart';
@@ -73,6 +76,15 @@ final class AgentDeps(
   /// global; the loop charges each turn's usage and stops at `budgetExceeded`
   /// once the day's spending reaches the limit.
   DailySpendLedger? daily,
+
+  /// The owner's pause signal for this run (docs/spec/task-mode.md,
+  /// section 29.3), or `null` for a run that cannot be paused (a chat run, a
+  /// subtask, or a test).
+  ///
+  /// The loop reads [PauseSignal.isPaused] at the top of every step and
+  /// returns a paused outcome when it is set, so the run stops before the next
+  /// model call. The registry owns the signal and flips it from `pauseRun`.
+  PauseSignal? pause,
 }) {
   /// The run's mutable budget pool, or `null` when it spawns no subtask.
   final BudgetLedger? budget = budget;
@@ -80,6 +92,10 @@ final class AgentDeps(
   /// The daemon-wide daily spending ledger, or `null` when the run is not
   /// bound by the daily limit.
   final DailySpendLedger? daily = daily;
+
+  /// The owner's pause signal for this run, or `null` when it cannot be
+  /// paused.
+  final PauseSignal? pause = pause;
 }
 
 /// Hands out [AgentDeps] for one run
@@ -176,12 +192,18 @@ final class AgentDepsFactory {
   /// ledger it gave the `task__spawn` slice, so a subtask reservation lowers
   /// what the loop may still spend (section 29.4). When it is `null` the loop
   /// uses the immutable `run.budget`.
+  ///
+  /// [pause] is the owner's pause signal for this run; the run service passes
+  /// the registry's signal for a pausable run, so `pauseRun` can stop the loop
+  /// at the next step boundary (section 29.3). When it is `null` the run
+  /// cannot be paused.
   AgentDeps forRun(
     RunId runId, {
     ApprovalService? approvals,
     UntrustedBoundary? boundary,
     ToolRegistry? registry,
     BudgetLedger? budget,
+    PauseSignal? pause,
   }) {
     final transcript = _transcript;
     return AgentDeps(
@@ -196,6 +218,25 @@ final class AgentDepsFactory {
       transcript == null ? null : TranscriptRecorder(transcript, runId),
       budget: budget,
       daily: daily,
+      pause: pause,
     );
+  }
+
+  /// Rebuilds the opening messages of [run] for a resume
+  /// (docs/spec/task-mode.md, section 29.3).
+  ///
+  /// The base context (system instructions, prompt, and context fragments) is
+  /// followed by every message the transcript recorded, in `seq` order, so the
+  /// resumed loop continues from the last completed step without relying on the
+  /// memory of the process that paused. When the run has no transcript store
+  /// the base context is returned unchanged. Replaying the same transcript
+  /// twice yields the same list, which is the determinism check section 29.3
+  /// requires.
+  Future<List<Message>> resumedContext(Run run) async {
+    final base = await _context.build(run);
+    final port = _transcript;
+    if (port == null) return base;
+    final entries = await port.transcriptForRun(run.id);
+    return [...base, for (final entry in entries) entry.message];
   }
 }
