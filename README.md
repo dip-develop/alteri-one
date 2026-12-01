@@ -60,7 +60,7 @@ One Dart workspace (lock file generated, not committed, shared resolution) plus 
 
 ## Getting started
 
-Requirements: [Dart](https://dart.dev) `^3.13.0` (a Flutter SDK gives you Dart; the client also needs [Flutter](https://flutter.dev) `3.47+`), and [Melos](https://pub.dev/packages/melos) 8.
+Requirements: [Dart](https://dart.dev) `^3.14.0` (a Flutter SDK gives you Dart; the client also needs [Flutter](https://flutter.dev) `3.50.1`), and [Melos](https://pub.dev/packages/melos) 8.
 
 ```sh
 git clone https://github.com/dip-develop/alteri-one.git

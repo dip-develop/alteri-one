@@ -48,11 +48,13 @@ jobs:
         uses: actions/checkout@v4
 
       # Same toolchain as the `ci` job: the workspace has Flutter members, so
-      # `flutter pub get` is the resolution that `dart run` needs here.
+      # `flutter pub get` is the resolution that `dart run` needs here. Pinned
+      # to the same version as `ci` so the two jobs cannot drift.
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.50.1
           cache: true
 
       - name: Resolve workspace
@@ -103,7 +105,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.50.0
+          flutter-version: 3.50.1
           cache: true
 
       - name: Resolve workspace
