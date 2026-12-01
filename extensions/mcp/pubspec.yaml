@@ -1,7 +1,7 @@
 name: alteri_one_ext_mcp
 description: >-
   Model Context Protocol (MCP) client extension for AlteriOne.
-version: 0.1.0
+version: 0.2.0
 homepage: https://alteri.one
 repository: https://github.com/dip-develop/alteri-one
 issue_tracker: https://github.com/dip-develop/alteri-one/issues

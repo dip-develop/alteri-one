@@ -33,6 +33,7 @@ Minimum versions as of the date of writing. Check the current version on pub.dev
 | args | `^2.7.0` | command-line parsing in `runtime/cli` |
 | material_ui | `^1.11.1` | Flutter Material Design library, replacement for the deprecated `package:flutter/material.dart`; only in the client |
 | cryptography | `^2.9.0` | pure-Dart Ed25519 + SHA-256 for extension signing in `tools/signing` |
+| mcp_dart | `^2.4.4` | MCP client SDK for `alteri_one_ext_mcp` (ADR-0002, spike T16); stdio and Streamable HTTP transports |
 
 All workspace members resolve together. Version conflicts appear immediately. Keep one schemantic line across the workspace and run `dart pub outdated` after every addition.
 
