@@ -277,6 +277,44 @@ void main() {
       expect(await b, {'who': 'B'});
     });
 
+    test('a server request with a colliding id does not complete the client request', () async {
+      final process = _FakeProcess();
+      final client = JsonRpcClient(host: process, process: process.handle);
+      addTearDown(client.dispose);
+
+      final future = client.request('initialize', const <String, Object?>{});
+      await process.waitForWritten(1);
+      final id = process.writtenFrames().single['id']! as int;
+
+      var completed = false;
+      unawaited(
+        future.then((_) => completed = true, onError: (_) => completed = true),
+      );
+
+      // A server-initiated request (id + method) whose id collides with the
+      // pending client id must be ignored, not treated as the response.
+      process.writeStdout(
+        _frame({
+          'jsonrpc': '2.0',
+          'id': id,
+          'method': 'workspace/configuration',
+          'params': const <String, Object?>{'items': <Object?>[]},
+        }),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(completed, isFalse);
+
+      // The real response still completes the request with its own result.
+      process.writeStdout(
+        _frame({
+          'jsonrpc': '2.0',
+          'id': id,
+          'result': {'ok': true},
+        }),
+      );
+      expect(await future, {'ok': true});
+    });
+
     test('a server error object throws JsonRpcException', () async {
       final process = _FakeProcess();
       final client = JsonRpcClient(host: process, process: process.handle);
@@ -410,6 +448,40 @@ void main() {
       expect(await future, {'pong': true});
       await _waitUntil(() => errors.isNotEmpty);
       expect(errors.single, contains('malformed body'));
+    });
+
+    test('a late response after timeout is silently dropped', () async {
+      final process = _FakeProcess();
+      final errors = <String>[];
+      final client = JsonRpcClient(
+        host: process,
+        process: process.handle,
+        onError: errors.add,
+      );
+      addTearDown(client.dispose);
+
+      final future = client.request(
+        'slow',
+        const <String, Object?>{},
+        timeout: const Duration(milliseconds: 10),
+      );
+      await process.waitForWritten(1);
+      final id = process.writtenFrames().single['id']! as int;
+
+      await expectLater(future, throwsA(isA<TimeoutException>()));
+
+      // The response arrives after the pending id was removed by the timeout.
+      process.writeStdout(
+        _frame({
+          'jsonrpc': '2.0',
+          'id': id,
+          'result': {'late': true},
+        }),
+      );
+
+      // Give the pump time to dispatch the late frame; it must not be reported.
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(errors, isEmpty);
     });
   });
 }

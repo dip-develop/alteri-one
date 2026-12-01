@@ -202,12 +202,10 @@ final class JsonRpcClient {
       _report('message is not a JSON object');
       return;
     }
-    final id = decoded['id'];
-    if (id is int && _pending.containsKey(id)) {
-      _complete(id, decoded);
-      return;
-    }
     final method = decoded['method'];
+    // A message with a method is a request or a notification, never a response.
+    // A server-initiated request (id + method) must not complete a pending client
+    // request even when its id collides with one.
     if (method is String) {
       if (method == '\$/progress') {
         final params = decoded['params'];
@@ -220,7 +218,15 @@ final class JsonRpcClient {
       // ones it needs and no server request is exposed (section 28.2).
       return;
     }
-    _report('message has neither a pending id nor a method');
+    final id = decoded['id'];
+    if (id is int && _pending.containsKey(id)) {
+      _complete(id, decoded);
+      return;
+    }
+    // A response (no method) whose id is not pending is dropped silently: a late
+    // response after a timeout already removed the pending id, and reporting it
+    // would only add error-sink noise. Genuine malformed frames are still
+    // reported above.
   }
 
   void _complete(int id, Map<String, Object?> message) {
