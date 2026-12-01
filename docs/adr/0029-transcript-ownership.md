@@ -1,6 +1,6 @@
 # 0029. Transcript ownership and write protocol
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-28
 
 ## Context

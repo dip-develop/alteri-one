@@ -1,6 +1,6 @@
 # 0030. Extension→host call channel and `host.fs` subtree semantics
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 
 ## Context
