@@ -472,6 +472,7 @@ final class IsolateLoadedExtension implements LoadedExtension {
       await sub.cancel();
     }
     _observations.clear();
+    _hostApi?.close();
     if (_pending.isEmpty) {
       await kill();
       return;
@@ -496,6 +497,7 @@ final class IsolateLoadedExtension implements LoadedExtension {
       await sub.cancel();
     }
     _observations.clear();
+    _hostApi?.close();
     _failPending(const ExtensionRejected('extension killed'));
     isolate.kill(priority: Isolate.immediate);
     _replies.close();

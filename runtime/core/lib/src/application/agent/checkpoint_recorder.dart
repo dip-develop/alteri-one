@@ -159,13 +159,15 @@ abstract interface class CheckpointRestorer {
 /// The file paths a run changed, built from its host-effect records
 /// (docs/spec/task-mode.md, section 29.2), not from the model's words.
 ///
-/// A write, create, or delete mutates a file; a `shell` record does not name a
-/// file, so it is excluded. The paths are distinct and in first-seen order.
+/// A write, create, or delete mutates a file; a `shell` or `processSpawn` record
+/// does not name a file, so it is excluded. The paths are distinct and in
+/// first-seen order.
 List<String> changedFilesFromEffects(Iterable<HostEffectRecord> effects) {
   final seen = <String>{};
   final changed = <String>[];
   for (final effect in effects) {
     if (effect.op == HostEffectOp.shell) continue;
+    if (effect.op == HostEffectOp.processSpawn) continue;
     if (seen.add(effect.path)) changed.add(effect.path);
   }
   return changed;

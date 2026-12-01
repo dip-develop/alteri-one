@@ -77,6 +77,96 @@ final class _FakeNet implements HostNet {
   }
 }
 
+/// A [HostProcess] over fixed handles, counting calls.
+final class _FakeProcess implements HostProcess {
+  final Map<String, List<int>> stdout = <String, List<int>>{};
+  final Map<String, List<int>> stderr = <String, List<int>>{};
+  final List<List<String>> starts = <List<String>>[];
+  final List<Map<String, String>> envs = <Map<String, String>>[];
+  final List<String> killed = <String>[];
+  int closeCalls = 0;
+  int _next = 0;
+
+  @override
+  Future<HostProcessHandle> start(
+    List<String> argv, {
+    Map<String, String> env = const {},
+    String? cwd,
+  }) async {
+    starts.add(List.of(argv));
+    envs.add(Map.of(env));
+    final id = 'proc-$_next';
+    _next++;
+    stdout[id] = const [];
+    stderr[id] = const [];
+    return HostProcessHandle(id);
+  }
+
+  @override
+  Future<void> writeStdin(HostProcessHandle handle, List<int> data) async {}
+
+  @override
+  Future<HostProcessRead> readStdout(
+    HostProcessHandle handle, {
+    int maxBytes = 65536,
+  }) async => HostProcessRead(stdout[handle.id] ?? const [], false);
+
+  @override
+  Future<HostProcessRead> readStderr(
+    HostProcessHandle handle, {
+    int maxBytes = 65536,
+  }) async => HostProcessRead(stderr[handle.id] ?? const [], true);
+
+  @override
+  Future<void> kill(HostProcessHandle handle) async {
+    killed.add(handle.id);
+  }
+
+  @override
+  void close() => closeCalls++;
+}
+
+/// A [HostHttpClient] returning a fixed response, counting calls.
+final class _FakeHttpClient implements HostHttpClient {
+  new();
+
+  final List<String> requests = <String>[];
+  final List<String> closed = <String>[];
+  int closeAllCalls = 0;
+  int _next = 0;
+
+  @override
+  Future<({HostHttpHandle handle, HostHttpResponse response})> request(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+  }) async {
+    requests.add('$method ${uri.toString()}');
+    final id = 'net-$_next';
+    _next++;
+    return (
+      handle: HostHttpHandle(id),
+      response: const HostHttpResponse(200, {'content-length': '2'}),
+    );
+  }
+
+  @override
+  Future<HostHttpRead> readBody(
+    HostHttpHandle handle, {
+    int maxBytes = 65536,
+  }) async => const HostHttpRead([104, 105], true);
+
+  @override
+  Future<void> close(HostHttpHandle handle) async {
+    closed.add(handle.id);
+  }
+
+  @override
+  void closeAll() => closeAllCalls++;
+}
+
 /// A [MemoryPort] returning fixed values, counting calls.
 final class _FakeMemory implements MemoryPort {
   new({List<MemoryEntry>? recall}) : _recall = recall ?? const [];
@@ -108,6 +198,7 @@ final class _FakeMemory implements MemoryPort {
 /// A [JournalPort] that records denied host-calls and no-ops the rest.
 final class _FakeJournal implements JournalPort {
   final List<String> hostCallDenials = [];
+  final List<({HostEffectOp op, String path, Risk risk})> hostEffects = [];
 
   @override
   Future<void> hostCallDenied(
@@ -204,11 +295,27 @@ final class _FakeJournal implements JournalPort {
     Risk risk, {
     String? beforeHash,
     String? afterHash,
-  }) async => 0;
+  }) async {
+    hostEffects.add((op: op, path: path, risk: risk));
+    return 0;
+  }
 
   @override
   Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) async =>
       const [];
+}
+
+/// A [JournalPort] whose host-effect write fails, to prove fail-closed.
+final class _FailingEffectJournal extends _FakeJournal {
+  @override
+  Future<int> appendHostEffect(
+    RunId runId,
+    HostEffectOp op,
+    String path,
+    Risk risk, {
+    String? beforeHash,
+    String? afterHash,
+  }) async => throw StateError('journal down');
 }
 
 /// Builds a [HostApi] over fresh fakes, returned so a test can inspect them.
@@ -217,6 +324,8 @@ final class _FakeJournal implements JournalPort {
   _FakeSecretStore secrets,
   _FakeFileSystem files,
   _FakeNet net,
+  _FakeProcess process,
+  _FakeHttpClient http,
   _FakeMemory memory,
   _FakeJournal journal,
 })
@@ -230,6 +339,8 @@ _build({
   final secrets = _FakeSecretStore(secretValues ?? const {});
   final file = _FakeFileSystem(files: files);
   final net = _FakeNet(netBody);
+  final process = _FakeProcess();
+  final http = _FakeHttpClient();
   final memory = _FakeMemory();
   final journal = _FakeJournal();
   final api = HostApi(
@@ -238,6 +349,8 @@ _build({
     secrets: secrets,
     files: file,
     net: net,
+    process: process,
+    http: http,
     memory: memory,
     journal: journal,
   );
@@ -246,6 +359,8 @@ _build({
     secrets: secrets,
     files: file,
     net: net,
+    process: process,
+    http: http,
     memory: memory,
     journal: journal,
   );
@@ -584,6 +699,254 @@ void main() {
         h.api.dispatch('bogus', const {}),
         throwsA(isA<InvalidRequestException>()),
       );
+    });
+  });
+
+  group('HostApi process', () {
+    test(
+      'processStart is denied without process:<id> and is journalled',
+      () async {
+        final h = _build();
+
+        await expectLater(
+          h.api.processStart(const ['x'], id: 'lsp'),
+          throwsA(isA<HostCallForbidden>()),
+        );
+        expect(h.process.starts, isEmpty);
+        expect(h.journal.hostCallDenials, [
+          'weather process.start process:lsp',
+        ]);
+      },
+    );
+
+    test('processStart runs with env from env_allow only', () async {
+      final h = _build(
+        permissions: {'process:lsp', 'host.secret:TOKEN'},
+        secretValues: {'TOKEN': 's3cr3t'},
+      );
+
+      final handle = await h.api.processStart(
+        const ['dart', 'language-server'],
+        id: 'lsp',
+        envAllow: const ['TOKEN'],
+      );
+
+      expect(h.process.starts, [
+        ['dart', 'language-server'],
+      ]);
+      // Only the allowlisted variable is passed.
+      expect(h.process.envs.single, {'TOKEN': 's3cr3t'});
+      expect(handle.id, startsWith('proc-'));
+      expect(h.journal.hostCallDenials, isEmpty);
+    });
+
+    test('processStart fails when an env_allow secret is missing', () async {
+      final h = _build(permissions: {'process:lsp', 'host.secret:MISSING'});
+
+      await expectLater(
+        h.api.processStart(const ['x'], id: 'lsp', envAllow: const ['MISSING']),
+        throwsA(isA<StateError>()),
+      );
+      expect(h.process.starts, isEmpty, reason: 'the effect must not run');
+    });
+
+    test(
+      'process.kill is allowed with process:<id> and does not journal',
+      () async {
+        final h = _build(permissions: {'process:proc-9'});
+
+        await h.api.processKill(const HostProcessHandle('proc-9'));
+
+        expect(h.process.killed, ['proc-9']);
+        // No host-effect record is written for a kill.
+        expect(h.journal.hostCallDenials, isEmpty);
+      },
+    );
+
+    test('process reads/writes require the exact process permission', () async {
+      final h = _build(permissions: const {'process:other'});
+
+      await expectLater(
+        h.api.processReadStdout(const HostProcessHandle('proc-1')),
+        throwsA(isA<HostCallForbidden>()),
+      );
+      expect(h.journal.hostCallDenials, [
+        'weather process.read_stdout process:proc-1',
+      ]);
+    });
+
+    test('dispatch process.start returns a handle id map', () async {
+      final h = _build(permissions: {'process:lsp'});
+
+      final result = await h.api.dispatch('process.start', {
+        'argv': ['x'],
+        'id': 'lsp',
+      });
+
+      expect(result, isA<Map<String, Object?>>());
+      expect((result! as Map)['id'], startsWith('proc-'));
+    });
+
+    test('close() closes the process and http seams', () async {
+      final h = _build();
+
+      h.api.close();
+
+      expect(h.process.closeCalls, 1);
+      expect(h.http.closeAllCalls, 1);
+    });
+
+    test(
+      'processStart journals a destructive processSpawn before start',
+      () async {
+        final journal = _FakeJournal();
+        final process = _FakeProcess();
+        final api = HostApi(
+          permissions: EffectivePermissions(const {'process:lsp'}),
+          extensionId: 'mcp',
+          secrets: _FakeSecretStore(const {}),
+          files: _FakeFileSystem(),
+          net: _FakeNet(''),
+          process: process,
+          http: _FakeHttpClient(),
+          memory: _FakeMemory(),
+          journal: journal,
+          hostEffects: HostEffectJournal(journal, RunId('run-1')),
+        );
+
+        await api.processStart(const ['server', '--stdio'], id: 'lsp');
+
+        expect(journal.hostEffects.single.op, HostEffectOp.processSpawn);
+        expect(journal.hostEffects.single.path, 'server --stdio');
+        expect(journal.hostEffects.single.risk, Risk.destructive);
+        expect(process.starts, hasLength(1));
+      },
+    );
+
+    test('a journaling failure aborts the spawn (fail-closed)', () async {
+      final journal = _FailingEffectJournal();
+      final process = _FakeProcess();
+      final api = HostApi(
+        permissions: EffectivePermissions(const {'process:lsp'}),
+        extensionId: 'mcp',
+        secrets: _FakeSecretStore(const {}),
+        files: _FakeFileSystem(),
+        net: _FakeNet(''),
+        process: process,
+        http: _FakeHttpClient(),
+        memory: _FakeMemory(),
+        journal: journal,
+        hostEffects: HostEffectJournal(journal, RunId('run-1')),
+      );
+
+      await expectLater(
+        api.processStart(const ['server'], id: 'lsp'),
+        throwsA(isA<StateError>()),
+      );
+      expect(process.starts, isEmpty, reason: 'the effect must not run');
+    });
+  });
+
+  group('HostApi net', () {
+    test('netRequest is denied without the exact net:<host>', () async {
+      final h = _build(permissions: const {'net:api.example.net'});
+
+      await expectLater(
+        h.api.netRequest('GET', 'https://evil.example.net/x'),
+        throwsA(isA<HostCallForbidden>()),
+      );
+      expect(h.http.requests, isEmpty);
+      expect(h.journal.hostCallDenials, [
+        'weather net.request net:evil.example.net',
+      ]);
+    });
+
+    test(
+      'netRequest runs for the granted host and records the handle host',
+      () async {
+        final h = _build(permissions: {'net:api.example.net'});
+
+        final opened = await h.api.netRequest(
+          'POST',
+          'https://api.example.net/v1',
+        );
+
+        expect(h.http.requests, ['POST https://api.example.net/v1']);
+        expect(opened.handle.id, startsWith('net-'));
+        expect(opened.response.status, 200);
+
+        // A later read_body re-checks the same host permission.
+        final read = await h.api.netReadBody(opened.handle);
+        expect(read.data, [104, 105]);
+        expect(read.eof, isTrue);
+      },
+    );
+
+    test(
+      'netRequest rejects non-https non-loopback before the effect',
+      () async {
+        final h = _build(permissions: {'net:api.example.net'});
+
+        await expectLater(
+          h.api.netRequest('GET', 'http://api.example.net/x'),
+          throwsA(isA<InvalidRequestException>()),
+        );
+        expect(h.http.requests, isEmpty);
+      },
+    );
+
+    test('netRequest allows plain http to a loopback host', () async {
+      final h = _build(permissions: {'net:127.0.0.1'});
+
+      final opened = await h.api.netRequest('GET', 'http://127.0.0.1:8080/x');
+
+      expect(opened.response.status, 200);
+      expect(h.http.requests, ['GET http://127.0.0.1:8080/x']);
+    });
+
+    test(
+      'netClose requires the host permission and closes the handle',
+      () async {
+        final h = _build(permissions: {'net:api.example.net'});
+        final opened = await h.api.netRequest(
+          'GET',
+          'https://api.example.net/x',
+        );
+
+        await h.api.netClose(opened.handle);
+
+        expect(h.http.closed, [opened.handle.id]);
+      },
+    );
+
+    test('dispatch net.request returns id/status/headers', () async {
+      final h = _build(permissions: {'net:api.example.net'});
+
+      final result = await h.api.dispatch('net.request', {
+        'method': 'GET',
+        'url': 'https://api.example.net/x',
+      });
+
+      final map = result! as Map<String, Object?>;
+      expect(map['id'], startsWith('net-'));
+      expect(map['status'], 200);
+      expect(map['headers'], {'content-length': '2'});
+    });
+  });
+
+  group('isLoopbackHost', () {
+    test('recognizes loopback hosts', () {
+      expect(isLoopbackHost('localhost'), isTrue);
+      expect(isLoopbackHost('app.localhost'), isTrue);
+      expect(isLoopbackHost('::1'), isTrue);
+      expect(isLoopbackHost('127.0.0.1'), isTrue);
+      expect(isLoopbackHost('127.255.0.9'), isTrue);
+    });
+
+    test('rejects non-loopback hosts', () {
+      expect(isLoopbackHost('example.com'), isFalse);
+      expect(isLoopbackHost('128.0.0.1'), isFalse);
+      expect(isLoopbackHost('127.0.0'), isFalse);
     });
   });
 

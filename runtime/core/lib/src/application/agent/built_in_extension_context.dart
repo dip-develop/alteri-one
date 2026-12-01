@@ -1,6 +1,8 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:convert';
+
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 
@@ -145,6 +147,105 @@ final class HostApiClient implements HostClient {
   Future<List<Map<String, Object?>>> memoryRecall(String query) async =>
       (await _invoke('memoryRecall', {'query': query}) as List)
           .cast<Map<String, Object?>>();
+
+  @override
+  Future<ProcessHandle> processStart(
+    List<String> argv, {
+    String? id,
+    List<String> envAllow = const [],
+    String? cwd,
+  }) async {
+    final result = (await _invoke('process.start', {
+      'argv': argv,
+      'env_allow': envAllow,
+      'id': ?id,
+      'cwd': ?cwd,
+    }) as Map).cast<String, Object?>();
+    return ProcessHandle(result['id']! as String);
+  }
+
+  @override
+  Future<void> processWriteStdin(ProcessHandle handle, List<int> data) async {
+    await _invoke('process.write_stdin', {
+      'id': handle.id,
+      'data_b64': base64Encode(data),
+    });
+  }
+
+  @override
+  Future<ProcessRead> processReadStdout(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _readProcess('process.read_stdout', handle, maxBytes);
+
+  @override
+  Future<ProcessRead> processReadStderr(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _readProcess('process.read_stderr', handle, maxBytes);
+
+  Future<ProcessRead> _readProcess(
+    String op,
+    ProcessHandle handle,
+    int maxBytes,
+  ) async {
+    final result = (await _invoke(op, {
+      'id': handle.id,
+      'maxBytes': maxBytes,
+    }) as Map).cast<String, Object?>();
+    return ProcessRead(
+      base64Decode(result['data_b64']! as String),
+      result['eof']! as bool,
+    );
+  }
+
+  @override
+  Future<void> processKill(ProcessHandle handle) async {
+    await _invoke('process.kill', {'id': handle.id});
+  }
+
+  @override
+  Future<({NetHandle handle, NetResponse response})> netRequest(
+    String method,
+    String url, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+    String? id,
+  }) async {
+    final result = (await _invoke('net.request', {
+      'method': method,
+      'url': url,
+      'stream': stream,
+      'headers': ?headers,
+      if (body != null) 'data_b64': base64Encode(body),
+      'id': ?id,
+    }) as Map).cast<String, Object?>();
+    return (
+      handle: NetHandle(result['id']! as String),
+      response: NetResponse(
+        result['status']! as int,
+        (result['headers'] as Map).cast<String, String>(),
+      ),
+    );
+  }
+
+  @override
+  Future<NetRead> netReadBody(NetHandle handle, {int maxBytes = 65536}) async {
+    final result = (await _invoke('net.read_body', {
+      'id': handle.id,
+      'maxBytes': maxBytes,
+    }) as Map).cast<String, Object?>();
+    return NetRead(
+      base64Decode(result['data_b64']! as String),
+      result['eof']! as bool,
+    );
+  }
+
+  @override
+  Future<void> netClose(NetHandle handle) async {
+    await _invoke('net.close', {'id': handle.id});
+  }
 }
 
 /// The default [HostClient] of a built-in extension: it resolves the current
@@ -209,6 +310,58 @@ final class _ScopedHostClient implements HostClient {
   @override
   Future<List<Map<String, Object?>>> memoryRecall(String query) =>
       _client().memoryRecall(query);
+
+  @override
+  Future<ProcessHandle> processStart(
+    List<String> argv, {
+    String? id,
+    List<String> envAllow = const [],
+    String? cwd,
+  }) => _client().processStart(argv, id: id, envAllow: envAllow, cwd: cwd);
+
+  @override
+  Future<void> processWriteStdin(ProcessHandle handle, List<int> data) =>
+      _client().processWriteStdin(handle, data);
+
+  @override
+  Future<ProcessRead> processReadStdout(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _client().processReadStdout(handle, maxBytes: maxBytes);
+
+  @override
+  Future<ProcessRead> processReadStderr(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _client().processReadStderr(handle, maxBytes: maxBytes);
+
+  @override
+  Future<void> processKill(ProcessHandle handle) =>
+      _client().processKill(handle);
+
+  @override
+  Future<({NetHandle handle, NetResponse response})> netRequest(
+    String method,
+    String url, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+    String? id,
+  }) => _client().netRequest(
+    method,
+    url,
+    headers: headers,
+    body: body,
+    stream: stream,
+    id: id,
+  );
+
+  @override
+  Future<NetRead> netReadBody(NetHandle handle, {int maxBytes = 65536}) =>
+      _client().netReadBody(handle, maxBytes: maxBytes);
+
+  @override
+  Future<void> netClose(NetHandle handle) => _client().netClose(handle);
 }
 
 /// The fail-closed [HostClient] a built-in extension gets outside a run (no
@@ -254,6 +407,50 @@ final class _DenyHostClient implements HostClient {
   @override
   Future<List<Map<String, Object?>>> memoryRecall(String query) =>
       _refuse<List<Map<String, Object?>>>();
+
+  @override
+  Future<ProcessHandle> processStart(
+    List<String> argv, {
+    String? id,
+    List<String> envAllow = const [],
+    String? cwd,
+  }) => _refuse<ProcessHandle>();
+
+  @override
+  Future<void> processWriteStdin(ProcessHandle handle, List<int> data) =>
+      _refuse<void>();
+
+  @override
+  Future<ProcessRead> processReadStdout(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _refuse<ProcessRead>();
+
+  @override
+  Future<ProcessRead> processReadStderr(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _refuse<ProcessRead>();
+
+  @override
+  Future<void> processKill(ProcessHandle handle) => _refuse<void>();
+
+  @override
+  Future<({NetHandle handle, NetResponse response})> netRequest(
+    String method,
+    String url, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+    String? id,
+  }) => _refuse<({NetHandle handle, NetResponse response})>();
+
+  @override
+  Future<NetRead> netReadBody(NetHandle handle, {int maxBytes = 65536}) =>
+      _refuse<NetRead>();
+
+  @override
+  Future<void> netClose(NetHandle handle) => _refuse<void>();
 }
 
 /// The [ToolRegistry] over the tools a [BuiltInExtensionContext] collected.

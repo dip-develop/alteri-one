@@ -45,6 +45,50 @@ final class _StubHostClient implements HostClient {
   @override
   Future<List<Map<String, Object?>>> memoryRecall(String query) =>
       throw UnimplementedError();
+
+  @override
+  Future<ProcessHandle> processStart(
+    List<String> argv, {
+    String? id,
+    List<String> envAllow = const [],
+    String? cwd,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> processWriteStdin(ProcessHandle handle, List<int> data) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ProcessRead> processReadStdout(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ProcessRead> processReadStderr(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> processKill(ProcessHandle handle) => throw UnimplementedError();
+
+  @override
+  Future<({NetHandle handle, NetResponse response})> netRequest(
+    String method,
+    String url, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+    String? id,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<NetRead> netReadBody(NetHandle handle, {int maxBytes = 65536}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> netClose(NetHandle handle) => throw UnimplementedError();
 }
 
 /// A [ExtensionContext] that records what the extension registers.

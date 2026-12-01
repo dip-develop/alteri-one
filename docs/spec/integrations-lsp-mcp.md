@@ -7,8 +7,9 @@ LSP and MCP are part of the MVP. Each is implemented as an extension: `extension
 ## 28.1 Rules for external servers
 
 - Servers are started only from commands in the owner's configuration. The model cannot choose the command, arguments, address, or environment variables.
-- An external server is a process with the user's privileges. It receives a minimal environment: an allowlist of variables (`env_allow`), with values taken only from `${env:...}`.
-- Permissions are declared in configuration: `process:<id>` to start a process, `net:<host>` for network access. A server without its permission does not start.
+- An external server is a process with the user's privileges. It receives a minimal environment: an allowlist of variables (`env_allow`), with values taken only from `${env:...}`. The host resolves each name from the secret store, gated by `host.secret:<NAME>`; the child environment contains only that allowlist (`includeParentEnvironment: false`), and a missing secret fails the start (ADR-0033).
+- Permissions are declared in configuration: `process:<id>` to start a process, `net:<host>` for network access (exact host, no wildcard). A server without its permission does not start. A non-HTTPS request to a non-loopback host is rejected before it runs (section 28.3, ADR-0033).
+- The host-call surface for a server is the process/net capability of ADR-0033: `process.start`/`write_stdin`/`read_stdout`/`read_stderr`/`kill` and `net.request`/`read_body`/`close`, with binary payloads carried as base64 on the wire and `List<int>` in the extension. Starting a process journals a destructive `processSpawn` host effect before the process runs (invariant 5); a kill does not journal. When the extension is drained or killed the host closes its handles, killing child processes and closing sockets (`close()` lifecycle, ADR-0033).
 - Server output is always untrusted (`untrustedOutput: true`) and is truncated to `maxOutputBytes`.
 - Crash handling: restart with backoff. After three consecutive crashes the server moves to `stopped`, its tools leave the registry snapshot, and an event is published on the `extensions` topic.
 - Tool names follow the general rule `{extId}__{name}`: characters `[a-z0-9_]`, up to 48 characters.
@@ -70,8 +71,8 @@ Purpose: connect external MCP servers as tools. This is a bridge to the MCP ecos
 **Implementation.** `alteri_one_ext_mcp` is built on `mcp_dart` (protocol SDK). The default protocol version is 2025-11-25. Version 2026-07-28 is available only when explicitly enabled in configuration (preview). `genkit_mcp` is not used in the MCP path: it registers MCP tools in the Genkit registry, which bypasses our registry and policy (ADR-0002) [VERIFY `mcp_dart` API, spike T16].
 
 **Transports.**
-- `stdio`: `command` and `args` from configuration, with the `process:` permission.
-- Streamable HTTP: `url` from configuration, with the `net:` permission. HTTPS is required for non-loopback addresses [VERIFY `mcp_dart` rules].
+- `stdio`: `command` and `args` from configuration, with the `process:` permission. The server runs under the ADR-0033 process host-call capability (`process.start`/`write_stdin`/`read_stdout`/`read_stderr`/`kill`), with a minimal `env_allow` environment resolved host-side.
+- Streamable HTTP: `url` from configuration, with the `net:` permission (exact host). HTTPS is required for non-loopback addresses; loopback (`localhost`, `*.localhost`, `::1`, `127.0.0.0/8`) may use plain HTTP. The gate is enforced host-side before the request runs (ADR-0033, section 28.1) [VERIFY `mcp_dart` rules].
 
 **Used in the MVP.** `tools/list`, `tools/call`, and the notification `notifications/tools/list_changed`. Resources and prompts are not used in the MVP. MCP prompts are third-party instruction text. Resources are a candidate for a context provider after the MVP.
 
