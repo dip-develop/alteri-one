@@ -291,8 +291,19 @@ final class DaemonHostProcess implements HostProcess {
 /// One spawned process and its buffered output (ADR-0033).
 final class _ProcessEntry {
   new(Process process) : process = process, id = 'p${_nextId++}' {
-    process.stdout.listen(stdout.addAll, cancelOnError: false);
-    process.stderr.listen(stderr.addAll, cancelOnError: false);
+    // onDone is authoritative: it fires only after the final chunk is
+    // delivered, so eof never overtakes trailing output. The exit code is a
+    // fallback for a stream that never closes.
+    process.stdout.listen(
+      stdout.addAll,
+      onDone: () => stdoutEof = true,
+      cancelOnError: false,
+    );
+    process.stderr.listen(
+      stderr.addAll,
+      onDone: () => stderrEof = true,
+      cancelOnError: false,
+    );
     unawaited(
       process.exitCode.then((_) {
         stdoutEof = true;
