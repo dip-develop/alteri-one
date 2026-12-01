@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
@@ -247,4 +248,107 @@ final class _FrameHostClient implements HostClient {
   Future<List<Map<String, Object?>>> memoryRecall(String query) async =>
       (await _request('memoryRecall', {'query': query}) as List)
           .cast<Map<String, Object?>>();
+
+  @override
+  Future<ProcessHandle> processStart(
+    List<String> argv, {
+    String? id,
+    List<String> envAllow = const [],
+    String? cwd,
+  }) async {
+    final args = <String, Object?>{
+      'argv': argv,
+      'env_allow': envAllow,
+      'id': ?id,
+      'cwd': ?cwd,
+    };
+    final result = (await _request('process.start', args) as Map)
+        .cast<String, Object?>();
+    return ProcessHandle(result['id']! as String);
+  }
+
+  @override
+  Future<void> processWriteStdin(ProcessHandle handle, List<int> data) async {
+    await _request('process.write_stdin', {
+      'id': handle.id,
+      'data_b64': base64Encode(data),
+    });
+  }
+
+  @override
+  Future<ProcessRead> processReadStdout(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _readProcess('process.read_stdout', handle, maxBytes);
+
+  @override
+  Future<ProcessRead> processReadStderr(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _readProcess('process.read_stderr', handle, maxBytes);
+
+  Future<ProcessRead> _readProcess(
+    String op,
+    ProcessHandle handle,
+    int maxBytes,
+  ) async {
+    final result = (await _request(op, {
+      'id': handle.id,
+      'maxBytes': maxBytes,
+    }) as Map).cast<String, Object?>();
+    return ProcessRead(
+      base64Decode(result['data_b64']! as String),
+      result['eof']! as bool,
+    );
+  }
+
+  @override
+  Future<void> processKill(ProcessHandle handle) async {
+    await _request('process.kill', {'id': handle.id});
+  }
+
+  @override
+  Future<({NetHandle handle, NetResponse response})> netRequest(
+    String method,
+    String url, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+    String? id,
+  }) async {
+    final args = <String, Object?>{
+      'method': method,
+      'url': url,
+      'stream': stream,
+      'headers': ?headers,
+      if (body != null) 'data_b64': base64Encode(body),
+      'id': ?id,
+    };
+    final result = (await _request('net.request', args) as Map)
+        .cast<String, Object?>();
+    return (
+      handle: NetHandle(result['id']! as String),
+      response: NetResponse(
+        result['status']! as int,
+        (result['headers'] as Map).cast<String, String>(),
+      ),
+    );
+  }
+
+  @override
+  Future<NetRead> netReadBody(NetHandle handle, {int maxBytes = 65536}) async {
+    final result = (await _request('net.read_body', {
+      'id': handle.id,
+      'maxBytes': maxBytes,
+    }) as Map).cast<String, Object?>();
+    return NetRead(
+      base64Decode(result['data_b64']! as String),
+      result['eof']! as bool,
+    );
+  }
+
+  @override
+  Future<void> netClose(NetHandle handle) async {
+    await _request('net.close', {'id': handle.id});
+  }
 }

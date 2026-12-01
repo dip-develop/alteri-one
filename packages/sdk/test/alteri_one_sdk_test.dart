@@ -238,6 +238,351 @@ void main() {
     });
   });
 
+  group('ExtensionRuntime process/net host client', () {
+    test(
+      'processStart sends process.start and returns a ProcessHandle',
+      () async {
+        final runtime = ExtensionRuntime((ctx) {
+          ctx.tool(
+            _spec('spawn'),
+            (input) => ctx.host.processStart(
+              const ['dart', 'language-server'],
+              id: 'lsp',
+              envAllow: const ['TOKEN'],
+              cwd: '/data',
+            ),
+          );
+        });
+        final replies = <Map<String, Object?>>[];
+        final call = runtime.handle({
+          'kind': 'call',
+          'id': 'p1',
+          'tool': 'spawn',
+        }, replies.add);
+
+        final request = replies.firstWhere(
+          (m) => m['kind'] == hostRequestFrameKind,
+        );
+        expect(request['op'], 'process.start');
+        expect(request['args'], {
+          'argv': ['dart', 'language-server'],
+          'env_allow': ['TOKEN'],
+          'id': 'lsp',
+          'cwd': '/data',
+        });
+
+        await runtime.handle({
+          'kind': hostResultFrameKind,
+          'id': request['id'],
+          'result': {'id': 'proc-1'},
+        }, replies.add);
+        await call;
+
+        final output =
+            replies.firstWhere(
+                  (m) => m['kind'] == callResultFrameKind,
+                )['output']
+                as ProcessHandle;
+        expect(output.id, 'proc-1');
+      },
+    );
+
+    test('processWriteStdin base64-encodes binary data', () async {
+      final runtime = ExtensionRuntime((ctx) {
+        ctx.tool(_spec('write'), (input) async {
+          await ctx.host.processWriteStdin(const ProcessHandle('proc-1'), [
+            0,
+            1,
+            2,
+            250,
+            251,
+          ]);
+          return 'done';
+        });
+      });
+      final replies = <Map<String, Object?>>[];
+      final call = runtime.handle({
+        'kind': 'call',
+        'id': 'p2',
+        'tool': 'write',
+      }, replies.add);
+
+      final request = replies.firstWhere(
+        (m) => m['kind'] == hostRequestFrameKind,
+      );
+      expect(request['op'], 'process.write_stdin');
+      // base64 of [0, 1, 2, 250, 251].
+      expect(request['args'], {'id': 'proc-1', 'data_b64': 'AAEC+vs='});
+
+      await runtime.handle({
+        'kind': hostResultFrameKind,
+        'id': request['id'],
+        'result': null,
+      }, replies.add);
+      await call;
+    });
+
+    test('processReadStdout decodes base64 data and eof', () async {
+      final runtime = ExtensionRuntime((ctx) {
+        ctx.tool(
+          _spec('read'),
+          (input) => ctx.host.processReadStdout(
+            const ProcessHandle('proc-1'),
+            maxBytes: 128,
+          ),
+        );
+      });
+      final replies = <Map<String, Object?>>[];
+      final call = runtime.handle({
+        'kind': 'call',
+        'id': 'p3',
+        'tool': 'read',
+      }, replies.add);
+
+      final request = replies.firstWhere(
+        (m) => m['kind'] == hostRequestFrameKind,
+      );
+      expect(request['op'], 'process.read_stdout');
+      expect(request['args'], {'id': 'proc-1', 'maxBytes': 128});
+
+      await runtime.handle({
+        'kind': hostResultFrameKind,
+        'id': request['id'],
+        'result': {'data_b64': 'aGk=', 'eof': false},
+      }, replies.add);
+      await call;
+
+      expect(
+        replies.firstWhere((m) => m['kind'] == callResultFrameKind)['id'],
+        'p3',
+      );
+    });
+
+    test('processReadStdout surfaces decoded bytes to the handler', () async {
+      Object? captured;
+      final runtime = ExtensionRuntime((ctx) {
+        ctx.tool(_spec('read2'), (input) async {
+          final read = await ctx.host.processReadStdout(
+            const ProcessHandle('proc-1'),
+          );
+          captured = read;
+          return null;
+        });
+      });
+      final replies = <Map<String, Object?>>[];
+      final call = runtime.handle({
+        'kind': 'call',
+        'id': 'p4',
+        'tool': 'read2',
+      }, replies.add);
+      final request = replies.firstWhere(
+        (m) => m['kind'] == hostRequestFrameKind,
+      );
+      await runtime.handle({
+        'kind': hostResultFrameKind,
+        'id': request['id'],
+        'result': {'data_b64': 'aGVsbG8=', 'eof': true},
+      }, replies.add);
+      await call;
+
+      expect(captured, isA<ProcessRead>());
+      final read = captured! as ProcessRead;
+      expect(read.data, [104, 101, 108, 108, 111]);
+      expect(read.eof, isTrue);
+    });
+
+    test(
+      'netRequest round-trips method/url and returns handle + response',
+      () async {
+        Object? captured;
+        final runtime = ExtensionRuntime((ctx) {
+          ctx.tool(_spec('get'), (input) async {
+            final result = await ctx.host.netRequest(
+              'POST',
+              'https://api.example.net/v1',
+              headers: const {'content-type': 'application/json'},
+              body: [1, 2, 3],
+              stream: true,
+              id: 'req-1',
+            );
+            captured = result;
+            return null;
+          });
+        });
+        final replies = <Map<String, Object?>>[];
+        final call = runtime.handle({
+          'kind': 'call',
+          'id': 'n1',
+          'tool': 'get',
+        }, replies.add);
+        final request = replies.firstWhere(
+          (m) => m['kind'] == hostRequestFrameKind,
+        );
+        expect(request['op'], 'net.request');
+        expect(request['args'], {
+          'method': 'POST',
+          'url': 'https://api.example.net/v1',
+          'stream': true,
+          'headers': {'content-type': 'application/json'},
+          'data_b64': 'AQID',
+          'id': 'req-1',
+        });
+        await runtime.handle({
+          'kind': hostResultFrameKind,
+          'id': request['id'],
+          'result': {
+            'id': 'net-1',
+            'status': 200,
+            'headers': {'content-length': '5'},
+          },
+        }, replies.add);
+        await call;
+
+        final result = captured! as ({NetHandle handle, NetResponse response});
+        expect(result.handle.id, 'net-1');
+        expect(result.response.status, 200);
+        expect(result.response.headers, {'content-length': '5'});
+      },
+    );
+
+    test(
+      'netReadBody decodes base64 and eof; netClose sends the handle',
+      () async {
+        Object? read;
+        final runtime = ExtensionRuntime((ctx) {
+          ctx.tool(_spec('body'), (input) async {
+            read = await ctx.host.netReadBody(
+              const NetHandle('net-1'),
+              maxBytes: 64,
+            );
+            await ctx.host.netClose(const NetHandle('net-1'));
+            return null;
+          });
+        });
+        final replies = <Map<String, Object?>>[];
+        final call = runtime.handle({
+          'kind': 'call',
+          'id': 'n2',
+          'tool': 'body',
+        }, replies.add);
+
+        final readReq = replies.firstWhere(
+          (m) =>
+              m['kind'] == hostRequestFrameKind &&
+              (m['args'] as Map)['maxBytes'] == 64,
+        );
+        expect(readReq['op'], 'net.read_body');
+        await runtime.handle({
+          'kind': hostResultFrameKind,
+          'id': readReq['id'],
+          'result': {'data_b64': 'aGVsbG8=', 'eof': true},
+        }, replies.add);
+
+        final closeReq = replies.firstWhere(
+          (m) => m['kind'] == hostRequestFrameKind && m['op'] == 'net.close',
+        );
+        expect(closeReq['args'], {'id': 'net-1'});
+        await runtime.handle({
+          'kind': hostResultFrameKind,
+          'id': closeReq['id'],
+          'result': null,
+        }, replies.add);
+        await call;
+
+        final r = read! as NetRead;
+        expect(r.data, [104, 101, 108, 108, 111]);
+        expect(r.eof, isTrue);
+      },
+    );
+
+    test(
+      'a denied process call surfaces HostCallException forbidden',
+      () async {
+        final runtime = ExtensionRuntime((ctx) {
+          ctx.tool(_spec('denied'), (input) async {
+            try {
+              await ctx.host.processStart(const ['x']);
+              return 'no';
+            } on HostCallException catch (e) {
+              return 'err:${e.code}';
+            }
+          });
+        });
+        final replies = <Map<String, Object?>>[];
+        final call = runtime.handle({
+          'kind': 'call',
+          'id': 'p5',
+          'tool': 'denied',
+        }, replies.add);
+        final request = replies.firstWhere(
+          (m) => m['kind'] == hostRequestFrameKind,
+        );
+        await runtime.handle({
+          'kind': hostErrorFrameKind,
+          'id': request['id'],
+          'code': 'forbidden',
+          'message': 'no permission',
+        }, replies.add);
+        await call;
+
+        expect(replies.firstWhere((m) => m['kind'] == callResultFrameKind), {
+          'kind': 'call.result',
+          'id': 'p5',
+          'output': 'err:forbidden',
+        });
+      },
+    );
+
+    test('two process handles stay isolated by correlation id', () async {
+      final runtime = ExtensionRuntime((ctx) {
+        ctx.tool(
+          _spec('a'),
+          (input) => ctx.host.processReadStdout(const ProcessHandle('pa')),
+        );
+        ctx.tool(
+          _spec('b'),
+          (input) => ctx.host.processReadStdout(const ProcessHandle('pb')),
+        );
+      });
+      final replies = <Map<String, Object?>>[];
+      final callA = runtime.handle({
+        'kind': 'call',
+        'id': 'ca',
+        'tool': 'a',
+      }, replies.add);
+      final callB = runtime.handle({
+        'kind': 'call',
+        'id': 'cb',
+        'tool': 'b',
+      }, replies.add);
+      final requests = replies
+          .where((m) => m['kind'] == hostRequestFrameKind)
+          .toList();
+      final reqA = requests.firstWhere((m) => (m['args'] as Map)['id'] == 'pa');
+      final reqB = requests.firstWhere((m) => (m['args'] as Map)['id'] == 'pb');
+      expect(reqA['id'], isNot(reqB['id']));
+
+      await runtime.handle({
+        'kind': hostResultFrameKind,
+        'id': reqB['id'],
+        'result': {'data_b64': '', 'eof': true},
+      }, replies.add);
+      await runtime.handle({
+        'kind': hostResultFrameKind,
+        'id': reqA['id'],
+        'result': {'data_b64': '', 'eof': true},
+      }, replies.add);
+      await callA;
+      await callB;
+
+      final results = replies
+          .where((m) => m['kind'] == callResultFrameKind)
+          .toList();
+      expect(results, hasLength(2));
+      expect(results.map((m) => m['id']), containsAll(['ca', 'cb']));
+    });
+  });
+
   group('runExtension (isolate round-trip)', () {
     test('hello then call.result over a real isolate', () async {
       final host = ReceivePort();

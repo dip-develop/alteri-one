@@ -68,4 +68,117 @@ abstract interface class HostClient {
 
   /// Returns memory entries matching [query].
   Future<List<Map<String, Object?>>> memoryRecall(String query);
+
+  /// Starts [argv] as a long-running process and returns its [ProcessHandle].
+  ///
+  /// Requires `process:<id>`. [envAllow] names the only environment variables
+  /// the child receives; each name is resolved from the host secret store and
+  /// requires `host.secret:<NAME>`. [cwd] sets the working directory. The start
+  /// is journalled as a destructive host effect before the process runs
+  /// (ADR-0033).
+  Future<ProcessHandle> processStart(
+    List<String> argv, {
+    String? id,
+    List<String> envAllow = const [],
+    String? cwd,
+  });
+
+  /// Writes [data] to the standard input of the process [handle].
+  Future<void> processWriteStdin(ProcessHandle handle, List<int> data);
+
+  /// Reads up to [maxBytes] of the standard output of [handle].
+  Future<ProcessRead> processReadStdout(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  });
+
+  /// Reads up to [maxBytes] of the standard error of [handle].
+  Future<ProcessRead> processReadStderr(
+    ProcessHandle handle, {
+    int maxBytes = 65536,
+  });
+
+  /// Kills the process [handle].
+  Future<void> processKill(ProcessHandle handle);
+
+  /// Performs an HTTP request and returns the response [NetResponse] together
+  /// with the [NetHandle] used to read or close the body.
+  ///
+  /// Requires `net:<host>`. When [stream] is `true` the response body is read
+  /// incrementally through [netReadBody]; otherwise it is buffered fully and
+  /// returned once the body is complete. A non-HTTPS request to a non-loopback
+  /// host is rejected (ADR-0033, section 28.3).
+  Future<({NetHandle handle, NetResponse response})> netRequest(
+    String method,
+    String url, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+    String? id,
+  });
+
+  /// Reads up to [maxBytes] of the response body of [handle].
+  Future<NetRead> netReadBody(NetHandle handle, {int maxBytes = 65536});
+
+  /// Closes the response [handle] and releases its resources.
+  Future<void> netClose(NetHandle handle);
+}
+
+/// An opaque handle to a process the extension started (ADR-0033).
+///
+/// The handle is JSON-native on the wire (a bare id string); it never carries a
+/// core object across the host-call boundary.
+final class ProcessHandle {
+  /// Creates the handle for the process [id].
+  const new(this.id);
+
+  /// The host-assigned process identifier.
+  final String id;
+}
+
+/// One chunk read from a process's standard output or error (ADR-0033).
+///
+/// [data] is the raw bytes read; [eof] is `true` once the stream is exhausted.
+final class ProcessRead {
+  /// Creates the read result from [data] and [eof].
+  const new(this.data, this.eof);
+
+  /// The bytes read.
+  final List<int> data;
+
+  /// Whether the stream has ended.
+  final bool eof;
+}
+
+/// An opaque handle to an in-flight HTTP response (ADR-0033).
+final class NetHandle {
+  /// Creates the handle for the response [id].
+  const new(this.id);
+
+  /// The host-assigned response identifier.
+  final String id;
+}
+
+/// The status line and headers of an HTTP response (ADR-0033).
+final class NetResponse {
+  /// Creates the response from [status] and [headers].
+  const new(this.status, this.headers);
+
+  /// The HTTP status code.
+  final int status;
+
+  /// The response headers, lower-cased names.
+  final Map<String, String> headers;
+}
+
+/// One chunk read from an HTTP response body (ADR-0033).
+final class NetRead {
+  /// Creates the read result from [data] and [eof].
+  const new(this.data, this.eof);
+
+  /// The bytes read.
+  final List<int> data;
+
+  /// Whether the body has ended.
+  final bool eof;
 }

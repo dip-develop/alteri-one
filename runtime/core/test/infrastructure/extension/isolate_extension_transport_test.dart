@@ -220,6 +220,9 @@ final class _FakeHostApi implements HostCallPort {
         throw InvalidRequestException('unknown $op');
     }
   }
+
+  @override
+  void close() {}
 }
 
 void main() {
