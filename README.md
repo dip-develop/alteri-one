@@ -75,8 +75,6 @@ melos run ci             # all of the above
 
 M0 (scaffold) and M1 (core skeleton) are complete; M2 (domain, run journal, agent loop, chat mode) is in progress, and the runtime follows milestone by milestone (see the [roadmap](docs/spec/roadmap.md)).
 
-For local dependency overrides (pointing a third-party package at a fork), see `pubspec_overrides.yaml` in the root — workspace members resolve locally automatically and need no overrides.
-
 ## Documentation
 
 - [Specification index](docs/spec/index.md) — the source of truth, topic by topic.
