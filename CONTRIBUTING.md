@@ -58,6 +58,7 @@ docs(spec): clarify subtask rights intersection
 
 ## Pull requests
 
+- The repository is main-only: branch from `main` and open one PR with `main` as the base. There is no `develop` branch and no back-merge rule.
 - Keep PRs focused; one change per PR.
 - CI must be green (`melos run ci`).
 - New behavior needs tests, including negative ones.
