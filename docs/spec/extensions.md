@@ -144,6 +144,8 @@ The `minimal` build contains only chat and no extensions. The `official` build s
 
 `alterione doctor` compares the binary's contents with its `distribution.yaml` and reports any mismatch.
 
+The host-call surface (section 11.5, ADR-0030) also carries a process and network capability (ADR-0033): `process.start`/`write_stdin`/`read_stdout`/`read_stderr`/`kill` and `net.request`/`read_body`/`close`, with a minimal `env_allow` environment resolved host-side and exact `process:<id>` / `net:<host>` permissions. LSP and MCP (section 28) are built on it; a stopped extension's child processes and sockets are closed through the `close()` lifecycle.
+
 ## 11.8 Integrations in the MVP
 
 LSP and MCP are implemented as extensions and are described in section 28. Both use the same mechanisms for tools, rights, and taint labels as any other extension.

@@ -17,7 +17,8 @@
 | Remote access to a server | TLS, certificate fingerprint pinning in clients, pairing rate limits, authentication log, refusal to start without TLS (section 18.6) |
 | Escalation through subtasks | rights can only narrow when delegated (section 8.2) |
 | Hidden state observation | an extension sees only the event projection, never the bloc objects (section 8.11) |
-| External LSP and MCP servers | commands only from the owner's configuration, minimal environment, `process:` and `net:` permissions, untrusted output (section 28) |
+| External LSP and MCP servers | commands only from the owner's configuration, minimal `env_allow` environment resolved host-side, `process:` and `net:` permissions, HTTPS-or-loopback gate, untrusted output (section 28) |
+| Spawned child process or HTTP request through a host-call | `process:<id>` / `net:<host>` exact permission on every call, `processSpawn` journalled before start (invariant 5), `env_allow` resolved from the secret store so no secret enters the extension, handles closed on extension drain/kill (ADR-0033) |
 
 ## 17.2 Known limits
 

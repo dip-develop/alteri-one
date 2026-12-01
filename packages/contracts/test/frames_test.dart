@@ -265,4 +265,151 @@ void main() {
       expect(decoded.message, 'path escapes root');
     });
   });
+
+  // The process/net ops (ADR-0033) add no frame kind: they reuse the
+  // HostRequestFrame/HostResultFrame/HostErrorFrame shapes with new `op`
+  // values and JSON `args`/`result`. These tests pin the op-shape wire JSON.
+  group('process/net host-call op shapes', () {
+    test('process.start request round-trips argv and options', () {
+      final original = HostRequestFrame(
+        kind: hostRequestFrameKind,
+        id: 'h10',
+        op: 'process.start',
+        args: const {
+          'argv': ['dart', 'language-server'],
+          'id': 'lsp',
+          'env_allow': ['ISSUES_TOKEN'],
+          'cwd': '/data',
+        },
+      );
+      final decoded = HostRequestFrame.fromJson(original.toJson());
+      expect(decoded.op, 'process.start');
+      expect(decoded.args, {
+        'argv': ['dart', 'language-server'],
+        'id': 'lsp',
+        'env_allow': ['ISSUES_TOKEN'],
+        'cwd': '/data',
+      });
+    });
+
+    test('process.read_stdout request carries handle and maxBytes', () {
+      final original = HostRequestFrame(
+        kind: hostRequestFrameKind,
+        id: 'h11',
+        op: 'process.read_stdout',
+        args: const {'id': 'p1', 'maxBytes': 128},
+      );
+      final decoded = HostRequestFrame.fromJson(original.toJson());
+      expect(decoded.op, 'process.read_stdout');
+      expect(decoded.args, {'id': 'p1', 'maxBytes': 128});
+    });
+
+    test('process.start result round-trips a base64-free handle id', () {
+      final original = HostResultFrame(
+        kind: hostResultFrameKind,
+        id: 'h10',
+        result: <String, Object?>{'id': 'p1'},
+      );
+      final decoded = HostResultFrame.fromJson(original.toJson());
+      expect(decoded.result, {'id': 'p1'});
+    });
+
+    test('process.read result carries base64 data and eof', () {
+      final original = HostResultFrame(
+        kind: hostResultFrameKind,
+        id: 'h11',
+        result: <String, Object?>{'data_b64': 'aGk=', 'eof': false},
+      );
+      final decoded = HostResultFrame.fromJson(original.toJson());
+      expect(decoded.result, {'data_b64': 'aGk=', 'eof': false});
+    });
+
+    test('process.write_stdin request carries base64 data', () {
+      final original = HostRequestFrame(
+        kind: hostRequestFrameKind,
+        id: 'h12',
+        op: 'process.write_stdin',
+        args: const {'id': 'p1', 'data_b64': 'aGk='},
+      );
+      final decoded = HostRequestFrame.fromJson(original.toJson());
+      expect(decoded.op, 'process.write_stdin');
+      expect(decoded.args, {'id': 'p1', 'data_b64': 'aGk='});
+    });
+
+    test('net.request request round-trips method, url, and options', () {
+      final original = HostRequestFrame(
+        kind: hostRequestFrameKind,
+        id: 'h20',
+        op: 'net.request',
+        args: const {
+          'method': 'POST',
+          'url': 'https://api.example.net/v1',
+          'headers': {'content-type': 'application/json'},
+          'stream': true,
+          'id': 'n1',
+        },
+      );
+      final decoded = HostRequestFrame.fromJson(original.toJson());
+      expect(decoded.op, 'net.request');
+      expect(decoded.args, {
+        'method': 'POST',
+        'url': 'https://api.example.net/v1',
+        'headers': {'content-type': 'application/json'},
+        'stream': true,
+        'id': 'n1',
+      });
+    });
+
+    test('net.request result carries status and headers', () {
+      final original = HostResultFrame(
+        kind: hostResultFrameKind,
+        id: 'h20',
+        result: <String, Object?>{
+          'id': 'n1',
+          'status': 200,
+          'headers': {'content-length': '5'},
+        },
+      );
+      final decoded = HostResultFrame.fromJson(original.toJson());
+      expect(decoded.result, {
+        'id': 'n1',
+        'status': 200,
+        'headers': {'content-length': '5'},
+      });
+    });
+
+    test('net.read_body result carries base64 data and eof', () {
+      final original = HostResultFrame(
+        kind: hostResultFrameKind,
+        id: 'h21',
+        result: <String, Object?>{'data_b64': 'aGVsbG8=', 'eof': true},
+      );
+      final decoded = HostResultFrame.fromJson(original.toJson());
+      expect(decoded.result, {'data_b64': 'aGVsbG8=', 'eof': true});
+    });
+
+    test('net.close and process.kill requests round-trip the handle', () {
+      final netClose = HostRequestFrame.fromJson(
+        HostRequestFrame(
+          kind: hostRequestFrameKind,
+          id: 'h22',
+          op: 'net.close',
+          args: const {'id': 'n1'},
+        ).toJson(),
+      );
+      expect(netClose.op, 'net.close');
+      expect(netClose.args, {'id': 'n1'});
+
+      final procKill = HostRequestFrame.fromJson(
+        HostRequestFrame(
+          kind: hostRequestFrameKind,
+          id: 'h13',
+          op: 'process.kill',
+          args: const {'id': 'p1'},
+        ).toJson(),
+      );
+      expect(procKill.op, 'process.kill');
+      expect(procKill.args, {'id': 'p1'});
+    });
+  });
 }

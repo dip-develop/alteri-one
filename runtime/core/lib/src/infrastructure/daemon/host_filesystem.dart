@@ -21,6 +21,7 @@ import '../../application/host_effect_journal.dart';
 import '../../application/memory_backend_registry.dart';
 import '../../domain/ids.dart';
 import '../../domain/memory.dart';
+import '../../domain/ports/host_call_port.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/memory_port.dart';
 import '../../domain/ports/transcript_port.dart';
@@ -200,6 +201,243 @@ final class ProcessHostShell implements HostShell {
   }
 }
 
+/// The production [HostProcess]: one `dart:io` [Process] per handle, with a
+/// single-subscription stdout/stderr listener feeding an internal buffer and an
+/// eof flag (ADR-0033).
+///
+/// [readStdout]/[readStderr] drain up to [maxBytes] from the buffer without
+/// awaiting more input: an empty buffer that is not yet at eof yields
+/// `{data: [], eof: false}` so the caller polls again. The child environment is
+/// exactly [HostProcess.start]'s `env` (`includeParentEnvironment: false`), so
+/// no parent variable leaks. [close] kills every spawned process.
+final class DaemonHostProcess implements HostProcess {
+  /// Creates the process seam.
+  new();
+
+  final Map<String, _ProcessEntry> _entries = <String, _ProcessEntry>{};
+
+  @override
+  Future<HostProcessHandle> start(
+    List<String> argv, {
+    Map<String, String> env = const {},
+    String? cwd,
+  }) async {
+    final process = await Process.start(
+      argv.first,
+      argv.skip(1).toList(),
+      environment: env,
+      includeParentEnvironment: false,
+      workingDirectory: cwd,
+    );
+    final entry = _ProcessEntry(process);
+    _entries[entry.id] = entry;
+    return HostProcessHandle(entry.id);
+  }
+
+  @override
+  Future<void> writeStdin(HostProcessHandle handle, List<int> data) async {
+    final entry = _entries[handle.id];
+    if (entry == null) {
+      throw InvalidRequestException('unknown process ${handle.id}');
+    }
+    entry.process.stdin.add(data);
+    await entry.process.stdin.flush();
+  }
+
+  @override
+  Future<HostProcessRead> readStdout(
+    HostProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _read(handle, maxBytes, stdout: true);
+
+  @override
+  Future<HostProcessRead> readStderr(
+    HostProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => _read(handle, maxBytes, stdout: false);
+
+  Future<HostProcessRead> _read(
+    HostProcessHandle handle,
+    int maxBytes, {
+    required bool stdout,
+  }) async {
+    final entry = _entries[handle.id];
+    if (entry == null) {
+      throw InvalidRequestException('unknown process ${handle.id}');
+    }
+    final buffer = stdout ? entry.stdout : entry.stderr;
+    final eof = stdout ? entry.stdoutEof : entry.stderrEof;
+    final count = buffer.length < maxBytes ? buffer.length : maxBytes;
+    final data = count == 0 ? const <int>[] : buffer.sublist(0, count);
+    if (count > 0) buffer.removeRange(0, count);
+    return HostProcessRead(data, eof && buffer.isEmpty);
+  }
+
+  @override
+  Future<void> kill(HostProcessHandle handle) async {
+    final entry = _entries.remove(handle.id);
+    entry?.process.kill(ProcessSignal.sigkill);
+  }
+
+  @override
+  void close() {
+    for (final entry in _entries.values) {
+      entry.process.kill(ProcessSignal.sigkill);
+    }
+    _entries.clear();
+  }
+}
+
+/// One spawned process and its buffered output (ADR-0033).
+final class _ProcessEntry {
+  new(Process process) : process = process, id = 'p${_nextId++}' {
+    process.stdout.listen(stdout.addAll, cancelOnError: false);
+    process.stderr.listen(stderr.addAll, cancelOnError: false);
+    unawaited(
+      process.exitCode.then((_) {
+        stdoutEof = true;
+        stderrEof = true;
+      }),
+    );
+  }
+
+  final Process process;
+  final List<int> stdout = <int>[];
+  final List<int> stderr = <int>[];
+  bool stdoutEof = false;
+  bool stderrEof = false;
+
+  static int _nextId = 0;
+  final String id;
+}
+
+/// The production [HostHttpClient]: a `dart:io` [HttpClient] (ADR-0033).
+///
+/// A streamed request ([HostHttpClient.request] with `stream: true`) returns
+/// once the response headers arrive and buffers the body for [readBody]; a
+/// non-streamed request buffers the whole body before returning. [readBody]
+/// drains up to [maxBytes] without awaiting more input, mirroring
+/// [DaemonHostProcess]. [closeAll] closes every open response and the client.
+final class DaemonHostHttpClient implements HostHttpClient {
+  /// Creates the HTTP client seam.
+  new() : _client = null;
+
+  /// Creates the seam over an existing [HttpClient], for tests.
+  static DaemonHostHttpClient withClient(HttpClient client) =>
+      DaemonHostHttpClient().._client = client;
+
+  HttpClient? _client;
+
+  final Map<String, _HttpEntry> _entries = <String, _HttpEntry>{};
+
+  HttpClient _httpClient() => _client ?? HttpClient();
+
+  @override
+  Future<({HostHttpHandle handle, HostHttpResponse response})> request(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+  }) async {
+    final client = _httpClient();
+    final request = await client.openUrl(method, uri);
+    headers?.forEach(request.headers.set);
+    if (body != null) request.add(body);
+    final response = await request.close();
+    final entry = _HttpEntry(response);
+    _entries[entry.id] = entry;
+    if (stream) {
+      entry.startBuffering();
+    } else {
+      await entry.bufferRemaining();
+    }
+    final headerMap = <String, String>{};
+    response.headers.forEach((name, values) {
+      headerMap[name.toLowerCase()] = values.join(', ');
+    });
+    return (
+      handle: HostHttpHandle(entry.id),
+      response: HostHttpResponse(response.statusCode, headerMap),
+    );
+  }
+
+  @override
+  Future<HostHttpRead> readBody(
+    HostHttpHandle handle, {
+    int maxBytes = 65536,
+  }) async {
+    final entry = _entries[handle.id];
+    if (entry == null) {
+      throw InvalidRequestException('unknown http handle ${handle.id}');
+    }
+    final count = entry.buffer.length < maxBytes
+        ? entry.buffer.length
+        : maxBytes;
+    final data = count == 0 ? const <int>[] : entry.buffer.sublist(0, count);
+    if (count > 0) entry.buffer.removeRange(0, count);
+    return HostHttpRead(data, entry.eof && entry.buffer.isEmpty);
+  }
+
+  @override
+  Future<void> close(HostHttpHandle handle) async {
+    final entry = _entries.remove(handle.id);
+    await entry?.close();
+  }
+
+  @override
+  void closeAll() {
+    for (final entry in _entries.values) {
+      unawaited(entry.close());
+    }
+    _entries.clear();
+    _client?.close();
+  }
+}
+
+/// One in-flight HTTP response and its body buffer (ADR-0033).
+///
+/// A streamed response keeps a background subscription that appends to
+/// [buffer] and sets [eof] on done, so [DaemonHostHttpClient.readBody] drains
+/// without ever awaiting the socket.
+final class _HttpEntry {
+  new(this.response);
+
+  final HttpClientResponse response;
+  final List<int> buffer = <int>[];
+  bool eof = false;
+  StreamSubscription<List<int>>? _subscription;
+  static int _nextId = 0;
+  final String id = 'n${_nextId++}';
+
+  /// Buffers the whole remaining body (non-streamed request).
+  Future<void> bufferRemaining() async {
+    await response.forEach(buffer.addAll);
+    eof = true;
+  }
+
+  /// Starts buffering the body in the background (streamed request).
+  void startBuffering() {
+    _subscription = response.listen(
+      buffer.addAll,
+      onDone: () => eof = true,
+      onError: (_) => eof = true,
+      cancelOnError: true,
+    );
+  }
+
+  Future<void> close() async {
+    await _subscription?.cancel();
+    await closeResponse();
+  }
+
+  /// Closes the underlying socket, if still attached.
+  Future<void> closeResponse() async {
+    final socket = await response.detachSocket();
+    unawaited(socket.close());
+  }
+}
+
 /// The production [HostApiFactory]: builds a per-extension [HostApi] over a
 /// `dart:io`-backed file system rooted at [root] (ADR-0030).
 ///
@@ -218,6 +456,8 @@ final class DaemonHostApiFactory implements HostApiFactory {
     required this.memory,
     required this.journal,
     this.shell = const ProcessHostShell(),
+    this.process,
+    this.http,
     this.transcript,
     this.runId,
   });
@@ -229,6 +469,8 @@ final class DaemonHostApiFactory implements HostApiFactory {
   final MemoryPort memory;
   final JournalPort journal;
   final HostShell shell;
+  final HostProcess? process;
+  final HostHttpClient? http;
 
   /// The transcript, artifact, and checkpoint store the recorder writes to, or
   /// `null` when the run has no checkpoint seam.
@@ -247,6 +489,8 @@ final class DaemonHostApiFactory implements HostApiFactory {
     memory: memory,
     journal: journal,
     shell: shell,
+    process: process ?? DaemonHostProcess(),
+    http: http ?? DaemonHostHttpClient(),
     hostEffects: _buildEffects(),
   );
 

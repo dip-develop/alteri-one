@@ -248,6 +248,8 @@ final class HostApi implements HostCallPort {
     required this.memory,
     required this.journal,
     this.shell = const _FailClosedShell(),
+    this.process = const _FailClosedProcess(),
+    this.http = const _FailClosedHttpClient(),
     this.hostEffects,
   });
 
@@ -275,6 +277,13 @@ final class HostApi implements HostCallPort {
   /// Runs `shell` commands (ADR-0030). Defaults to fail-closed.
   final HostShell shell;
 
+  /// Starts and drives child processes for `process.*` (ADR-0033). Defaults to
+  /// fail-closed.
+  final HostProcess process;
+
+  /// Performs HTTP requests for `net.*` (ADR-0033). Defaults to fail-closed.
+  final HostHttpClient http;
+
   /// Journals each mutating operation before it runs (invariant 5), or `null`
   /// when the extension's host-calls are not journalled (a test or a run
   /// without the task seam).
@@ -283,6 +292,16 @@ final class HostApi implements HostCallPort {
   /// write-class op, takes a checkpoint) before the effect; a journaling
   /// failure aborts the effect (fail-closed).
   final HostEffectJournal? hostEffects;
+
+  /// The host each open HTTP response handle was opened against, so a later
+  /// `net.read_body`/`net.close` re-checks the same `net:<host>` permission.
+  final Map<String, String> _netHosts = <String, String>{};
+
+  /// The permission id each process handle was started under, so a later
+  /// `process.*` call re-checks the same `process:<id>` permission.
+  final Map<String, String> _processIds = <String, String>{};
+
+  int _nextProcessId = 0;
 
   /// Returns the secret named [name] to the caller.
   ///
@@ -427,6 +446,138 @@ final class HostApi implements HostCallPort {
     return await net.get(uri);
   }
 
+  /// Starts [argv] as a long-running child process and returns its handle.
+  ///
+  /// Requires `process:<id>` for the exact process [id]. The child environment
+  /// is built only from [envAllow]: each name is resolved from [secrets] and
+  /// requires `host.secret:<NAME>`; the parent environment is never inherited
+  /// (`includeParentEnvironment: false`). A missing secret fails the start. The
+  /// spawn is journalled as a [Risk.destructive] [HostEffectOp.processSpawn]
+  /// before the process runs; a journaling failure aborts the spawn
+  /// (invariant 5, fail-closed).
+  Future<HostProcessHandle> processStart(
+    List<String> argv, {
+    String? id,
+    List<String> envAllow = const [],
+    String? cwd,
+  }) async {
+    final processId = id ?? _defaultProcessId();
+    await _authorize('process.start', 'process:$processId');
+    final env = await _resolveEnv(envAllow);
+    final effects = hostEffects;
+    if (effects != null) {
+      await effects.record(
+        op: HostEffectOp.processSpawn,
+        path: argv.join(' '),
+        risk: Risk.destructive,
+      );
+    }
+    final handle = await process.start(argv, env: env, cwd: cwd);
+    _processIds[handle.id] = processId;
+    return handle;
+  }
+
+  /// Writes [data] to the standard input of [handle].
+  ///
+  /// Requires `process:<id>` for the handle's process id.
+  Future<void> processWriteStdin(
+    HostProcessHandle handle,
+    List<int> data,
+  ) async {
+    await _authorizeProcess('process.write_stdin', handle);
+    await process.writeStdin(handle, data);
+  }
+
+  /// Reads up to [maxBytes] of the standard output of [handle].
+  ///
+  /// Requires `process:<id>` for the handle's process id.
+  Future<HostProcessRead> processReadStdout(
+    HostProcessHandle handle, {
+    int maxBytes = 65536,
+  }) async {
+    await _authorizeProcess('process.read_stdout', handle);
+    return await process.readStdout(handle, maxBytes: maxBytes);
+  }
+
+  /// Reads up to [maxBytes] of the standard error of [handle].
+  ///
+  /// Requires `process:<id>` for the handle's process id.
+  Future<HostProcessRead> processReadStderr(
+    HostProcessHandle handle, {
+    int maxBytes = 65536,
+  }) async {
+    await _authorizeProcess('process.read_stderr', handle);
+    return await process.readStderr(handle, maxBytes: maxBytes);
+  }
+
+  /// Kills the process [handle].
+  ///
+  /// Requires `process:<id>` for the handle's process id. The kill is not
+  /// journalled (ADR-0033).
+  Future<void> processKill(HostProcessHandle handle) async {
+    await _authorizeProcess('process.kill', handle);
+    _processIds.remove(handle.id);
+    await process.kill(handle);
+  }
+
+  /// Performs an HTTP request and returns the response handle and status.
+  ///
+  /// Requires `net:<host>` for the exact host of [url]. A non-HTTPS request to a
+  /// non-loopback host is rejected with [InvalidRequestException] (section
+  /// 28.3): only `https` or a loopback host (`localhost`, `*.localhost`, `::1`,
+  /// `127.0.0.0/8`) may use plain HTTP.
+  Future<({HostHttpHandle handle, HostHttpResponse response})> netRequest(
+    String method,
+    String url, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+    String? id,
+  }) async {
+    final uri = Uri.parse(url);
+    if (!_isSecureScheme(uri)) {
+      throw InvalidRequestException(
+        'non-loopback request requires https: $url',
+      );
+    }
+    await _authorize('net.request', 'net:${uri.host}');
+    final opened = await http.request(
+      method,
+      uri,
+      headers: headers,
+      body: body,
+      stream: stream,
+    );
+    _netHosts[opened.handle.id] = uri.host;
+    return opened;
+  }
+
+  /// Reads up to [maxBytes] of the response body of [handle].
+  ///
+  /// Requires `net:<host>` for the host the response was opened against.
+  Future<HostHttpRead> netReadBody(
+    HostHttpHandle handle, {
+    int maxBytes = 65536,
+  }) async {
+    await _authorizeNetHandle('net.read_body', handle);
+    return await http.readBody(handle, maxBytes: maxBytes);
+  }
+
+  /// Closes the response [handle].
+  ///
+  /// Requires `net:<host>` for the host the response was opened against.
+  Future<void> netClose(HostHttpHandle handle) async {
+    await _authorizeNetHandle('net.close', handle);
+    _netHosts.remove(handle.id);
+    await http.close(handle);
+  }
+
+  @override
+  void close() {
+    process.close();
+    http.closeAll();
+  }
+
   @override
   Future<Object?> dispatch(String op, Map<String, Object?> args) async {
     switch (op) {
@@ -451,6 +602,63 @@ final class HostApi implements HostCallPort {
         return await secret(_arg(args, 'name'));
       case 'netGet':
         return await netGet(Uri.parse(_arg(args, 'uri')));
+      case 'process.start':
+        final handle = await processStart(
+          _stringList(args['argv']),
+          id: _optionalString(args, 'id'),
+          envAllow: _optionalStringList(args['env_allow']),
+          cwd: _optionalString(args, 'cwd'),
+        );
+        return {'id': handle.id};
+      case 'process.write_stdin':
+        await processWriteStdin(
+          _handle(args, 'id'),
+          base64Decode(_arg(args, 'data_b64')),
+        );
+        return null;
+      case 'process.read_stdout':
+        return _processReadToJson(
+          await processReadStdout(
+            _handle(args, 'id'),
+            maxBytes: _optionalInt(args, 'maxBytes') ?? 65536,
+          ),
+        );
+      case 'process.read_stderr':
+        return _processReadToJson(
+          await processReadStderr(
+            _handle(args, 'id'),
+            maxBytes: _optionalInt(args, 'maxBytes') ?? 65536,
+          ),
+        );
+      case 'process.kill':
+        await processKill(_handle(args, 'id'));
+        return null;
+      case 'net.request':
+        final opened = await netRequest(
+          _arg(args, 'method'),
+          _arg(args, 'url'),
+          headers: _optionalHeaders(args['headers']),
+          body: args['data_b64'] is String
+              ? base64Decode(args['data_b64']! as String)
+              : null,
+          stream: args['stream'] == true,
+          id: _optionalString(args, 'id'),
+        );
+        return {
+          'id': opened.handle.id,
+          'status': opened.response.status,
+          'headers': opened.response.headers,
+        };
+      case 'net.read_body':
+        return _httpReadToJson(
+          await netReadBody(
+            _httpHandle(args, 'id'),
+            maxBytes: _optionalInt(args, 'maxBytes') ?? 65536,
+          ),
+        );
+      case 'net.close':
+        await netClose(_httpHandle(args, 'id'));
+        return null;
       case 'memoryStore':
         final id = await memoryStore(
           _draft(args['draft']),
@@ -496,6 +704,103 @@ final class HostApi implements HostCallPort {
       throw InvalidRequestException('missing string arg $key');
     }
     return value;
+  }
+
+  static String? _optionalString(Map<String, Object?> args, String key) {
+    final value = args[key];
+    if (value == null) return null;
+    if (value is! String) {
+      throw InvalidRequestException('arg $key must be a string');
+    }
+    return value;
+  }
+
+  static int? _optionalInt(Map<String, Object?> args, String key) {
+    final value = args[key];
+    if (value == null) return null;
+    if (value is! int) {
+      throw InvalidRequestException('arg $key must be an int');
+    }
+    return value;
+  }
+
+  static List<String> _optionalStringList(Object? value) {
+    if (value == null) return const [];
+    if (value is! List) {
+      throw const InvalidRequestException('env_allow must be a list');
+    }
+    return value.cast<String>();
+  }
+
+  static Map<String, String>? _optionalHeaders(Object? value) {
+    if (value == null) return null;
+    if (value is! Map) {
+      throw const InvalidRequestException('headers must be a map');
+    }
+    return value.map((k, v) => MapEntry('$k', '$v'));
+  }
+
+  static HostProcessHandle _handle(Map<String, Object?> args, String key) =>
+      HostProcessHandle(_arg(args, key));
+
+  static HostHttpHandle _httpHandle(Map<String, Object?> args, String key) =>
+      HostHttpHandle(_arg(args, key));
+
+  static Map<String, Object?> _processReadToJson(HostProcessRead read) => {
+    'data_b64': base64Encode(read.data),
+    'eof': read.eof,
+  };
+
+  static Map<String, Object?> _httpReadToJson(HostHttpRead read) => {
+    'data_b64': base64Encode(read.data),
+    'eof': read.eof,
+  };
+
+  /// Resolves each name in [envAllow] from [secrets], gating on
+  /// `host.secret:<NAME>`. A missing secret fails the start (fail-closed).
+  Future<Map<String, String>> _resolveEnv(List<String> envAllow) async {
+    final env = <String, String>{};
+    for (final name in envAllow) {
+      await _authorize('process.env', 'host.secret:$name');
+      final value = await secrets.read(name);
+      if (value == null) {
+        throw StateError('no secret named $name');
+      }
+      env[name] = value;
+    }
+    return env;
+  }
+
+  /// Authorizes a `process.*` call against the permission id the process was
+  /// started under, falling back to the handle id for an unknown handle.
+  Future<void> _authorizeProcess(
+    String operation,
+    HostProcessHandle handle,
+  ) async {
+    final processId = _processIds[handle.id] ?? handle.id;
+    await _authorize(operation, 'process:$processId');
+  }
+
+  /// Authorizes a `net.read_body`/`net.close` against the host the response
+  /// handle was opened against.
+  Future<void> _authorizeNetHandle(
+    String operation,
+    HostHttpHandle handle,
+  ) async {
+    final host = _netHosts[handle.id];
+    if (host == null) {
+      throw InvalidRequestException('unknown net handle ${handle.id}');
+    }
+    await _authorize(operation, 'net:$host');
+  }
+
+  String _defaultProcessId() => 'p${_nextProcessId++}';
+
+  /// Whether [uri] may use a non-HTTPS scheme: only loopback hosts are allowed
+  /// over plain HTTP (section 28.3).
+  static bool _isSecureScheme(Uri uri) {
+    if (uri.scheme == 'https') return true;
+    return isLoopbackHost(uri.host);
   }
 
   static List<String> _stringList(Object? value) {
@@ -556,4 +861,90 @@ final class _FailClosedShell implements HostShell {
   @override
   Future<Map<String, Object?>> run(List<String> argv) =>
       Future.error(const ShellRejectedException('no shell configured'));
+}
+
+/// Fail-closed [HostProcess]: a run without a wired process seam refuses every
+/// start (ADR-0033).
+final class _FailClosedProcess implements HostProcess {
+  const new();
+
+  @override
+  Future<HostProcessHandle> start(
+    List<String> argv, {
+    Map<String, String> env = const {},
+    String? cwd,
+  }) => Future.error(const InvalidRequestException('no process configured'));
+
+  @override
+  Future<void> writeStdin(HostProcessHandle handle, List<int> data) =>
+      Future.error(const InvalidRequestException('no process configured'));
+
+  @override
+  Future<HostProcessRead> readStdout(
+    HostProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => Future.error(const InvalidRequestException('no process configured'));
+
+  @override
+  Future<HostProcessRead> readStderr(
+    HostProcessHandle handle, {
+    int maxBytes = 65536,
+  }) => Future.error(const InvalidRequestException('no process configured'));
+
+  @override
+  Future<void> kill(HostProcessHandle handle) =>
+      Future.error(const InvalidRequestException('no process configured'));
+
+  @override
+  void close() {}
+}
+
+/// Fail-closed [HostHttpClient]: a run without a wired HTTP client refuses every
+/// request (ADR-0033).
+final class _FailClosedHttpClient implements HostHttpClient {
+  const new();
+
+  @override
+  Future<({HostHttpHandle handle, HostHttpResponse response})> request(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+  }) => Future.error(const InvalidRequestException('no http configured'));
+
+  @override
+  Future<HostHttpRead> readBody(
+    HostHttpHandle handle, {
+    int maxBytes = 65536,
+  }) => Future.error(const InvalidRequestException('no http configured'));
+
+  @override
+  Future<void> close(HostHttpHandle handle) =>
+      Future.error(const InvalidRequestException('no http configured'));
+
+  @override
+  void closeAll() {}
+}
+
+/// Whether [host] is a loopback host: `localhost`, any `*.localhost`, `::1`, or
+/// an IPv4 address in `127.0.0.0/8` (section 28.3).
+///
+/// Pure string logic: no name resolution, so it never touches the network.
+bool isLoopbackHost(String host) {
+  final lower = host.toLowerCase();
+  if (lower == 'localhost' || lower.endsWith('.localhost')) return true;
+  if (lower == '::1') return true;
+  return _isLoopbackIpv4(lower);
+}
+
+bool _isLoopbackIpv4(String host) {
+  final parts = host.split('.');
+  if (parts.length != 4) return false;
+  final first = int.tryParse(parts.first);
+  if (first != 127) return false;
+  for (final part in parts) {
+    if (int.tryParse(part) == null) return false;
+  }
+  return true;
 }

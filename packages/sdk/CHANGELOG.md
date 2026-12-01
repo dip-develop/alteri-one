@@ -4,6 +4,18 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.5.0
+
+- Add the process and HTTP host-call surface to `HostClient` (ADR-0033):
+  `processStart`/`processWriteStdin`/`processReadStdout`/`processReadStderr`/
+  `processKill` and `netRequest`/`netReadBody`/`netClose`, with the JSON-native
+  result types `ProcessHandle`, `ProcessRead`, `NetHandle`, `NetResponse`, and
+  `NetRead` (defined here, not in core). The SDK owns base64 encoding/decoding:
+  `data_b64` on the wire maps to `List<int>` in the SDK. Implemented in both the
+  loaded `_FrameHostClient` and the built-in `HostApiClient`/`_ScopedHostClient`/
+  `_DenyHostClient`, so the same source runs in both modes. Requires
+  `alteri_one_contracts` 0.6.0.
+
 ## 0.4.0
 
 - Add the extension→host call channel (ADR-0030): a `HostClient` interface

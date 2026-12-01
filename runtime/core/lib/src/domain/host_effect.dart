@@ -22,14 +22,18 @@ enum HostEffectOp {
   delete,
 
   /// Run a command as argv, without a shell.
-  shell;
+  shell,
+
+  /// Start a long-running child process with pipes (ADR-0033).
+  processSpawn;
 
   /// Whether the operation takes a checkpoint before it runs.
   ///
-  /// [shell] is excluded: its risk depends on the allowlist resolved at call
-  /// time (section 29.1), so the checkpoint decision belongs to the caller
-  /// that knows the effective risk, not to the op alone.
-  bool get needsCheckpoint => this != HostEffectOp.shell;
+  /// [shell] and [processSpawn] are excluded: their risk depends on the
+  /// allowlist resolved at call time (section 29.1), so the checkpoint decision
+  /// belongs to the caller that knows the effective risk, not to the op alone.
+  bool get needsCheckpoint =>
+      this != HostEffectOp.shell && this != HostEffectOp.processSpawn;
 }
 
 /// One journaled host effect (invariant 5).

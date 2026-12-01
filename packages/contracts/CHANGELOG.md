@@ -4,6 +4,15 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.6.0
+
+- **Additive change**: the host-call op vocabulary grows to cover process and
+  HTTP operations; the frame kinds are unchanged. A `HostRequestFrame` now also
+  carries `process.start`/`process.write_stdin`/`process.read_stdout`/
+  `process.read_stderr`/`process.kill` and `net.request`/`net.read_body`/
+  `net.close` ops (in addition to the existing `netGet`), with JSON `args` and
+  a JSON `result` (ADR-0033). No new frame kind is added.
+
 ## 0.5.0
 
 - **Additive change**: add the extension→host call-channel frames in
