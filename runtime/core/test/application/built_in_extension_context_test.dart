@@ -217,4 +217,41 @@ void main() {
       ),
     );
   });
+
+  test('the built-in context serves the mcp config block (M8 Step 4)', () async {
+    // The host derives the block from the core-owned specs (no core->extension
+    // import) and hands the plain JSON map to the context.
+    final block = mcpBlockFromSpecs([
+      McpServerSpec(
+        id: 'issues',
+        transport: 'stdio',
+        command: ['example-mcp-server'],
+        args: ['--stdio'],
+        permissions: ['process:example-mcp-server'],
+        envAllow: ['ISSUES_TOKEN'],
+        maxOutputBytes: 4096,
+        defaultRisk: Risk.external,
+        overrides: {'create_issue': Risk.destructive},
+      ),
+    ]);
+    final context = BuiltInExtensionContext(blocks: {'mcp': block});
+
+    final delivered = context.config('mcp') as Map<String, Object?>;
+    expect(delivered['servers'], {
+      'issues': {
+        'transport': 'stdio',
+        'command': ['example-mcp-server'],
+        'args': ['--stdio'],
+        'permissions': ['process:example-mcp-server'],
+        'env_allow': ['ISSUES_TOKEN'],
+        'max_output_bytes': 4096,
+        'tools': {
+          'default_risk': 'external',
+          'overrides': {'create_issue': 'destructive'},
+        },
+      },
+    });
+    // A block the host never delivered is null.
+    expect(context.config('other'), isNull);
+  });
 }

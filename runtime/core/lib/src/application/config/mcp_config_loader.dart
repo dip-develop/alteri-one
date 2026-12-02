@@ -225,3 +225,36 @@ final class McpConfigLoader {
     return value;
   }
 }
+
+/// Serializes [specs] into the `mcp` configuration block JSON map
+/// (`{'servers': {id: {...}}}`) the host delivers to the MCP extension
+/// (M8 Step 4; Option A).
+///
+/// The result is a plain JSON map derived from the core-owned [McpServerSpec]
+/// list; the core never imports `extensions/mcp` (AGENTS.md invariant 1), so
+/// this is the serializable hand-off the built-in context passes to
+/// `ExtensionContext.config('mcp')`. The shape mirrors the `mcp` block schema
+/// (`mcp_schema.dart`): `transport`, `command`, `args`, `url`, `permissions`,
+/// `env_allow`, `max_output_bytes`, and `tools.{default_risk,overrides}`.
+Map<String, Object?> mcpBlockFromSpecs(List<McpServerSpec> specs) => {
+  'servers': {
+    for (final McpServerSpec spec in specs) spec.id: _serverJson(spec),
+  },
+};
+
+Map<String, Object?> _serverJson(McpServerSpec spec) => {
+  'transport': spec.transport,
+  'command': spec.command,
+  'args': spec.args,
+  'url': ?spec.url,
+  'permissions': spec.permissions,
+  'env_allow': spec.envAllow,
+  'max_output_bytes': ?spec.maxOutputBytes,
+  'tools': {
+    'default_risk': ?spec.defaultRisk?.name,
+    'overrides': {
+      for (final MapEntry(key: tool, value: risk) in spec.overrides.entries)
+        tool: risk.name,
+    },
+  },
+};
