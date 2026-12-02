@@ -5,6 +5,7 @@
 /// (docs/spec/task-mode.md, section 29.2; docs/plan/M6.md Step 13).
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
@@ -203,6 +204,33 @@ void main() {
     final checkpoints = await store.checkpointsForRun(run());
     expect(checkpoints, hasLength(2));
     expect(checkpoints.map((c) => c.cpId), ['cp1', 'cp2']);
+  });
+
+  test('the host writeText path (lsp__apply_edit) takes a checkpoint first', () async {
+    final journal = await openJournal();
+    final store = journal.transcriptStore;
+    final files = _Files({
+      '/data/out.txt': [1, 2, 3],
+    });
+    final recorder = StoreCheckpointRecorder(
+      store: store,
+      runId: run(),
+      reader: _Reader(files),
+    );
+    final api = buildApi(files, recorder, journal);
+
+    // lsp__apply_edit writes each file through ctx.host.write, which the built-in
+    // HostApiClient maps to the `write` op -> writeText. That path must flush a
+    // checkpoint whose captured content is the pre-write bytes (section 29.2).
+    await api.writeText('/data/out.txt', 'hello');
+
+    final checkpoints = await store.checkpointsForRun(run());
+    expect(checkpoints, hasLength(1));
+    final file = checkpoints.single.files.single;
+    expect(file.path, '/data/out.txt');
+    final artifact = await store.readArtifact(ArtifactRef(file.sha256, 0));
+    expect(artifact, [1, 2, 3]);
+    expect(files.map['/data/out.txt'], utf8.encode('hello'));
   });
 
   test('restore writes the captured content back', () async {
