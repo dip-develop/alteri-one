@@ -4,6 +4,7 @@
 import 'package:yaml/yaml.dart';
 
 import '../../application/config/configuration_exception.dart';
+import '../../application/config/mcp_config_loader.dart';
 import '../../application/config/profile_loader.dart';
 
 /// The daemon configuration after the section 14.2 merge
@@ -17,13 +18,21 @@ import '../../application/config/profile_loader.dart';
 /// settings (`mode`, the bind address and port) and the merged profile map.
 final class DaemonConfig {
   /// Creates the config from the merged [layers] and the merged [profile].
-  const new({required this.layers, required this.profile});
+  const new({
+    required this.layers,
+    required this.profile,
+    this.mcpServers = const [],
+  });
 
   /// The merged layers, in merge order, for diagnostics and tests.
   final Map<String, Object?> layers;
 
   /// The merged profile map, ready for [ProfileLoader.parse].
   final Map<String, Object?> profile;
+
+  /// The parsed MCP servers from the `mcp` block (section 28.3), empty when
+  /// the block is absent. [Daemon.load] fills this through [McpConfigLoader].
+  final List<McpServerSpec> mcpServers;
 
   /// The deployment mode: `local` (the default) or `remote`
   /// (docs/spec/deployment.md, section 18.6).
