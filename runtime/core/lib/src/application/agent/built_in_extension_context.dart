@@ -34,9 +34,10 @@ final class BuiltInExtensionContext implements ExtensionContext {
   /// or a run-scoped one.
   ///
   /// [blocks] maps a configuration block name (for example `mcp`) to its
-  /// validated JSON map; the build entry point passes the parsed blocks so a
-  /// built-in extension reads its own block through [config] (M8 Step 4; Option
-  /// A). The maps are JSON-native only; core objects never reach the extension.
+  /// validated JSON map; the composition root builds this context after
+  /// `Daemon.load` and the daemon injects the parsed blocks, so a built-in
+  /// extension reads its own block through [config] (M8 Step 4; Option B). The
+  /// maps are JSON-native only; core objects never reach the extension.
   new({HostClient? host, Map<String, Object?> blocks = const {}})
     : _host = host ?? _ScopedHostClient(),
       _blocks = Map.unmodifiable(blocks);

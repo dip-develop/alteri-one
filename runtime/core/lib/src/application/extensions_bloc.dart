@@ -182,6 +182,11 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   final Map<String, int> _crashes = {};
   final Map<String, EffectiveApproval> _approvals = {};
 
+  /// The configuration blocks (for example `mcp`) delivered to every spawned
+  /// extension's transport (M8 Step 4; Option B). Empty until the composition
+  /// root installs them with [useConfigBlocks] before any extension is loaded.
+  Map<String, Object?> _configBlocks = const {};
+
   /// The loaded extension registered under [id], if any.
   LoadedExtension? extension(String id) => _loaded[id];
 
@@ -323,6 +328,7 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
     final loaded = await transport.spawn(
       uri: uri,
       handshakeTimeout: _handshakeTimeout,
+      configBlocks: _configBlocks,
     );
     if (loaded.manifest.id != extensionId) {
       await loaded.kill();
@@ -362,6 +368,13 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   /// loaded extension (ADR-0030). Call before any extension is loaded.
   void useHostApiFactory(HostApiFactory factory) {
     hostApiFactory = factory;
+  }
+
+  /// Installs the configuration blocks (for example `mcp`) delivered to every
+  /// spawned extension's transport (M8 Step 4; Option B). Call before any
+  /// extension is loaded.
+  void useConfigBlocks(Map<String, Object?> blocks) {
+    _configBlocks = blocks;
   }
 
   /// Registers the memory backend a loaded extension provides, if it declares

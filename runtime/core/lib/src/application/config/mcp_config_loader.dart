@@ -227,13 +227,13 @@ final class McpConfigLoader {
 }
 
 /// Serializes [specs] into the `mcp` configuration block JSON map
-/// (`{'servers': {id: {...}}}`) the host delivers to the MCP extension
-/// (M8 Step 4; Option A).
+/// (`{'servers': {id: {...}}}`) the daemon injects into the built-in context
+/// and the loaded-extension transport (M8 Step 4; Option B).
 ///
 /// The result is a plain JSON map derived from the core-owned [McpServerSpec]
 /// list; the core never imports `extensions/mcp` (AGENTS.md invariant 1), so
-/// this is the serializable hand-off the built-in context passes to
-/// `ExtensionContext.config('mcp')`. The shape mirrors the `mcp` block schema
+/// this is the serializable hand-off the daemon delivers as the `mcp` block
+/// (`ExtensionContext.config('mcp')`). The shape mirrors the `mcp` block schema
 /// (`mcp_schema.dart`): `transport`, `command`, `args`, `url`, `permissions`,
 /// `env_allow`, `max_output_bytes`, and `tools.{default_risk,overrides}`.
 Map<String, Object?> mcpBlockFromSpecs(List<McpServerSpec> specs) => {

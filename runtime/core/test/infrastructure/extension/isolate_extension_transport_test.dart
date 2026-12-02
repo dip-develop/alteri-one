@@ -155,6 +155,34 @@ void main(List<String> args, SendPort host) {
 }
 ''';
 
+/// A module that uses the real SDK `runExtension`: it reads its `mcp` block in
+/// `register` (which the SDK defers until the first non-`config` frame) and
+/// registers a tool that returns the block, so the test can assert the block
+/// the host delivered in a `config` frame after `hello` reached `register`
+/// (M8 Step 4).
+const _configProbeModule = r'''
+import 'dart:isolate';
+
+import 'package:alteri_one_contracts/alteri_one_contracts.dart';
+import 'package:alteri_one_sdk/alteri_one_sdk.dart';
+
+void main(List<String> args, SendPort host) {
+  runExtension(host, (ctx) {
+    final raw = ctx.config('mcp');
+    final mcp = raw is Map ? Map<String, Object?>.from(raw) : null;
+    ctx.tool(
+      ToolSpec.defaults(
+        name: 'getConfig',
+        llmName: 'test__getConfig',
+        description: 'returns the mcp block',
+        risk: Risk.external,
+      ),
+      (input) async => mcp,
+    );
+  });
+}
+''';
+
 Future<File> _writeModule(String source) async {
   final dir = await Directory.systemTemp.createTemp('m5_iso_transport');
   return File('${dir.path}/module.dart')..writeAsStringSync(source);
@@ -417,6 +445,58 @@ void main() {
       final event = await reported;
       expect(event, isA<RunStarted>());
       expect((event as RunStarted).runId, 'resync:runs');
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+  });
+
+  group('IsolateExtensionTransport config delivery', () {
+    test(
+      'a config frame after hello reaches register through ctx.config',
+      () async {
+        final module = await _writeModule(_configProbeModule);
+        final transport = IsolateExtensionTransport(
+          verifier: _AcceptingVerifier(),
+        );
+        final mcp = <String, Object?>{
+          'servers': {
+            'issues': {
+              'transport': 'stdio',
+              'command': ['echo'],
+            },
+          },
+        };
+
+        final loaded = await transport.spawn(
+          uri: module.uri,
+          handshakeTimeout: const Duration(seconds: 5),
+          configBlocks: {'mcp': mcp},
+        );
+
+        // The tool registered in `register` returns the block it read via
+        // `ctx.config('mcp')`, proving the frame arrived before registration.
+        final output = await loaded.call('getConfig', const {}, CancelToken());
+        expect(output, mcp);
+
+        await loaded.kill();
+        await module.parent.delete(recursive: true);
+      },
+    );
+
+    test('no config frame leaves ctx.config returning null', () async {
+      final module = await _writeModule(_configProbeModule);
+      final transport = IsolateExtensionTransport(
+        verifier: _AcceptingVerifier(),
+      );
+
+      final loaded = await transport.spawn(
+        uri: module.uri,
+        handshakeTimeout: const Duration(seconds: 5),
+      );
+
+      final output = await loaded.call('getConfig', const {}, CancelToken());
+      expect(output, isNull);
 
       await loaded.kill();
       await module.parent.delete(recursive: true);

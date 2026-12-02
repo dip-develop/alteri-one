@@ -202,6 +202,39 @@ void main() {
     );
   });
 
+  group('ExtensionsBloc config blocks (M8 Step 4)', () {
+    FakeExtensionTransport? captured;
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'passes useConfigBlocks to the transport on spawn',
+      build: () {
+        final transport = FakeExtensionTransport(loaded: _loaded('weather'));
+        captured = transport;
+        final bloc = ExtensionsBloc(transport: transport);
+        bloc.useConfigBlocks(<String, Object?>{
+          'mcp': <String, Object?>{'servers': <String, Object?>{}},
+        });
+        return bloc;
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await _waitLoaded(bloc, 'weather');
+      },
+      verify: (_) {
+        expect(captured!.spawnConfigBlocks, <Map<String, Object?>>[
+          <String, Object?>{
+            'mcp': <String, Object?>{'servers': <String, Object?>{}},
+          },
+        ]);
+      },
+    );
+  });
+
   group('ExtensionsBloc unload', () {
     blocTest<ExtensionsBloc, ExtensionsState>(
       'drains then stops a loaded extension',

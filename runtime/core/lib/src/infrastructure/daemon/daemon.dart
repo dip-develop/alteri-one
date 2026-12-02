@@ -110,6 +110,14 @@ final class Daemon {
   /// Whether the daemon is accepting new runs (started and not shutting down).
   bool get isAcceptingRuns => _started && !_shuttingDown;
 
+  /// The `mcp` configuration block as a JSON map the built-in context delivers
+  /// to the built-in extensions (M8 Step 4; Option B).
+  ///
+  /// Derived from the parsed [McpServerSpec] list so the core never imports
+  /// `extensions/mcp` (AGENTS.md invariant 1); an absent block yields an empty
+  /// `servers` map.
+  Object? get mcpBlock => mcpBlockFromSpecs(_config.mcpServers);
+
   /// Completes when [stop] has finished the section 18.2 shutdown sequence.
   ///
   /// The composition root awaits it to exit after a stop signal (SIGTERM or
@@ -232,6 +240,13 @@ final class Daemon {
     if (factory != null) {
       getIt<ExtensionsBloc>().useHostApiFactory(factory);
     }
+    // Deliver the validated configuration blocks (for example `mcp`) to the
+    // loaded-extension transport before any extension is loaded, so a spawned
+    // extension reads its own block through `ExtensionContext.config`
+    // (M8 Step 4; Option B).
+    getIt<ExtensionsBloc>().useConfigBlocks({
+      'mcp': mcpBlockFromSpecs(_config.mcpServers),
+    });
 
     final service = getIt<RunService>();
     final publisher = getIt<StatePublisher>();
