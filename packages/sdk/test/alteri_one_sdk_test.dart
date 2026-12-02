@@ -583,6 +583,93 @@ void main() {
     });
   });
 
+  group('ExtensionRuntime config accessor', () {
+    test(
+      'loaded (frame) path: a config frame is served by ctx.config',
+      () async {
+        Object? captured;
+        final runtime = ExtensionRuntime((ctx) {
+          captured = ctx.config('mcp');
+          ctx.tool(_spec('noop'), (input) async => null);
+        }, deferRegister: true);
+        final replies = <Map<String, Object?>>[];
+        await runtime.handle({
+          'kind': configFrameKind,
+          'block': 'mcp',
+          'config': {
+            'servers': {
+              'issues': {
+                'transport': 'stdio',
+                'command': ['srv'],
+              },
+            },
+          },
+        }, replies.add);
+        // The first non-config frame triggers register, which reads the config.
+        await runtime.handle({
+          'kind': 'call',
+          'id': '1',
+          'tool': 'noop',
+        }, replies.add);
+
+        expect(captured, {
+          'servers': {
+            'issues': {
+              'transport': 'stdio',
+              'command': ['srv'],
+            },
+          },
+        });
+      },
+    );
+
+    test('config returns null for a block the host never sent', () async {
+      Object? captured = 'unset';
+      final runtime = ExtensionRuntime((ctx) {
+        captured = ctx.config('mcp');
+      });
+      await runtime.handle({
+        'kind': configFrameKind,
+        'block': 'other',
+        'config': {'a': 1},
+      }, (_) {});
+
+      expect(captured, isNull);
+    });
+
+    test('deferred runtime registers only after the config frame', () async {
+      final seen = <Object?>[];
+      final runtime = ExtensionRuntime((ctx) {
+        seen.add(ctx.config('mcp'));
+        ctx.tool(_spec('echo'), (input) async => input['value']);
+      }, deferRegister: true);
+      final replies = <Map<String, Object?>>[];
+
+      // Before any frame the extension has not registered.
+      expect(runtime.toolNames, isEmpty);
+
+      await runtime.handle({
+        'kind': configFrameKind,
+        'block': 'mcp',
+        'config': {'servers': <String, Object?>{}},
+      }, replies.add);
+      // A config frame alone does not register a deferred runtime.
+      expect(runtime.toolNames, isEmpty);
+
+      await runtime.handle({
+        'kind': 'call',
+        'id': '1',
+        'tool': 'echo',
+        'input': {'value': 'hi'},
+      }, replies.add);
+
+      expect(seen, [
+        {'servers': <String, Object?>{}},
+      ]);
+      expect(replies.single['output'], 'hi');
+    });
+  });
+
   group('runExtension (isolate round-trip)', () {
     test('hello then call.result over a real isolate', () async {
       final host = ReceivePort();
