@@ -200,6 +200,18 @@ abstract interface class HostNet {
   Future<String> get(Uri uri);
 }
 
+/// Stores binary content as an immutable artifact on the host's behalf
+/// (docs/spec/storage.md, section 15.6).
+///
+/// Seam: the production implementation is backed by the run's [TranscriptPort]
+/// artifact store; it is wired by the composition root. Identical content is
+/// stored once, addressed by its SHA-256. Used to keep binary tool output out
+/// of the model context.
+abstract interface class HostArtifactStore {
+  /// Stores [content] and returns its reference `{sha256, size}`.
+  Future<Map<String, Object?>> put(List<int> content);
+}
+
 /// Runs a command as an argument vector, without a shell (ADR-0030).
 ///
 /// Seam: the production implementation is backed by `dart:io` `Process.start`
@@ -250,6 +262,7 @@ final class HostApi implements HostCallPort {
     this.shell = const _FailClosedShell(),
     this.process = const _FailClosedProcess(),
     this.http = const _FailClosedHttpClient(),
+    this.artifacts = const _FailClosedArtifactStore(),
     this.hostEffects,
   });
 
@@ -283,6 +296,10 @@ final class HostApi implements HostCallPort {
 
   /// Performs HTTP requests for `net.*` (ADR-0033). Defaults to fail-closed.
   final HostHttpClient http;
+
+  /// Stores binary content as an artifact for `artifact.store` (section 15.6).
+  /// Defaults to fail-closed.
+  final HostArtifactStore artifacts;
 
   /// Journals each mutating operation before it runs (invariant 5), or `null`
   /// when the extension's host-calls are not journalled (a test or a run
@@ -572,6 +589,29 @@ final class HostApi implements HostCallPort {
     await http.close(handle);
   }
 
+  /// Stores [content] as an immutable artifact and returns its reference.
+  ///
+  /// Requires `host.artifact.write`. The content is addressed by its SHA-256
+  /// and never enters the model context (section 15.6); a quota failure
+  /// propagates so the caller can fall back to not inlining the block. The
+  /// write is journalled as a [Risk.write] [HostEffectOp.artifactStore] before
+  /// the bytes are stored; a journaling failure aborts the put (invariant 5,
+  /// fail-closed). The record takes no checkpoint: the content is immutable and
+  /// names no file.
+  Future<Map<String, Object?>> artifactStore(List<int> content) async {
+    const permission = 'host.artifact.write';
+    await _authorize('artifact.store', permission);
+    final effects = hostEffects;
+    if (effects != null) {
+      await effects.record(
+        op: HostEffectOp.artifactStore,
+        path: 'artifact',
+        risk: Risk.write,
+      );
+    }
+    return await artifacts.put(content);
+  }
+
   @override
   void close() {
     process.close();
@@ -666,6 +706,8 @@ final class HostApi implements HostCallPort {
           untrusted: false,
         );
         return id.value;
+      case 'artifact.store':
+        return await artifactStore(base64Decode(_arg(args, 'data_b64')));
       case 'memoryRecall':
         final entries = await memoryRecall(
           MemoryQuery.text(_arg(args, 'query')),
@@ -925,6 +967,17 @@ final class _FailClosedHttpClient implements HostHttpClient {
 
   @override
   void closeAll() {}
+}
+
+/// Fail-closed [HostArtifactStore]: a run without a wired artifact store refuses
+/// every write (section 15.6).
+final class _FailClosedArtifactStore implements HostArtifactStore {
+  const new();
+
+  @override
+  Future<Map<String, Object?>> put(List<int> content) => Future.error(
+    const InvalidRequestException('no artifact store configured'),
+  );
 }
 
 /// Whether [host] is a loopback host: `localhost`, any `*.localhost`, `::1`, or

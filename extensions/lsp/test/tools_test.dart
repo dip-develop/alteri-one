@@ -104,6 +104,10 @@ final class _FakeLspHost implements HostClient {
       throw UnsupportedError('memoryRecall');
 
   @override
+  Future<Map<String, Object?>> artifactStore(List<int> data) async =>
+      throw UnsupportedError('artifactStore');
+
+  @override
   Future<({NetHandle handle, NetResponse response})> netRequest(
     String method,
     String url, {

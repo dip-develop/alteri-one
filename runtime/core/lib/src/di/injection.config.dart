@@ -76,14 +76,15 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i239.DailySpendLedger>(
       () => coreModule.dailySpendLedger(),
     );
-    gh.lazySingleton<_i186.ContextBuilder>(
-      () => coreModule.contextBuilder(gh<_i486.SkillRegistry>()),
-    );
     gh.lazySingleton<_i603.ExtensionsBloc>(
       () => coreModule.extensionsBloc(
         gh<_i524.ExtensionTransport>(),
         gh<_i196.ApprovalReader>(),
+        gh<_i869.StatePublisher>(),
       ),
+    );
+    gh.lazySingleton<_i186.ContextBuilder>(
+      () => coreModule.contextBuilder(gh<_i486.SkillRegistry>()),
     );
     gh.lazySingleton<_i665.PolicyGate>(
       () => coreModule.policyGate(gh<_i1058.RuntimeConfig>()),

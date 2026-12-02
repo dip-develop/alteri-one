@@ -491,19 +491,25 @@ final class DaemonHostApiFactory implements HostApiFactory {
   final RunId? runId;
 
   @override
-  HostApi build(String extensionId, EffectiveApproval approval) => HostApi(
-    permissions: approval.permissions,
-    extensionId: extensionId,
-    secrets: secrets,
-    files: DaemonHostFileSystem(root),
-    net: net,
-    memory: memory,
-    journal: journal,
-    shell: shell,
-    process: process ?? DaemonHostProcess(),
-    http: http ?? DaemonHostHttpClient(),
-    hostEffects: _buildEffects(),
-  );
+  HostApi build(String extensionId, EffectiveApproval approval) {
+    final store = transcript;
+    return HostApi(
+      permissions: approval.permissions,
+      extensionId: extensionId,
+      secrets: secrets,
+      files: DaemonHostFileSystem(root),
+      net: net,
+      memory: memory,
+      journal: journal,
+      shell: shell,
+      process: process ?? DaemonHostProcess(),
+      http: http ?? DaemonHostHttpClient(),
+      artifacts: store == null
+          ? const _NoArtifactStore()
+          : _TranscriptArtifactStore(store),
+      hostEffects: _buildEffects(),
+    );
+  }
 
   HostEffectJournal? _buildEffects() {
     final store = transcript;
@@ -627,4 +633,29 @@ final class RecordingHostFileSystem implements HostFileSystem {
   @override
   Future<List<Map<String, Object?>>> search(String path, String query) async =>
       const [];
+}
+
+/// A [HostArtifactStore] backed by the run's [TranscriptPort] artifact store
+/// (docs/spec/storage.md, section 15.6).
+final class _TranscriptArtifactStore implements HostArtifactStore {
+  new(this._store);
+
+  final TranscriptPort _store;
+
+  @override
+  Future<Map<String, Object?>> put(List<int> content) async {
+    final ref = await _store.putArtifact(content);
+    return {'sha256': ref.sha256, 'size': ref.size};
+  }
+}
+
+/// A [HostArtifactStore] used when a run has no transcript seam: every write is
+/// refused so binary output is never silently dropped.
+final class _NoArtifactStore implements HostArtifactStore {
+  const new();
+
+  @override
+  Future<Map<String, Object?>> put(List<int> content) => Future.error(
+    const InvalidRequestException('no artifact store configured'),
+  );
 }

@@ -114,6 +114,10 @@ final class _FakeHttpHost implements HostClient {
       throw UnsupportedError('memoryRecall');
 
   @override
+  Future<Map<String, Object?>> artifactStore(List<int> data) async =>
+      throw UnsupportedError('artifactStore');
+
+  @override
   Future<ProcessHandle> processStart(
     List<String> argv, {
     String? id,

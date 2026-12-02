@@ -4,6 +4,15 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.6.0
+
+- Add `artifactStore` to the public `HostClient` interface: it stores binary
+  content as an immutable, content-addressed artifact and returns its
+  `{sha256, size}` reference (docs/spec/storage.md, section 15.6). **Breaking
+  change** for external `HostClient` implementers, which must add the method;
+  the built-in `HostApiClient`/`_ScopedHostClient`/`_DenyHostClient` and the
+  loaded `_FrameHostClient` implement it. Requires `alteri_one_contracts` 0.6.0.
+
 ## 0.5.0
 
 - Add the process and HTTP host-call surface to `HostClient` (ADR-0033):

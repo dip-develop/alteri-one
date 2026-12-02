@@ -351,4 +351,10 @@ final class _FrameHostClient implements HostClient {
   Future<void> netClose(NetHandle handle) async {
     await _request('net.close', {'id': handle.id});
   }
+
+  @override
+  Future<Map<String, Object?>> artifactStore(List<int> data) async =>
+      (await _request('artifact.store', {
+        'data_b64': base64Encode(data),
+      }) as Map).cast<String, Object?>();
 }

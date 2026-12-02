@@ -21,9 +21,19 @@ import 'package:test/test.dart';
 /// buffers, so a test can drive several servers through one host without their
 /// read pumps stealing each other's responses.
 final class _FakeStdioHost implements HostClient {
-  new({required this.respond});
+  new({required this.respond, this.secrets = const {}});
 
   final Object? Function(Map<String, Object?> request) respond;
+
+  /// The secret store the fake host resolves `env_allow` names against, the way
+  /// the real host resolves `${env:...}` (M8 Step 7).
+  final Map<String, String> secrets;
+
+  /// The environment each started child resolved to, keyed by handle id.
+  final Map<String, Map<String, String>> resolvedEnvs = {};
+
+  /// The bytes stored through [artifactStore], in order.
+  final List<List<int>> artifacts = <List<int>>[];
 
   final Map<String, _FakeProcess> _processes = <String, _FakeProcess>{};
   var _seq = 0;
@@ -43,6 +53,10 @@ final class _FakeStdioHost implements HostClient {
   Future<void> waitForWritten(ProcessHandle handle, int count) =>
       _state(handle).waitForWritten(count);
 
+  /// Pushes a server-initiated frame (a notification) to [handle]'s stdout.
+  void pushFrame(ProcessHandle handle, Map<String, Object?> frame) =>
+      _state(handle).writeStdout(utf8.encode('${jsonEncode(frame)}\n'));
+
   @override
   Future<ProcessRead> processReadStdout(
     ProcessHandle handle, {
@@ -60,8 +74,19 @@ final class _FakeStdioHost implements HostClient {
     List<String> envAllow = const [],
     String? cwd,
   }) async {
+    // The host resolves each allowlisted name from the secret store; a missing
+    // secret fails the start (fail-closed, M8 Step 7).
+    final env = <String, String>{};
+    for (final name in envAllow) {
+      final value = secrets[name];
+      if (value == null) {
+        throw HostCallException('forbidden', 'host.secret:$name');
+      }
+      env[name] = value;
+    }
     final handle = ProcessHandle('fake-stdio-${_seq++}');
     _processes[handle.id] = _FakeProcess(respond);
+    resolvedEnvs[handle.id] = env;
     return handle;
   }
 
@@ -113,6 +138,12 @@ final class _FakeStdioHost implements HostClient {
   @override
   Future<List<Map<String, Object?>>> memoryRecall(String query) async =>
       throw UnsupportedError('memoryRecall');
+
+  @override
+  Future<Map<String, Object?>> artifactStore(List<int> data) async {
+    artifacts.add(data);
+    return {'sha256': 'sha256-${artifacts.length}', 'size': data.length};
+  }
 
   @override
   Future<({NetHandle handle, NetResponse response})> netRequest(
@@ -217,8 +248,14 @@ final class _FakeContext implements ExtensionContext {
 
   final Map<String, ToolHandler> tools = <String, ToolHandler>{};
 
+  /// The specs registered so far, keyed by canonical name.
+  final Map<String, ToolSpec> specs = <String, ToolSpec>{};
+
   @override
-  void tool(ToolSpec spec, ToolHandler handler) => tools[spec.name] = handler;
+  void tool(ToolSpec spec, ToolHandler handler) {
+    tools[spec.name] = handler;
+    specs[spec.name] = spec;
+  }
 
   @override
   void observe(StateTopic topic, OnEvent handler) {}
@@ -536,6 +573,383 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('McpServerRegistry env_allow (Step 7)', () {
+    test('the child environment contains only the env_allow names', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+        ),
+        secrets: const {'TOKEN': 'secret-token', 'REGION': 'eu'},
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            envAllow: ['TOKEN', 'REGION'],
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await registry.connectAndRegister(ctx);
+
+      expect(host.resolvedEnvs[host.lastHandle.id], {
+        'TOKEN': 'secret-token',
+        'REGION': 'eu',
+      });
+    });
+
+    test('an unlisted variable is never passed to the child', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+        ),
+        secrets: const {'TOKEN': 'secret-token', 'OTHER': 'do-not-pass'},
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            envAllow: ['TOKEN'],
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await registry.connectAndRegister(ctx);
+
+      final env = host.resolvedEnvs[host.lastHandle.id]!;
+      expect(env.keys, isNot(contains('OTHER')));
+      expect(env.keys, ['TOKEN']);
+    });
+
+    test('a missing env_allow secret fails the load', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+        ),
+        // No secret named MISSING.
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            envAllow: ['MISSING'],
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await expectLater(
+        registry.connectAndRegister(ctx),
+        throwsA(isA<McpLoadException>()),
+      );
+      expect(ctx.tools, isEmpty);
+    });
+  });
+
+  group('McpServerRegistry risk mapping (Step 8)', () {
+    test('applies default_risk to every tool', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+        ),
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            defaultRisk: Risk.destructive,
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await registry.connectAndRegister(ctx);
+
+      expect(ctx.specs['mcp__srv_echo']!.risk, Risk.destructive);
+    });
+
+    test('an override raises the risk above the default', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+        ),
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            overrides: {'echo': Risk.destructive},
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await registry.connectAndRegister(ctx);
+
+      expect(ctx.specs['mcp__srv_echo']!.risk, Risk.destructive);
+    });
+
+    test('an override never lowers the risk below the default', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+        ),
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            defaultRisk: Risk.destructive,
+            // A read-only override must not lower a destructive default.
+            overrides: {'echo': Risk.read},
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await registry.connectAndRegister(ctx);
+
+      expect(ctx.specs['mcp__srv_echo']!.risk, Risk.destructive);
+    });
+
+    test('a readOnlyHint never lowers the configured risk', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+              // The server claims the tool is read-only.
+              'annotations': {'readOnlyHint': true},
+            },
+          ],
+        ),
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            defaultRisk: Risk.destructive,
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await registry.connectAndRegister(ctx);
+
+      // The hint is advisory only: the configured risk stands.
+      expect(ctx.specs['mcp__srv_echo']!.risk, Risk.destructive);
+    });
+  });
+
+  group('McpServerRegistry untrusted output (Step 9)', () {
+    test('marks MCP tools untrustedOutput', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+        ),
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await registry.connectAndRegister(ctx);
+
+      expect(ctx.specs['mcp__srv_echo']!.untrustedOutput, isTrue);
+    });
+
+    test('carries maxOutputBytes from the server config', () async {
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'echo',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+        ),
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            maxOutputBytes: 32,
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+
+      await registry.connectAndRegister(ctx);
+
+      // The core loop truncates to this limit (tool_output_test.dart).
+      expect(ctx.specs['mcp__srv_echo']!.maxOutputBytes, 32);
+    });
+
+    test('stores a binary block as an artifact and never inlines it', () async {
+      final png = base64Encode(<int>[1, 2, 3, 4]);
+      final host = _FakeStdioHost(
+        respond: _standardResponder(
+          tools: [
+            {
+              'name': 'shot',
+              'inputSchema': {'type': 'object'},
+            },
+          ],
+          callResult: {
+            'content': [
+              {'type': 'image', 'data': png, 'mimeType': 'image/png'},
+            ],
+            'isError': false,
+          },
+        ),
+      );
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+      await registry.connectAndRegister(ctx);
+
+      final output = await ctx.tools['mcp__srv_shot']!({}) as Map;
+      final content = output['content'] as String;
+
+      // The bytes were stored, not inlined.
+      expect(host.artifacts, hasLength(1));
+      expect(content, isNot(contains(png)));
+      expect(content, contains('[artifact: image/png'));
+      expect(content, contains('sha256=sha256-1'));
+    });
+  });
+
+  group('McpServerRegistry list_changed (Step 10)', () {
+    test('refreshes the tool snapshot on list_changed', () async {
+      final tools = <Map<String, Object?>>[
+        {
+          'name': 'echo',
+          'inputSchema': {'type': 'object'},
+        },
+      ];
+      final host = _FakeStdioHost(respond: _standardResponder(tools: tools));
+      final ctx = _FakeContext(host);
+      final registry = McpServerRegistry(
+        host: host,
+        servers: [
+          const McpServerConfig(
+            id: 'srv',
+            command: ['fake-server'],
+            protocolVersion: '2025-11-25',
+          ),
+        ],
+      );
+      addTearDown(registry.close);
+      await registry.connectAndRegister(ctx);
+      expect(ctx.tools.keys, contains('mcp__srv_echo'));
+
+      // The server adds a tool and announces it.
+      tools.add({
+        'name': 'search',
+        'inputSchema': {'type': 'object'},
+      });
+      host.pushFrame(host.lastHandle, {
+        'jsonrpc': '2.0',
+        'method': 'notifications/tools/list_changed',
+      });
+
+      // The refresh re-lists and re-registers asynchronously.
+      for (var i = 0; i < 200; i++) {
+        if (ctx.tools.keys.contains('mcp__srv_search')) break;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(ctx.tools.keys, contains('mcp__srv_search'));
+      expect(ctx.tools.keys, contains('mcp__srv_echo'));
     });
   });
 

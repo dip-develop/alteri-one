@@ -246,6 +246,11 @@ final class HostApiClient implements HostClient {
   Future<void> netClose(NetHandle handle) async {
     await _invoke('net.close', {'id': handle.id});
   }
+
+  @override
+  Future<Map<String, Object?>> artifactStore(List<int> data) async =>
+      (await _invoke('artifact.store', {'data_b64': base64Encode(data)}) as Map)
+          .cast<String, Object?>();
 }
 
 /// The default [HostClient] of a built-in extension: it resolves the current
@@ -362,6 +367,10 @@ final class _ScopedHostClient implements HostClient {
 
   @override
   Future<void> netClose(NetHandle handle) => _client().netClose(handle);
+
+  @override
+  Future<Map<String, Object?>> artifactStore(List<int> data) =>
+      _client().artifactStore(data);
 }
 
 /// The fail-closed [HostClient] a built-in extension gets outside a run (no
@@ -451,6 +460,10 @@ final class _DenyHostClient implements HostClient {
 
   @override
   Future<void> netClose(NetHandle handle) => _refuse<void>();
+
+  @override
+  Future<Map<String, Object?>> artifactStore(List<int> data) =>
+      _refuse<Map<String, Object?>>();
 }
 
 /// The [ToolRegistry] over the tools a [BuiltInExtensionContext] collected.

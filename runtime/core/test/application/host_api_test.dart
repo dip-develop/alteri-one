@@ -195,6 +195,25 @@ final class _FakeMemory implements MemoryPort {
   Future<void> forget(MemoryId id) async {}
 }
 
+/// A [HostArtifactStore] that counts puts and runs [onPut] at put time, so a
+/// test can observe what had already been journalled when the bytes were stored.
+final class _RecordingArtifactStore implements HostArtifactStore {
+  new({this.onPut});
+
+  /// Invoked when [put] runs, before the reference is returned.
+  final void Function()? onPut;
+
+  /// The number of [put] calls.
+  int puts = 0;
+
+  @override
+  Future<Map<String, Object?>> put(List<int> content) async {
+    puts++;
+    onPut?.call();
+    return {'sha256': 'sha', 'size': content.length};
+  }
+}
+
 /// A [JournalPort] that records denied host-calls and no-ops the rest.
 final class _FakeJournal implements JournalPort {
   final List<String> hostCallDenials = [];
@@ -932,6 +951,64 @@ void main() {
       expect(map['status'], 200);
       expect(map['headers'], {'content-length': '2'});
     });
+  });
+
+  group('HostApi artifact', () {
+    test(
+      'artifactStore journals an artifactStore write before storing',
+      () async {
+        var effectsAtPut = -1;
+        final journal = _FakeJournal();
+        final artifacts = _RecordingArtifactStore(
+          onPut: () => effectsAtPut = journal.hostEffects.length,
+        );
+        final api = HostApi(
+          permissions: EffectivePermissions(const {'host.artifact.write'}),
+          extensionId: 'mcp',
+          secrets: _FakeSecretStore(const {}),
+          files: _FakeFileSystem(),
+          net: _FakeNet(''),
+          memory: _FakeMemory(),
+          journal: journal,
+          artifacts: artifacts,
+          hostEffects: HostEffectJournal(journal, RunId('run-1')),
+        );
+
+        final ref = await api.artifactStore([1, 2, 3]);
+
+        expect(
+          effectsAtPut,
+          1,
+          reason: 'the journal record must precede the put',
+        );
+        expect(journal.hostEffects.single.op, HostEffectOp.artifactStore);
+        expect(journal.hostEffects.single.risk, Risk.write);
+        expect(artifacts.puts, 1);
+        expect(ref, {'sha256': 'sha', 'size': 3});
+      },
+    );
+
+    test(
+      'a journaling failure aborts the artifact put (fail-closed)',
+      () async {
+        final journal = _FailingEffectJournal();
+        final artifacts = _RecordingArtifactStore();
+        final api = HostApi(
+          permissions: EffectivePermissions(const {'host.artifact.write'}),
+          extensionId: 'mcp',
+          secrets: _FakeSecretStore(const {}),
+          files: _FakeFileSystem(),
+          net: _FakeNet(''),
+          memory: _FakeMemory(),
+          journal: journal,
+          artifacts: artifacts,
+          hostEffects: HostEffectJournal(journal, RunId('run-1')),
+        );
+
+        await expectLater(api.artifactStore([1]), throwsA(isA<StateError>()));
+        expect(artifacts.puts, 0, reason: 'the effect must not run');
+      },
+    );
   });
 
   group('isLoopbackHost', () {

@@ -49,6 +49,10 @@ final class _StubHostClient implements HostClient {
       throw UnimplementedError();
 
   @override
+  Future<Map<String, Object?>> artifactStore(List<int> data) =>
+      throw UnimplementedError();
+
+  @override
   Future<ProcessHandle> processStart(
     List<String> argv, {
     String? id,
