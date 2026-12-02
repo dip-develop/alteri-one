@@ -30,8 +30,11 @@ import 'src/build/build_command.dart';
 /// [environment] is the process environment the paths and the config read;
 /// [out] and [err] are the standard streams; [stdin] feeds the interactive
 /// commands. [serveLlm] is the model port `serve` runs; [providers] is the
-/// provider DI a build uses to produce it when [serveLlm] is absent. [serveStop]
-/// completes to stop `serve`; it defaults to `SIGTERM` (section 18.2).
+/// provider DI a build uses to produce it when [serveLlm] is absent.
+/// [registerBuiltIns] registers the build's built-in extensions against the
+/// [BuiltInExtensionContext] the composition root builds after `Daemon.load`
+/// (M8 Step 4; Option B); it defaults to a no-op. [serveStop] completes to
+/// stop `serve`; it defaults to `SIGTERM` (section 18.2).
 Future<int> runAlteriOne(
   List<String> args, {
   Map<String, String>? environment,
@@ -44,6 +47,7 @@ Future<int> runAlteriOne(
   List<MemoryBackendHandle> memoryBackends = const <MemoryBackendHandle>[],
   MemoryBackendPortResolver? memoryBackendResolver,
   HostApiFactory? hostApiFactory,
+  void Function(ExtensionContext) registerBuiltIns = _noBuiltIns,
   Stream<void>? serveStop,
 }) async {
   final env = environment ?? Platform.environment;
@@ -66,6 +70,7 @@ Future<int> runAlteriOne(
       memoryBackends: memoryBackends,
       memoryBackendResolver: memoryBackendResolver,
       hostApiFactory: hostApiFactory,
+      registerBuiltIns: registerBuiltIns,
       serveStop: serveStop,
     );
   }
@@ -106,6 +111,7 @@ Future<int> _serve({
   required List<MemoryBackendHandle> memoryBackends,
   required MemoryBackendPortResolver? memoryBackendResolver,
   required HostApiFactory? hostApiFactory,
+  required void Function(ExtensionContext) registerBuiltIns,
   required Stream<void>? serveStop,
 }) async {
   final LlmPort? llm = serveLlm ?? await _llmFromProviders(providers);
@@ -126,6 +132,13 @@ Future<int> _serve({
     return ExitCode.configuration;
   }
 
+  // Build the built-in context after the daemon loaded the merged config, so
+  // the daemon-injected `mcp` block reaches each built-in extension through
+  // `ExtensionContext.config` (M8 Step 4; Option B). The same context collects
+  // the tools and memory backends the daemon serves.
+  final context = BuiltInExtensionContext(blocks: {'mcp': daemon.mcpBlock});
+  registerBuiltIns(context);
+
   final Stream<void> stop = serveStop ?? _sigterm();
   // The platform stop source (section 18.7, T20): a real IPC endpoint on
   // Windows, a documented no-op on Linux/macOS where SIGTERM stops the process.
@@ -144,8 +157,8 @@ Future<int> _serve({
     await daemon.start(
       llm: llm,
       stopSignal: platformStop,
-      toolRegistry: toolRegistry,
-      memoryBackends: memoryBackends,
+      toolRegistry: context.registry,
+      memoryBackends: context.memoryBackends,
       memoryBackendResolver: memoryBackendResolver,
       hostApiFactory: hostApiFactory,
     );
@@ -209,3 +222,6 @@ String _join(String base, String suffix) {
   final b = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
   return '$b/$suffix';
 }
+
+/// The default `registerBuiltIns`: registers no built-in extension.
+void _noBuiltIns(ExtensionContext _) {}
