@@ -22,6 +22,24 @@ typedef ProgressSink = void Function(Map<String, Object?> params);
 /// pump; it is reported here and the pump continues with the next frame.
 typedef ProtocolErrorSink = void Function(String message);
 
+/// Receives a notification that the read pump ended, for example because the
+/// server process closed its stdout or the read failed.
+///
+/// The lifecycle uses this to detect a crash and apply backoff
+/// (docs/spec/integrations-lsp-mcp.md §28.2 step 5). It fires once, when the
+/// pump stops; the process itself is owned and killed by the lifecycle.
+typedef ClosedSink = void Function();
+
+/// Receives every server notification other than `$/progress` (which has its
+/// own [ProgressSink]).
+///
+/// The lifecycle uses this to cache `textDocument/publishDiagnostics`
+/// (docs/spec/integrations-lsp-mcp.md §28.2 step 4).
+typedef NotificationSink = void Function(
+  String method,
+  Map<String, Object?> params,
+);
+
 /// Thrown by [JsonRpcClient.request] when the server replies with a JSON-RPC
 /// `error` object.
 final class JsonRpcException implements Exception {
@@ -58,17 +76,23 @@ final class JsonRpcClient {
     required ProcessHandle process,
     ProgressSink? onProgress,
     ProtocolErrorSink? onError,
+    ClosedSink? onClosed,
+    NotificationSink? onNotification,
     Duration pollInterval = const Duration(milliseconds: 2),
   }) : _host = host,
        _process = process,
        _onProgress = onProgress,
        _onError = onError,
+       _onClosed = onClosed,
+       _onNotification = onNotification,
        _pollInterval = pollInterval;
 
   final HostClient _host;
   final ProcessHandle _process;
   final ProgressSink? _onProgress;
   final ProtocolErrorSink? _onError;
+  final ClosedSink? _onClosed;
+  final NotificationSink? _onNotification;
   final Duration _pollInterval;
 
   final List<int> _buffer = <int>[];
@@ -162,6 +186,7 @@ final class JsonRpcClient {
       for (final id in _pending.keys.toList()) {
         _failPending(id, 'stdout closed');
       }
+      _onClosed?.call();
     }
   }
 
@@ -212,6 +237,12 @@ final class JsonRpcClient {
         _onProgress?.call(
           params is Map<String, Object?> ? params : <String, Object?>{},
         );
+      } else {
+        final params = decoded['params'];
+        _onNotification?.call(
+          method,
+          params is Map<String, Object?> ? params : <String, Object?>{},
+        );
       }
       // Unknown notifications (publishDiagnostics, $/analyzerStatus, ...) and
       // server-initiated requests are ignored here; the lifecycle caches the
@@ -240,9 +271,17 @@ final class JsonRpcClient {
       return;
     }
     final result = message['result'];
-    completer.complete(
-      result is Map<String, Object?> ? result : <String, Object?>{},
-    );
+    // A JSON-RPC `result` may be any JSON value; LSP array results
+    // (definition, references, symbols, code actions) are wrapped under
+    // `items` so the map-typed request contract holds. A scalar or null
+    // result completes with an empty map.
+    if (result is Map<String, Object?>) {
+      completer.complete(result);
+    } else if (result is List) {
+      completer.complete(<String, Object?>{'items': result});
+    } else {
+      completer.complete(<String, Object?>{});
+    }
   }
 
   void _failPending(int id, String message) {
