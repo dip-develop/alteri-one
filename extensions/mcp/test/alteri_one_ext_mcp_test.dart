@@ -262,6 +262,9 @@ final class _FakeContext implements ExtensionContext {
 
   @override
   void provideMemoryBackend(MemoryBackendHandle backend) {}
+
+  @override
+  Object? config(String block) => null;
 }
 
 /// Builds a JSON-RPC response envelope echoing [id].
@@ -950,6 +953,90 @@ void main() {
       }
       expect(ctx.tools.keys, contains('mcp__srv_search'));
       expect(ctx.tools.keys, contains('mcp__srv_echo'));
+    });
+  });
+
+  group('parseMcpServers (Step 4 config delivery)', () {
+    test('parses a delivered mcp block into configs', () {
+      final configs = parseMcpServers({
+        'servers': {
+          'issues': {
+            'transport': 'stdio',
+            'command': ['example-mcp-server', '--stdio'],
+            'args': ['--verbose'],
+            'permissions': ['process:example-mcp-server'],
+            'env_allow': ['ISSUES_TOKEN'],
+            'max_output_bytes': 4096,
+            'tools': {
+              'default_risk': 'external',
+              'overrides': {'create_issue': 'destructive'},
+            },
+          },
+          'remote': {'transport': 'http', 'url': 'https://mcp.example.net'},
+        },
+      });
+
+      expect(configs, hasLength(2));
+      final issues = configs.firstWhere((c) => c.id == 'issues');
+      expect(issues.transport, McpTransportKind.stdio);
+      expect(issues.command, ['example-mcp-server', '--stdio']);
+      expect(issues.args, ['--verbose']);
+      expect(issues.envAllow, ['ISSUES_TOKEN']);
+      expect(issues.maxOutputBytes, 4096);
+      expect(issues.defaultRisk, Risk.external);
+      expect(issues.overrides, {'create_issue': Risk.destructive});
+
+      final remote = configs.firstWhere((c) => c.id == 'remote');
+      expect(remote.transport, McpTransportKind.http);
+      expect(remote.url, 'https://mcp.example.net');
+    });
+
+    test('an absent servers block yields no configs', () {
+      expect(parseMcpServers({}), isEmpty);
+    });
+
+    test('rejects a stdio server without a command', () {
+      expect(
+        () => parseMcpServers({
+          'servers': {
+            'bad': {'transport': 'stdio'},
+          },
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('rejects an unknown key', () {
+      expect(
+        () => parseMcpServers({
+          'servers': {
+            'bad': {
+              'transport': 'stdio',
+              'command': ['x'],
+              'bogus': 1,
+            },
+          },
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('rejects an override that lowers the default risk', () {
+      expect(
+        () => parseMcpServers({
+          'servers': {
+            'bad': {
+              'transport': 'stdio',
+              'command': ['x'],
+              'tools': {
+                'default_risk': 'destructive',
+                'overrides': {'echo': 'read'},
+              },
+            },
+          },
+        }),
+        throwsA(isA<FormatException>()),
+      );
     });
   });
 

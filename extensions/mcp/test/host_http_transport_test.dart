@@ -170,6 +170,9 @@ final class _FakeContext implements ExtensionContext {
 
   @override
   void provideMemoryBackend(MemoryBackendHandle backend) {}
+
+  @override
+  Object? config(String block) => null;
 }
 
 Map<String, Object?> _ok(Object? id, Object? result) => <String, Object?>{

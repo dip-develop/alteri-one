@@ -36,35 +36,36 @@ export 'src/tool_name.dart';
 /// produces a colliding tool name aborts the load with [McpLoadException]
 /// (docs/spec/integrations-lsp-mcp.md §28.3).
 final class McpExtension implements AlteriOneExtension {
-  /// Creates the extension for the given [servers].
+  /// Creates the extension.
   ///
-  /// The list is the parsed `mcp.servers` configuration (M8 Step 4 delivers
-  /// it; until then the composition root passes it directly). An empty list
-  /// registers no tools. [onServerCrashed] is invoked when a server's tools
-  /// are removed after three consecutive crashes (M8 Step 10); the host maps
-  /// it to an `extensions` event.
-  new({
-    required List<McpServerConfig> servers,
-    Future<void> Function(McpServerCrashed crash)? onServerCrashed,
-  }) : _servers = List.unmodifiable(servers),
-       // The field name differs from the parameter, so an initializing formal
-       // cannot be used.
-       // ignore: prefer_initializing_formals
-       _onServerCrashed = onServerCrashed;
+  /// The server list is read from the host-delivered `mcp` block through
+  /// `ExtensionContext.config('mcp')` in [register] (M8 Step 4; Option A), so
+  /// the same source runs built-in and loaded. An absent block registers no
+  /// tools. [onServerCrashed] is invoked when a server's tools are removed
+  /// after three consecutive crashes (M8 Step 10); the host maps it to an
+  /// `extensions` event.
+  new({Future<void> Function(McpServerCrashed crash)? onServerCrashed})
+    : // The field name differs from the parameter, so an initializing formal
+      // cannot be used.
+      // ignore: prefer_initializing_formals
+      _onServerCrashed = onServerCrashed;
 
-  final List<McpServerConfig> _servers;
   final Future<void> Function(McpServerCrashed crash)? _onServerCrashed;
 
   McpServerRegistry? _registry;
 
   @override
   void register(ExtensionContext ctx) {
+    final block = ctx.config('mcp');
+    final servers = block is Map
+        ? parseMcpServers(block.cast<String, Object?>())
+        : const <McpServerConfig>[];
     // Connection is asynchronous; the host awaits the returned future before the
     // extension is considered loaded (docs/spec/extensions.md §11.6). The
     // registry is retained so the host can close it on shutdown.
     final registry = McpServerRegistry(
       host: ctx.host,
-      servers: _servers,
+      servers: servers,
       onServerCrashed: _onServerCrashed,
     );
     _registry = registry;

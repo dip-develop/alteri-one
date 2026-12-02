@@ -82,3 +82,171 @@ final class McpServerConfig {
   /// §28.3).
   final String? protocolVersion;
 }
+
+/// Parses the `mcp` configuration block delivered by the host into immutable
+/// [McpServerConfig] values (docs/spec/integrations-lsp-mcp.md §28.3; M8 Step
+/// 4).
+///
+/// The block is the validated JSON map the host delivers through
+/// `ExtensionContext.config('mcp')`: `{'servers': {id: {...}}}`. Unknown keys
+/// are rejected (fail-closed) so a typo does not silently disable a setting. A
+/// stdio server must set a non-empty `command`; an HTTP server must set a
+/// `url`. The model can neither choose a server nor change its command,
+/// address, or environment.
+List<McpServerConfig> parseMcpServers(Map<String, Object?> block) {
+  final servers = block['servers'];
+  if (servers == null) return const [];
+  if (servers is! Map) {
+    throw const FormatException('mcp.servers must be a map');
+  }
+  final result = <McpServerConfig>[];
+  final entries = servers.cast<String, Object?>();
+  for (final MapEntry(key: id, value: entry) in entries.entries) {
+    result.add(_parseServer(id, entry));
+  }
+  return result;
+}
+
+McpServerConfig _parseServer(String id, Object? value) {
+  if (value is! Map) {
+    throw FormatException('mcp.servers.$id must be a map');
+  }
+  final json = value.cast<String, Object?>();
+  _rejectUnknown(id, json);
+  final transport = _parseTransport(id, json['transport']);
+  final command = _stringList(id, 'command', json['command']);
+  final url = _string(id, 'url', json['url']);
+  switch (transport) {
+    case McpTransportKind.stdio:
+      if (command.isEmpty) {
+        throw FormatException('mcp.servers.$id.command must not be empty');
+      }
+    case McpTransportKind.http:
+      if (url == null || url.isEmpty) {
+        throw FormatException('mcp.servers.$id.url must not be empty');
+      }
+  }
+
+  var defaultRisk = Risk.external;
+  var overrides = const <String, Risk>{};
+  final tools = json['tools'];
+  if (tools != null) {
+    if (tools is! Map) {
+      throw FormatException('mcp.servers.$id.tools must be a map');
+    }
+    final toolsJson = tools.cast<String, Object?>();
+    _rejectUnknownTools(id, toolsJson);
+    defaultRisk =
+        _riskOrNull(id, 'tools.default_risk', toolsJson['default_risk']) ??
+        defaultRisk;
+    overrides = _parseOverrides(id, toolsJson['overrides'], defaultRisk);
+  }
+
+  return McpServerConfig(
+    id: id,
+    transport: transport,
+    command: command,
+    args: _stringList(id, 'args', json['args']),
+    url: url,
+    envAllow: _stringList(id, 'env_allow', json['env_allow']),
+    maxOutputBytes: _int(id, 'max_output_bytes', json['max_output_bytes']),
+    permissions: _stringList(id, 'permissions', json['permissions']),
+    defaultRisk: defaultRisk,
+    overrides: overrides,
+  );
+}
+
+void _rejectUnknown(String id, Map<String, Object?> json) {
+  const allowed = {
+    'transport',
+    'command',
+    'args',
+    'url',
+    'permissions',
+    'env_allow',
+    'max_output_bytes',
+    'tools',
+  };
+  for (final key in json.keys) {
+    if (!allowed.contains(key)) {
+      throw FormatException('mcp.servers.$id has unknown key "$key"');
+    }
+  }
+}
+
+void _rejectUnknownTools(String id, Map<String, Object?> json) {
+  const allowed = {'default_risk', 'overrides'};
+  for (final key in json.keys) {
+    if (!allowed.contains(key)) {
+      throw FormatException('mcp.servers.$id.tools has unknown key "$key"');
+    }
+  }
+}
+
+McpTransportKind _parseTransport(String id, Object? value) {
+  if (value == 'stdio') return McpTransportKind.stdio;
+  if (value == 'http') return McpTransportKind.http;
+  throw FormatException(
+    'mcp.servers.$id.transport must be "stdio" or "http", got "$value"',
+  );
+}
+
+List<String> _stringList(String id, String key, Object? value) {
+  if (value == null) return const [];
+  if (value is! List) {
+    throw FormatException('mcp.servers.$id.$key must be a list');
+  }
+  return value.cast<String>();
+}
+
+String? _string(String id, String key, Object? value) {
+  if (value == null) return null;
+  if (value is! String) {
+    throw FormatException('mcp.servers.$id.$key must be a string');
+  }
+  return value;
+}
+
+int _int(String id, String key, Object? value) {
+  if (value == null) return ToolSpec.defaultMaxOutputBytes;
+  if (value is! int) {
+    throw FormatException('mcp.servers.$id.$key must be an integer');
+  }
+  return value;
+}
+
+Risk? _riskOrNull(String id, String key, Object? value) {
+  if (value == null) return null;
+  if (value is! String) {
+    throw FormatException('mcp.servers.$id.$key must be a string');
+  }
+  for (final risk in Risk.values) {
+    if (risk.name == value) return risk;
+  }
+  throw FormatException('mcp.servers.$id.$key has unknown risk "$value"');
+}
+
+Map<String, Risk> _parseOverrides(String id, Object? value, Risk defaultRisk) {
+  if (value == null) return const {};
+  if (value is! Map) {
+    throw FormatException('mcp.servers.$id.tools.overrides must be a map');
+  }
+  final result = <String, Risk>{};
+  final entries = value.cast<String, Object?>();
+  for (final MapEntry(key: tool, value: token) in entries.entries) {
+    if (token is! String) {
+      throw FormatException(
+        'mcp.servers.$id.tools.overrides.$tool must be a string',
+      );
+    }
+    final risk = _riskOrNull(id, 'tools.overrides.$tool', token)!;
+    if (risk.index < defaultRisk.index) {
+      throw FormatException(
+        'mcp.servers.$id.tools.overrides.$tool is ${risk.name}, '
+        'lower than default_risk ${defaultRisk.name}',
+      );
+    }
+    result[tool] = risk;
+  }
+  return result;
+}
