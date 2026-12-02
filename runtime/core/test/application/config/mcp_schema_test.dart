@@ -6,14 +6,12 @@ import 'package:test/test.dart';
 
 void main() {
   group('McpConfig schema', () {
-    // The section 28.3 example, with the stdio argv split into `command` and
-    // `args` as the schema declares them.
+    // The section 28.3 example: a single `command` argv list, no `args`.
     final goodConfig = <String, Object?>{
       'servers': {
         'issues': {
           'transport': 'stdio',
-          'command': 'example-mcp-server',
-          'args': ['--stdio'],
+          'command': ['example-mcp-server', '--stdio'],
           'permissions': [
             'process:example-mcp-server',
             'net:api.example.net',
@@ -38,7 +36,7 @@ void main() {
         'servers': {
           'issues': {
             'transport': 'stdio',
-            'command': 'example-mcp-server',
+            'command': ['example-mcp-server', '--stdio'],
             'unexpected': true,
           },
         },

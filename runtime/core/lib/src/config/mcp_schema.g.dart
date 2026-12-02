@@ -96,7 +96,7 @@ base class McpServerConfig {
 
   McpServerConfig({
     required String transport,
-    String? command,
+    List<String>? command,
     List<String>? args,
     String? url,
     List<String>? permissions,
@@ -132,13 +132,15 @@ base class McpServerConfig {
     _json['transport'] = value;
   }
 
-  /// The executable for the `stdio` transport.
-  String? get command {
-    return _json['command'] as String?;
+  /// The executable and its arguments as a single argv list for the `stdio`
+  /// transport, for example `[example-mcp-server, --stdio]`.
+  List<String>? get command {
+    return (_json['command'] as List?)?.cast<String>();
   }
 
-  /// The executable for the `stdio` transport.
-  set command(String? value) {
+  /// The executable and its arguments as a single argv list for the `stdio`
+  /// transport, for example `[example-mcp-server, --stdio]`.
+  set command(List<String>? value) {
     if (value == null) {
       _json.remove('command');
     } else {
@@ -146,12 +148,12 @@ base class McpServerConfig {
     }
   }
 
-  /// The arguments for the `stdio` transport.
+  /// Additional arguments appended to [command] for the `stdio` transport.
   List<String>? get args {
     return (_json['args'] as List?)?.cast<String>();
   }
 
-  /// The arguments for the `stdio` transport.
+  /// Additional arguments appended to [command] for the `stdio` transport.
   set args(List<String>? value) {
     if (value == null) {
       _json.remove('args');
@@ -258,7 +260,10 @@ base class _McpServerConfigTypeFactory extends SchemanticType<McpServerConfig> {
       'type': 'object',
       'properties': <String, Object?>{
         'transport': <String, Object?>{'type': 'string'},
-        'command': <String, Object?>{'type': 'string'},
+        'command': <String, Object?>{
+          'type': 'array',
+          'items': <String, Object?>{'type': 'string'},
+        },
         'args': <String, Object?>{
           'type': 'array',
           'items': <String, Object?>{'type': 'string'},

@@ -24,10 +24,11 @@ abstract class $McpServerConfig {
   /// The transport: `stdio` or `http` (streamable HTTP).
   String get transport;
 
-  /// The executable for the `stdio` transport.
-  String? get command;
+  /// The executable and its arguments as a single argv list for the `stdio`
+  /// transport, for example `[example-mcp-server, --stdio]`.
+  List<String>? get command;
 
-  /// The arguments for the `stdio` transport.
+  /// Additional arguments appended to [command] for the `stdio` transport.
   List<String>? get args;
 
   /// The endpoint for the streamable HTTP transport.
