@@ -321,7 +321,7 @@ void main() {
   );
 
   group('changedFilesFromEffects', () {
-    test('lists distinct file paths and excludes shell', () {
+    test('lists distinct file paths and excludes non-file ops', () {
       final effects = <HostEffectRecord>[
         HostEffectRecord(
           1,
@@ -363,10 +363,31 @@ void main() {
           null,
           null,
         ),
+        HostEffectRecord(
+          5,
+          run(),
+          HostEffectOp.processSpawn,
+          'server --stdio',
+          Risk.destructive,
+          DateTime.utc(2026),
+          null,
+          null,
+        ),
+        HostEffectRecord(
+          6,
+          run(),
+          HostEffectOp.artifactStore,
+          'artifact',
+          Risk.write,
+          DateTime.utc(2026),
+          null,
+          null,
+        ),
       ];
 
       // Built from the journal's records, not the model's words; distinct and
-      // in first-seen order, with the shell record excluded.
+      // in first-seen order, with the shell, processSpawn, and artifactStore
+      // records excluded (they name no file).
       expect(changedFilesFromEffects(effects), ['/data/a.txt', '/data/b.txt']);
     });
   });

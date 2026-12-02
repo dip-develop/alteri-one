@@ -25,15 +25,22 @@ enum HostEffectOp {
   shell,
 
   /// Start a long-running child process with pipes (ADR-0033).
-  processSpawn;
+  processSpawn,
+
+  /// Store binary content as an immutable, content-addressed artifact
+  /// (section 15.6). The record names no file, so it takes no checkpoint.
+  artifactStore;
 
   /// Whether the operation takes a checkpoint before it runs.
   ///
-  /// [shell] and [processSpawn] are excluded: their risk depends on the
-  /// allowlist resolved at call time (section 29.1), so the checkpoint decision
-  /// belongs to the caller that knows the effective risk, not to the op alone.
+  /// [shell], [processSpawn], and [artifactStore] are excluded: their risk
+  /// depends on the allowlist resolved at call time (section 29.1) or they
+  /// mutate no file, so the checkpoint decision belongs to the caller that
+  /// knows the effective risk, not to the op alone.
   bool get needsCheckpoint =>
-      this != HostEffectOp.shell && this != HostEffectOp.processSpawn;
+      this != HostEffectOp.shell &&
+      this != HostEffectOp.processSpawn &&
+      this != HostEffectOp.artifactStore;
 }
 
 /// One journaled host effect (invariant 5).

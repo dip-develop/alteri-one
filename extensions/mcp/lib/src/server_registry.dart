@@ -357,7 +357,7 @@ final class McpServerRegistry {
 
   /// Stores base64 [data] as an artifact and returns a marker; binary is never
   /// inlined (section 28.3, 15.6). A host without the artifact capability
-  /// yields a marker that omits the bytes (fail-closed, never inlined).
+  /// refuses the write and the call fails closed; the bytes are never inlined.
   Future<String> _storeBinary(String data, String mimeType) async {
     final bytes = base64Decode(data);
     final ref = await _host.artifactStore(bytes);

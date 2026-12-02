@@ -12,6 +12,11 @@ All notable changes are documented here. The format follows
   `process.read_stderr`/`process.kill` and `net.request`/`net.read_body`/
   `net.close` ops (in addition to the existing `netGet`), with JSON `args` and
   a JSON `result` (ADR-0033). No new frame kind is added.
+- **Additive change**: the `HostRequestFrame` op vocabulary adds `artifact.store`
+  (JSON `args` carry `data_b64`; the JSON `result` is the `{sha256, size}`
+  reference), so an extension can store binary tool output as an immutable
+  artifact (docs/spec/storage.md, section 15.6). Op string only; no new frame
+  kind and no schema change.
 
 ## 0.5.0
 

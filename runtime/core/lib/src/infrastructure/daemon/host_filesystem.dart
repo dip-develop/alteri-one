@@ -532,6 +532,7 @@ final class DaemonHostApiFactory implements HostApiFactory {
 final class FailClosedSecretStore implements SecretStore {
   /// Creates the store.
   const new();
+
   @override
   Future<String?> read(String name) async => null;
 }

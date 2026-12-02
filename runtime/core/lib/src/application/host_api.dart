@@ -593,10 +593,22 @@ final class HostApi implements HostCallPort {
   ///
   /// Requires `host.artifact.write`. The content is addressed by its SHA-256
   /// and never enters the model context (section 15.6); a quota failure
-  /// propagates so the caller can fall back to not inlining the block.
+  /// propagates so the caller can fall back to not inlining the block. The
+  /// write is journalled as a [Risk.write] [HostEffectOp.artifactStore] before
+  /// the bytes are stored; a journaling failure aborts the put (invariant 5,
+  /// fail-closed). The record takes no checkpoint: the content is immutable and
+  /// names no file.
   Future<Map<String, Object?>> artifactStore(List<int> content) async {
     const permission = 'host.artifact.write';
     await _authorize('artifact.store', permission);
+    final effects = hostEffects;
+    if (effects != null) {
+      await effects.record(
+        op: HostEffectOp.artifactStore,
+        path: 'artifact',
+        risk: Risk.write,
+      );
+    }
     return await artifacts.put(content);
   }
 
@@ -933,6 +945,7 @@ final class _FailClosedProcess implements HostProcess {
 /// request (ADR-0033).
 final class _FailClosedHttpClient implements HostHttpClient {
   const new();
+
   @override
   Future<({HostHttpHandle handle, HostHttpResponse response})> request(
     String method,
