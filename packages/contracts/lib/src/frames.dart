@@ -212,10 +212,11 @@ abstract class $HostErrorFrame {
   String get message;
 }
 
-/// A host-to-extension configuration delivery (M8 Step 4; Option A).
+/// A host-to-extension configuration delivery (M8 Step 4; Option B).
 ///
-/// The host sends one [ConfigFrame] per configuration block after the `hello`
-/// handshake, so a loaded extension can read its own block through
+/// The daemon injects the built-in configuration, and the host sends one
+/// [ConfigFrame] per configuration block after the `hello` handshake, so a
+/// loaded extension can read its own block through
 /// `ExtensionContext.config(block)` before it registers. [block] names the
 /// configuration block (for example `mcp`); [config] is the validated JSON map
 /// for that block. An unknown block is ignored by an older extension, and an

@@ -39,7 +39,7 @@ final class McpExtension implements AlteriOneExtension {
   /// Creates the extension.
   ///
   /// The server list is read from the host-delivered `mcp` block through
-  /// `ExtensionContext.config('mcp')` in [register] (M8 Step 4; Option A), so
+  /// `ExtensionContext.config('mcp')` in [register] (M8 Step 4; Option B), so
   /// the same source runs built-in and loaded. An absent block registers no
   /// tools. [onServerCrashed] is invoked when a server's tools are removed
   /// after three consecutive crashes (M8 Step 10); the host maps it to an
