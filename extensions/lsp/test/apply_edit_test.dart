@@ -377,6 +377,46 @@ void main() {
       expect(host.events.where((e) => e.startsWith('write:')), isEmpty);
     });
 
+    test('rejects a plan whose path escapes the root via ..', () async {
+      final edit = {
+        'changes': {
+          'file:///ws/../etc/passwd': [
+            {
+              'range': {
+                'start': {'line': 0, 'character': 0},
+                'end': {'line': 0, 'character': 1},
+              },
+              'newText': 'x',
+            },
+          ],
+        },
+      };
+      final host = _FakeLspHost(
+        respond: _responder(method: 'textDocument/rename', result: edit),
+      );
+      host.files['/etc/passwd'] = 'root';
+      final ctx = _FakeContext(host);
+      final ext = build(host, ctx);
+      addTearDown(ext.close);
+
+      final planId = await planRename(host, ctx, edit);
+      // Clear the plan-phase events so only the apply phase remains.
+      host.events.clear();
+
+      await expectLater(
+        ctx.tools['lsp__apply_edit']!({'plan_id': planId}),
+        throwsA(
+          isA<StateError>().having(
+            (e) => '$e',
+            'message',
+            contains('outside workspace root'),
+          ),
+        ),
+      );
+      // The root gate runs before any read or write of the out-of-root file.
+      expect(host.events, isEmpty);
+    });
+
     test('a checkpoint (a read) is flushed before the first write', () async {
       final edit = {
         'changes': {

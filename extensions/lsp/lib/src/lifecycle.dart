@@ -123,9 +123,17 @@ final class LspServer {
     final uri = _uri(path);
     if (_pullDiagnostics) {
       try {
-        await request('textDocument/diagnostic', {
+        final report = await request('textDocument/diagnostic', {
           'textDocument': {'uri': uri},
         }, timeout: timeout);
+        // A pull server answers with the report itself; fold its items into the
+        // cache and return them so a pull-only server is not reported as empty.
+        final items = report['items'];
+        final diagnostics = items is List
+            ? items.whereType<Map<String, Object?>>().toList()
+            : const <Map<String, Object?>>[];
+        _diagnostics[uri] = diagnostics;
+        return diagnostics;
       } on Object {
         // Fall through to the cached (possibly pushed) diagnostics.
       }

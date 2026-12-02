@@ -1,5 +1,5 @@
 // Copyright 2026 The AlteriOne Authors.
-// SPDX-License-Identifier: Apache-2.0.
+// SPDX-License-Identifier: Apache-2.0
 
 /// LSP client and code tools for AlteriOne.
 ///
@@ -319,18 +319,20 @@ final class LspExtension implements AlteriOneExtension {
       throw StateError('unknown plan_id $planId');
     }
     final host = _host!;
+    // Reject any path outside the workspace root before reading or writing, so
+    // host.read is never called on an out-of-root file (the extension's own
+    // §28.2 gate, independent of the host's confinement).
+    for (final path in plan.edits.keys) {
+      if (!_withinRoot(path)) {
+        throw StateError('edit outside workspace root: $path');
+      }
+    }
     // Reject a stale plan: every affected file must still match its recorded
     // hash (docs/spec/integrations-lsp-mcp.md §28.2).
     for (final entry in plan.hashes.entries) {
       final current = hashContent(await host.read(entry.key));
       if (current != entry.value) {
         throw StateError('stale plan $planId: ${entry.key} changed');
-      }
-    }
-    // Reject any path outside the workspace root before the first write.
-    for (final path in plan.edits.keys) {
-      if (!_withinRoot(path)) {
-        throw StateError('edit outside workspace root: $path');
       }
     }
     // Apply each file through the host write path so the M6 HostEffectJournal +
@@ -348,8 +350,31 @@ final class LspExtension implements AlteriOneExtension {
   }
 
   bool _withinRoot(String path) {
-    final root = _root.endsWith('/') ? _root : '$_root/';
-    return path == _root || path.startsWith(root);
+    // Normalize away `.`/`..` segments first so a `..`-escaping path cannot
+    // pass the prefix test (docs/spec/integrations-lsp-mcp.md §28.2).
+    final normalized = _normalizePath(path);
+    final root = _normalizePath(_root);
+    final rootPrefix = root.endsWith('/') ? root : '$root/';
+    return normalized == root || normalized.startsWith(rootPrefix);
+  }
+
+  static String _normalizePath(String path) {
+    final isAbsolute = path.startsWith('/');
+    final segments = <String>[];
+    for (final segment in path.split('/')) {
+      if (segment.isEmpty || segment == '.') continue;
+      if (segment == '..') {
+        if (segments.isNotEmpty && segments.last != '..') {
+          segments.removeLast();
+        } else if (!isAbsolute) {
+          segments.add(segment);
+        }
+        continue;
+      }
+      segments.add(segment);
+    }
+    final joined = segments.join('/');
+    return isAbsolute ? '/$joined' : joined;
   }
 
   static String _requirePath(Map<String, Object?> input) {

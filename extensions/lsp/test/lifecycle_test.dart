@@ -445,6 +445,56 @@ void main() {
     });
   });
 
+  group('LspServer pull diagnostics', () {
+    test('returns items from a pull-only server', () async {
+      final host = _FakeLspHost(
+        respond: (request) {
+          final method = request['method'];
+          if (method == 'initialize') {
+            return <String, Object?>{
+              'jsonrpc': '2.0',
+              'id': request['id'],
+              'result': {
+                'capabilities': {'diagnosticProvider': <String, Object?>{}},
+              },
+            };
+          }
+          if (method == 'textDocument/diagnostic') {
+            return <String, Object?>{
+              'jsonrpc': '2.0',
+              'id': request['id'],
+              'result': {
+                'kind': 'full',
+                'items': [
+                  {'severity': 1, 'message': 'boom'},
+                ],
+              },
+            };
+          }
+          if (method == 'shutdown') {
+            return <String, Object?>{
+              'jsonrpc': '2.0',
+              'id': request['id'],
+              'result': null,
+            };
+          }
+          return null;
+        },
+      );
+      final server = LspServer(config: _config, host: host, root: '/ws');
+      addTearDown(server.shutdown);
+      // A real call syncs the document first, which starts and negotiates.
+      await server.ensureStarted();
+
+      final diagnostics = await server.awaitDiagnostics('/ws/main.dart');
+
+      expect(diagnostics, hasLength(1));
+      expect(diagnostics.single['message'], 'boom');
+      // The pull result is cached, so a later read sees it too.
+      expect(server.diagnosticsFor('/ws/main.dart'), hasLength(1));
+    });
+  });
+
   group('LspServer crash backoff', () {
     test('three consecutive crashes move the server to stopped', () async {
       final states = <LspServerState>[];
