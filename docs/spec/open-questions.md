@@ -32,7 +32,7 @@ Added during the M0 scaffold (2026-10-17); Q7–Q18 added during M2 (2026-11-08,
 | Q22 | ~~A schema-less `ToolSpec.inputSchema == null` gives the provider no `parameters` to send; the server then applies its own default for the argument schema.~~ Resolved 2026-11-22: the provider sends no `parameters` member and accepts any arguments; the server applies its own default for the argument schema. See [ADR-0018](../adr/0018-llm-provider-contract-and-llamapulse-adapter.md) and `docs/spec/providers.md` §12.3. | resolved |
 | Q23 | ~~`LlmUnavailable` is logged and journalled, and a local server's response body can echo fragments of the prompt.~~ Resolved 2026-11-22: `LlmUnavailable` carries the HTTP status only, never a response body or a secret. See [ADR-0018](../adr/0018-llm-provider-contract-and-llamapulse-adapter.md) and `docs/spec/providers.md` §12.3. | resolved |
 
-Previously none were open. Decisions are recorded in ADR-0005, ADR-0006, ADR-0009, ADR-0012 (Q13), ADR-0015 (Q9), ADR-0016 (Q12, Q17, Q18), ADR-0017 (Q8), ADR-0018 (Q19, Q20, Q22, Q23), ADR-0019 (T3, T4), ADR-0021 (Q16), ADR-0029 (Q15) and ADR-0032 (Q11).
+Previously none were open. Decisions are recorded in ADR-0005, ADR-0006, ADR-0009, ADR-0012 (Q13), ADR-0015 (Q9), ADR-0016 (Q12, Q17, Q18), ADR-0017 (Q8), ADR-0018 (Q19, Q20, Q22, Q23), ADR-0019 (T3, T4), ADR-0021 (Q16), ADR-0029 (Q15), ADR-0032 (Q11) and ADR-0034 (M8 Step 4, extension configuration delivery: Option B — a generic `ExtensionContext.config(block)` fed by a daemon-injected built-in map and an additive `config` frame in loaded mode).
 
 ## 25.2 Technical checks [VERIFY]
 

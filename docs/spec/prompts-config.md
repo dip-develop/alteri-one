@@ -131,3 +131,25 @@ memory: propose      # none | read | propose | auto
 
 - YAML files contain no secrets: only `${env:NAME}` or a reference to the system keyring.
 - Files holding the API token and the encryption key have mode `0600`.
+
+### 14.7 The `mcp` block (daemon configuration)
+
+The daemon file `alterione.yaml` carries an optional `mcp` block that configures the external MCP tool servers of section 28.3. It is loaded and validated by the daemon (not the profile) through the section 14.3 pipeline and delivered to `alteri_one_ext_mcp` through `ExtensionContext.config('mcp')` (ADR-0034).
+
+```yaml
+mcp:
+  servers:
+    issues:
+      transport: stdio
+      command: [example-mcp-server, --stdio]
+      permissions: [process:example-mcp-server, net:api.example.net, host.secret:ISSUES_TOKEN]
+      env_allow: [ISSUES_TOKEN]
+      max_output_bytes: 65536
+      tools:
+        default_risk: external
+        overrides:
+          search_issues: read
+          create_issue: write
+```
+
+The per-server fields (`transport`, `command`/`args` or `url`, `permissions`, `env_allow`, `tools.default_risk`/`tools.overrides`, `max_output_bytes`) are documented in section 28.3. The section 14.3 checks apply: an unknown key is rejected; `env_allow` names must be a subset of the server's `host.secret` grants; and a `tools.overrides` risk may raise but never lower `tools.default_risk`. No `${env:...}` substitution happens at parse time; `env_allow` names are resolved host-side from the secret store at spawn (section 28.1, ADR-0033).

@@ -8,7 +8,7 @@ All notable changes are documented here. The format follows
 
 - Add `ExtensionContext.config(String block)`: returns the validated JSON map the
   host delivered for a configuration block (for example `mcp`), or `null` when
-  the host sent none (M8 Step 4; Option A). In loaded mode the host delivers the
+  the host sent none (M8 Step 4; Option B). In loaded mode the host delivers the
   block in a `config` frame after the `hello` handshake, before `register` runs;
   in built-in mode the build entry point passes the map to the context
   constructor. `runExtension` now defers `register` until the first non-`config`

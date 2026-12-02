@@ -7,7 +7,7 @@ All notable changes are documented here. The format follows
 ## 0.3.0
 
 - Read the server list from the host-delivered `mcp` configuration block
-  (M8 Step 4; Option A): `McpExtension` no longer takes `servers` at
+  (M8 Step 4; Option B): `McpExtension` no longer takes `servers` at
   construction; it parses its own block through `ExtensionContext.config('mcp')`
   in `register`, so the same source runs built-in and loaded. Add
   `parseMcpServers`, which parses the block JSON into `McpServerConfig` values
