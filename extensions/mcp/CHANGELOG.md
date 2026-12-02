@@ -4,6 +4,25 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.3.0
+
+- Enforce `env_allow` for spawned stdio servers (M8 Step 7): the child
+  environment contains only the allowlisted names, each resolved host-side from
+  `${env:...}` and gated by `host.secret:<NAME>`; an unlisted variable is never
+  passed and a missing secret fails the load.
+- Map MCP tools to `Risk` from configuration (M8 Step 8): `default_risk` and
+  per-tool `overrides` set each tool's risk; server hints (`readOnlyHint`,
+  `destructiveHint`) are advisory only and never lower it; a name collision is a
+  load error.
+- Treat MCP output as untrusted (M8 Step 9): tools declare `untrustedOutput`,
+  text is truncated to `maxOutputBytes` by the core loop, and image/binary
+  blocks are stored as artifacts through the host artifact capability and never
+  inlined.
+- Handle `notifications/tools/list_changed` (M8 Step 10): subscribe and refresh
+  the tool snapshot on receipt (legacy callback and 2026-07-28
+  `subscriptions/listen`), and remove a server's tools after three consecutive
+  crashes, reporting the crash to the host.
+
 ## 0.2.0
 
 - Add the MCP client transports: stdio (through the host process capability)

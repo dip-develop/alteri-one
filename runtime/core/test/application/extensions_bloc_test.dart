@@ -48,6 +48,7 @@ void main() {
 
   Set<String>? granted;
   Set<String>? observes;
+  var published = <AgentEvent>[];
 
   group('ExtensionsBloc load', () {
     blocTest<ExtensionsBloc, ExtensionsState>(
@@ -305,6 +306,62 @@ void main() {
       verify: (bloc) {
         // Initial load plus one restart before the limit is hit.
         expect(bloc.state.registry, {'weather': ExtensionLifecycle.stopped});
+      },
+    );
+  });
+
+  group('ExtensionsBloc publisher (M8 Step 10)', () {
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'removes a crashed extension and publishes an extensions event',
+      build: () {
+        final controller = StreamController<AgentEvent>.broadcast();
+        crashController = controller;
+        addTearDown(controller.close);
+        final publisher = StatePublisher.withLimits(capacity: 64);
+        published = <AgentEvent>[];
+        final subscription = publisher
+            .subscribe(StateTopic.extensions)
+            .listen(published.add);
+        addTearDown(subscription.cancel);
+        // Each spawn returns a fresh extension wired to the same controller, so
+        // every restart can crash again until the limit is reached.
+        return ExtensionsBloc(
+          transport: FakeExtensionTransport(
+            loaded: _loaded('weather', events: controller.stream),
+          ),
+          publisher: publisher,
+          maxConsecutiveCrashes: 2,
+          restartBackoff: const Duration(milliseconds: 5),
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        crashController!.add(_crash('weather'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        crashController!.add(_crash('weather'));
+      },
+      wait: const Duration(milliseconds: 60),
+      verify: (bloc) {
+        // The extension (and its tools) is gone from the registry.
+        expect(bloc.loaded, isEmpty);
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.stopped);
+        // A lifecycle event reached the extensions topic.
+        expect(
+          published,
+          contains(
+            isA<ExtensionStateChanged>().having(
+              (e) => e.state,
+              'state',
+              'stopped',
+            ),
+          ),
+        );
       },
     );
   });

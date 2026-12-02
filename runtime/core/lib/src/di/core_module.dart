@@ -114,12 +114,18 @@ abstract class CoreModule {
   ///
   /// [approvals] reads the owner approval of each loaded extension (M5 Step 9);
   /// the default is fail-closed (default deny) until the composition root
-  /// installs a `dart:io`-backed [ApprovalLoader].
+  /// installs a `dart:io`-backed [ApprovalLoader]. [publisher] carries each
+  /// lifecycle transition to the `extensions` topic (M8 Step 10).
   @lazySingleton
   ExtensionsBloc extensionsBloc(
     ExtensionTransport transport,
     ApprovalReader approvals,
-  ) => ExtensionsBloc(transport: transport, approvals: approvals);
+    StatePublisher publisher,
+  ) => ExtensionsBloc(
+    transport: transport,
+    approvals: approvals,
+    publisher: publisher,
+  );
 
   /// Reads the owner approval of a loaded extension from `extensions/<id>.yaml`
   /// (docs/spec/extensions.md, section 11.4; M5 Step 9). Fail-closed until the

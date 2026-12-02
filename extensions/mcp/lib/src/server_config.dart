@@ -34,6 +34,7 @@ final class McpServerConfig {
     this.args = const [],
     this.url,
     this.envAllow = const [],
+    this.maxOutputBytes = ToolSpec.defaultMaxOutputBytes,
     this.permissions = const [],
     this.defaultRisk = Risk.external,
     this.overrides = const {},
@@ -57,6 +58,11 @@ final class McpServerConfig {
   /// resolved host-side from `${env:...}` and gated by `host.secret:<NAME>`
   /// (docs/spec/integrations-lsp-mcp.md §28.1, ADR-0033).
   final List<String> envAllow;
+
+  /// The maximum number of bytes a text block of a tool result contributes to
+  /// the model context; longer text is truncated (section 28.3). Defaults to
+  /// [ToolSpec.defaultMaxOutputBytes] when the configuration omits it.
+  final int maxOutputBytes;
 
   /// Granted permissions, for example `process:example` or
   /// `net:api.example.net`. The host enforces them on every host-call.

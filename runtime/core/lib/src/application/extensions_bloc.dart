@@ -9,6 +9,7 @@ import 'package:bloc/bloc.dart';
 import '../domain/ports/extension_transport.dart';
 import 'host_api.dart';
 import 'memory_backend_registry.dart';
+import 'state_publisher.dart';
 
 /// Lifecycle states of an extension (docs/spec/domain.md, section 8.10).
 enum ExtensionLifecycle {
@@ -129,6 +130,7 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
     this.memoryBackends,
     this.memoryBackendResolver,
     this.hostApiFactory,
+    this.publisher,
     this.maxConsecutiveCrashes = 5,
     this.restartBackoff = const Duration(seconds: 1),
   }) : super(ExtensionsState.empty()) {
@@ -159,6 +161,10 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   /// fail-closed (`forbidden`); the composition root installs a real factory
   /// with [useHostApiFactory] before any extension is loaded.
   HostApiFactory? hostApiFactory;
+
+  /// Publishes lifecycle changes on the `extensions` topic, or `null` when the
+  /// bloc is not wired to a publisher (a test or a run without SSE).
+  final StatePublisher? publisher;
 
   /// The `{extId}__{name}` shape the model sees (docs/spec/extensions.md,
   /// section 11.5): `[a-z0-9_]`, up to 48 characters.
@@ -388,8 +394,23 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
     return false;
   }
 
-  ExtensionsState _with(String id, ExtensionLifecycle lifecycle) =>
-      state.withRegistry({...state.registry, id: lifecycle});
+  ExtensionsState _with(String id, ExtensionLifecycle lifecycle) {
+    // Publish every lifecycle transition on the `extensions` topic so clients
+    // and extensions observe crashes and stops without polling the registry
+    // (docs/spec/domain.md §8.11; M8 Step 10).
+    final publisher = this.publisher;
+    if (publisher != null) {
+      publisher.publish(
+        StateTopic.extensions,
+        ExtensionStateChanged(
+          at: DateTime.now().toUtc(),
+          extensionId: id,
+          state: lifecycle.name,
+        ),
+      );
+    }
+    return state.withRegistry({...state.registry, id: lifecycle});
+  }
 
   Duration _backoff(int count) {
     final shift = count - 1;

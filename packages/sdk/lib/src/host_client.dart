@@ -69,6 +69,13 @@ abstract interface class HostClient {
   /// Returns memory entries matching [query].
   Future<List<Map<String, Object?>>> memoryRecall(String query);
 
+  /// Stores [data] as an immutable artifact and returns its reference.
+  ///
+  /// The reference is a JSON object `{sha256, size}` (section 15.6). Identical
+  /// content is stored once. Used to keep binary tool output out of the model
+  /// context.
+  Future<Map<String, Object?>> artifactStore(List<int> data);
+
   /// Starts [argv] as a long-running process and returns its [ProcessHandle].
   ///
   /// Requires `process:<id>`. [envAllow] names the only environment variables
