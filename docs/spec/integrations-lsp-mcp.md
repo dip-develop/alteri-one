@@ -85,10 +85,10 @@ mcp:
       permissions: [process:example-mcp-server, net:api.example.net, host.secret:ISSUES_TOKEN]
       env_allow: [ISSUES_TOKEN]
       tools:
-        default_risk: external
+        default_risk: read
         overrides:
-          search_issues: read
-          create_issue: write
+          search_issues: external
+          create_issue: destructive
 ```
 
 **Configuration surface (implemented, M8 Step 4).** The `mcp.servers` block is parsed and validated by the daemon (`McpConfigLoader`, section 14.3) and delivered to the extension through `ExtensionContext.config('mcp')` (ADR-0034). Each server entry (`mcp.servers.<id>`) accepts:

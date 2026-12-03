@@ -134,6 +134,29 @@ void main() {
       );
     });
 
+    test('rejects an override below the implicit baseline when default_risk is unset', () async {
+      expect(
+        () => loader.load(<String, Object?>{
+          'servers': {
+            'issues': {
+              'transport': 'stdio',
+              'command': ['example-mcp-server'],
+              'tools': {
+                'overrides': {'search': 'read'},
+              },
+            },
+          },
+        }),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            contains('lower than default_risk'),
+          ),
+        ),
+      );
+    });
+
     test('rejects an invalid risk token', () async {
       expect(
         () => loader.load(<String, Object?>{

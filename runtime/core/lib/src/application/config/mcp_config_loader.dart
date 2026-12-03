@@ -182,13 +182,18 @@ final class McpConfigLoader {
     Risk? defaultRisk,
   ) {
     if (overrides == null) return const <String, Risk>{};
+    // The implicit baseline when `default_risk` is unset is `external`, the
+    // same value the extension applies at spawn; validating against it here
+    // keeps core and the extension in agreement (an override may never lower
+    // the risk below the baseline, set or implicit).
+    final baseline = defaultRisk ?? Risk.external;
     final result = <String, Risk>{};
     for (final MapEntry(key: tool, value: token) in overrides.entries) {
       final risk = _risk(token, context: 'for tool "$tool"');
-      if (defaultRisk != null && risk.index < defaultRisk.index) {
+      if (risk.index < baseline.index) {
         throw ConfigurationException(
           'mcp server "$id" sets risk ${risk.name} for tool "$tool", '
-          'lower than default_risk ${defaultRisk.name}',
+          'lower than default_risk ${baseline.name}',
         );
       }
       result[tool] = risk;

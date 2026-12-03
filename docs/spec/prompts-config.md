@@ -146,10 +146,10 @@ mcp:
       env_allow: [ISSUES_TOKEN]
       max_output_bytes: 65536
       tools:
-        default_risk: external
+        default_risk: read
         overrides:
-          search_issues: read
-          create_issue: write
+          search_issues: external
+          create_issue: destructive
 ```
 
 The per-server fields (`transport`, `command`/`args` or `url`, `permissions`, `env_allow`, `tools.default_risk`/`tools.overrides`, `max_output_bytes`) are documented in section 28.3. The section 14.3 checks apply: an unknown key is rejected; `env_allow` names must be a subset of the server's `host.secret` grants; and a `tools.overrides` risk may raise but never lower `tools.default_risk`. No `${env:...}` substitution happens at parse time; `env_allow` names are resolved host-side from the secret store at spawn (section 28.1, ADR-0033).
