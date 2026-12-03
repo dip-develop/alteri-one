@@ -4,6 +4,7 @@
 import 'package:yaml/yaml.dart';
 
 import '../../application/config/configuration_exception.dart';
+import '../../application/config/lsp_config_loader.dart';
 import '../../application/config/mcp_config_loader.dart';
 import '../../application/config/profile_loader.dart';
 
@@ -22,6 +23,7 @@ final class DaemonConfig {
     required this.layers,
     required this.profile,
     this.mcpServers = const [],
+    this.lspServers = const [],
   });
 
   /// The merged layers, in merge order, for diagnostics and tests.
@@ -33,6 +35,11 @@ final class DaemonConfig {
   /// The parsed MCP servers from the `mcp` block (section 28.3), empty when
   /// the block is absent. [Daemon.load] fills this through [McpConfigLoader].
   final List<McpServerSpec> mcpServers;
+
+  /// The parsed language servers from the `lsp` block (section 28.2), empty
+  /// when the block is absent. [Daemon.load] fills this through
+  /// [LspConfigLoader].
+  final List<LspServerSpec> lspServers;
 
   /// The deployment mode: `local` (the default) or `remote`
   /// (docs/spec/deployment.md, section 18.6).

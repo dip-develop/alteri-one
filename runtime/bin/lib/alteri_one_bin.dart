@@ -133,10 +133,12 @@ Future<int> _serve({
   }
 
   // Build the built-in context after the daemon loaded the merged config, so
-  // the daemon-injected `mcp` block reaches each built-in extension through
-  // `ExtensionContext.config` (M8 Step 4; Option B). The same context collects
-  // the tools and memory backends the daemon serves.
-  final context = BuiltInExtensionContext(blocks: {'mcp': daemon.mcpBlock});
+  // the daemon-injected `mcp` and `lsp` blocks reach each built-in extension
+  // through `ExtensionContext.config` (M8 Step 4 / M7 Step 7; Option B). The
+  // same context collects the tools and memory backends the daemon serves.
+  final context = BuiltInExtensionContext(
+    blocks: {'mcp': daemon.mcpBlock, 'lsp': daemon.lspBlock},
+  );
   registerBuiltIns(context);
 
   final Stream<void> stop = serveStop ?? _sigterm();
