@@ -42,6 +42,7 @@ export 'src/application/bloc_defaults.dart';
 export 'src/application/channels_cubit.dart';
 export 'src/application/config/configuration_exception.dart';
 export 'src/application/config/distribution_loader.dart';
+export 'src/application/config/lsp_config_loader.dart';
 export 'src/application/config/mcp_config_loader.dart';
 export 'src/application/config/profile_loader.dart';
 export 'src/application/extensions_bloc.dart';

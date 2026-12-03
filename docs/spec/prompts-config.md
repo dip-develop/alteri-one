@@ -153,3 +153,22 @@ mcp:
 ```
 
 The per-server fields (`transport`, `command`/`args` or `url`, `permissions`, `env_allow`, `tools.default_risk`/`tools.overrides`, `max_output_bytes`) are documented in section 28.3. The section 14.3 checks apply: an unknown key is rejected; `env_allow` names must be a subset of the server's `host.secret` grants; and a `tools.overrides` risk may raise but never lower `tools.default_risk`. No `${env:...}` substitution happens at parse time; `env_allow` names are resolved host-side from the secret store at spawn (section 28.1, ADR-0033).
+
+### 14.8 The `lsp` block (daemon configuration)
+
+The daemon file `alterione.yaml` carries an optional `lsp` block that configures the language servers of section 28.2. It is loaded and validated by the daemon (not the profile) through the section 14.3 pipeline and delivered to `alteri_one_ext_lsp` through `ExtensionContext.config('lsp')` (ADR-0034). An absent block registers no LSP tools.
+
+```yaml
+lsp:
+  servers:
+    dart:
+      command: [dart, language-server]
+      languages: [dart]
+      root_markers: [pubspec.yaml]
+      permissions: [process:dart]
+      env_allow: [DART_ENV]
+      start: on_demand
+      idle_shutdown: 10m
+```
+
+The per-server fields (`command`, `languages`, `root_markers`, `permissions` including the `process:<id>` grant, `env_allow`, `start`, `idle_shutdown`) are documented in section 28.2. The section 14.3 checks apply: an unknown key is rejected (fail-closed), and `command` is required and non-empty. `env_allow` lists variable **names only**; each value is resolved host-side from `${env:...}` and gated by `host.secret:<NAME>`, so a name without a matching grant is rejected. No `${env:...}` substitution happens at parse time (section 28.1, ADR-0033).

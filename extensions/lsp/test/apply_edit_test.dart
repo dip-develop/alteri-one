@@ -225,8 +225,19 @@ final class _FakeContext implements ExtensionContext {
   void provideMemoryBackend(MemoryBackendHandle backend) {}
 
   @override
-  Object? config(String block) => null;
+  Object? config(String block) => block == 'lsp' ? _lspBlock : null;
 }
+
+const _lspBlock = <String, Object?>{
+  'servers': <String, Object?>{
+    'dart': <String, Object?>{
+      'command': <String>['dart', 'language-server'],
+      'languages': <String>['dart'],
+      'root_markers': <String>['pubspec.yaml'],
+      'permissions': <String>['process:dart'],
+    },
+  },
+};
 
 Object? Function(Map<String, Object?>) _responder({
   required String method,
@@ -252,12 +263,6 @@ Object? Function(Map<String, Object?>) _responder({
   };
 }
 
-const _config = LspServerConfig(
-  id: 'dart',
-  command: ['dart', 'language-server'],
-  languages: ['dart'],
-);
-
 void main() {
   Future<String> planRename(
     _FakeLspHost host,
@@ -274,7 +279,7 @@ void main() {
   }
 
   LspExtension build(_FakeLspHost host, _FakeContext ctx) {
-    final ext = LspExtension(servers: [_config], root: '/ws');
+    final ext = LspExtension(root: '/ws');
     ext.register(ctx);
     return ext;
   }

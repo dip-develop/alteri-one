@@ -27,12 +27,15 @@ final class _FakeLlm implements LlmPort {
   }) async => Turn('ok', Message.assistant('ok'), const <ToolCall>[]);
 }
 
-/// A fake built-in extension that records the `mcp` block it read in `register`.
+/// A fake built-in extension that records the `mcp` and `lsp` blocks it read in
+/// `register`.
 final class _RecordingBuiltIn {
   Object? seenMcp;
+  Object? seenLsp;
 
   void register(ExtensionContext ctx) {
     seenMcp = ctx.config('mcp');
+    seenLsp = ctx.config('lsp');
   }
 }
 
@@ -58,13 +61,20 @@ void main() {
       '  read: allow\n',
     );
     // A staged `mcp` block the daemon parses into specs and re-serializes as
-    // the block the built-in context delivers (section 28.3).
+    // the block the built-in context delivers (section 28.3), alongside an
+    // `lsp` block (section 28.2).
     await File('${config.path}/alterione.yaml').writeAsString(
       'mcp:\n'
       '  servers:\n'
       '    issues:\n'
       '      transport: stdio\n'
-      '      command: [echo]\n',
+      '      command: [echo]\n'
+      'lsp:\n'
+      '  servers:\n'
+      '    dart:\n'
+      '      command: [dart, language-server]\n'
+      '      languages: [dart]\n'
+      '      permissions: [process:dart]\n',
     );
   });
 
@@ -115,6 +125,20 @@ void main() {
       expect(issues, isA<Map<String, Object?>>());
       expect((issues! as Map<String, Object?>)['transport'], 'stdio');
       expect((issues as Map<String, Object?>)['command'], ['echo']);
+
+      // The built-in read the daemon-injected `lsp` block too.
+      final seenLsp = builtIn.seenLsp;
+      expect(seenLsp, isA<Map<String, Object?>>());
+      final lspServers = (seenLsp! as Map<String, Object?>)['servers'];
+      expect(lspServers, isA<Map<String, Object?>>());
+      final dart = (lspServers! as Map<String, Object?>)['dart'];
+      expect(dart, isA<Map<String, Object?>>());
+      expect((dart! as Map<String, Object?>)['command'], [
+        'dart',
+        'language-server',
+      ]);
+      expect((dart as Map<String, Object?>)['languages'], ['dart']);
+      expect(dart['permissions'], ['process:dart']);
     },
   );
 }
