@@ -44,6 +44,41 @@ void main() {
 
       await seam.kill(handle);
     });
+
+    test('concurrent stdin writes are serialized without error', () async {
+      final seam = DaemonHostProcess();
+      addTearDown(seam.close);
+
+      // `cat` echoes stdin to stdout; concurrent writes must not overlap the
+      // add/flush window on the shared IOSink (Bad state: StreamSink is bound).
+      final handle = await seam.start(const ['cat']);
+      final chunkSize = 4;
+      final chunkCount = 32;
+      final expected = <int>[
+        for (var i = 0; i < chunkCount; i++)
+          for (var j = 0; j < chunkSize; j++) i,
+      ];
+
+      await Future.wait(
+        List.generate(
+          chunkCount,
+          (i) => seam.writeStdin(handle, List.filled(chunkSize, i)),
+        ),
+      );
+
+      final collected = <int>[];
+      for (var i = 0; i < 500 && collected.length < expected.length; i++) {
+        final chunk = await seam.readStdout(handle, maxBytes: 7);
+        collected.addAll(chunk.data);
+        if (chunk.eof) break;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      expect(collected.length, expected.length);
+      expect(collected..sort(), expected..sort());
+
+      await seam.kill(handle);
+    });
   });
 
   group('DaemonHostHttpClient', () {

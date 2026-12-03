@@ -240,8 +240,18 @@ final class DaemonHostProcess implements HostProcess {
     if (entry == null) {
       throw InvalidRequestException('unknown process ${handle.id}');
     }
-    entry.process.stdin.add(data);
-    await entry.process.stdin.flush();
+    // Serialize add+flush so concurrent writes never overlap the flush window
+    // on the shared IOSink (dart:io throws "StreamSink is bound to a stream").
+    final previous = entry.writeLock;
+    final completer = Completer<void>();
+    entry.writeLock = completer.future;
+    await previous;
+    try {
+      entry.process.stdin.add(data);
+      await entry.process.stdin.flush();
+    } finally {
+      completer.complete();
+    }
   }
 
   @override
@@ -317,6 +327,10 @@ final class _ProcessEntry {
   final List<int> stderr = <int>[];
   bool stdoutEof = false;
   bool stderrEof = false;
+
+  /// Serializes [DaemonHostProcess.writeStdin] so `add`+`flush` is atomic
+  /// with respect to other writes on this handle.
+  Future<void> writeLock = Future<void>.value();
 
   static int _nextId = 0;
   final String id;
