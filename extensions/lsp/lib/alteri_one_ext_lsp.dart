@@ -39,20 +39,18 @@ export 'src/workspace_edit.dart';
 /// in a workspace; the extension holds one [LspServer] per configured server and
 /// one [LspPlanStore] for the run.
 final class LspExtension implements AlteriOneExtension {
-  /// Creates the extension for the given [servers] rooted at [root].
+  /// Creates the extension rooted at [root].
   ///
-  /// The list is the parsed `lsp.servers` configuration (M7 Step 7 delivers the
-  /// config surface; until then the composition root passes it directly). An
-  /// empty list registers no tools.
-  new({
-    required List<LspServerConfig> servers,
-    required this._root,
-    this._onState,
-  }) : _servers = List.unmodifiable(servers);
+  /// The servers come from the `lsp` configuration block the host delivers
+  /// through `ctx.config('lsp')` at [register] time (M7 Step 7). The root stays
+  /// constructor-supplied: it is run-scoped and resolved by the composition
+  /// root. An absent or empty block registers no tools.
+  new({required this._root, this._onState});
 
-  final List<LspServerConfig> _servers;
   final String _root;
   final LspStateSink? _onState;
+
+  List<LspServerConfig> _servers = const <LspServerConfig>[];
 
   final Map<String, LspServer> _live = <String, LspServer>{};
   LspPlanStore? _plans;
@@ -96,6 +94,10 @@ final class LspExtension implements AlteriOneExtension {
   void register(ExtensionContext ctx) {
     _host = ctx.host;
     _plans = LspPlanStore();
+    final block = ctx.config('lsp');
+    _servers = block is Map
+        ? parseLspServers(block.cast<String, Object?>())
+        : const <LspServerConfig>[];
     if (_servers.isEmpty) return;
 
     ctx.tool(

@@ -64,6 +64,18 @@ lsp:
 
 **Tests.** A fake LSP server covers the protocol: cancellation, positions, encodings, and crashes. The real `dart language-server` on a small project runs in e2e (on a schedule). A test covers a stale `plan_id`.
 
+**Configuration surface (implemented, M7 Step 7).** The `lsp.servers` block is parsed and validated by the daemon (`LspConfigLoader`, section 14.3) and delivered to the extension through `ExtensionContext.config('lsp')` (ADR-0034). Each server entry (`lsp.servers.<id>`) accepts:
+
+- `command`: the executable and its arguments as a single argv list, required and non-empty. The model can neither choose a server nor change its command or environment.
+- `languages`: the language identifiers the server handles, for example `[dart]`.
+- `root_markers`: files that mark a directory as a project root, for example `[pubspec.yaml]`.
+- `permissions`: the grants the server needs, including the `process:<id>` grant to start its process.
+- `env_allow`: environment variable **names only**; each value is resolved host-side from `${env:...}` and gated by `host.secret:<NAME>`, and every name must be a subset of the server's `host.secret` grants (a name without a matching grant is rejected).
+- `start`: `on_demand` (start on the first request in a workspace).
+- `idle_shutdown`: how long an idle server stays up before it is shut down, for example `10m`; omit to keep it running until the daemon stops.
+
+An unknown key is rejected (fail-closed). No `${env:...}` substitution happens at parse time: `env_allow` names are preserved literally and the host resolves them from the secret store when it spawns the server (section 28.1, ADR-0033).
+
 ## 28.3 MCP: external tool servers
 
 Purpose: connect external MCP servers as tools. This is a bridge to the MCP ecosystem that gives external servers no trust in the core.

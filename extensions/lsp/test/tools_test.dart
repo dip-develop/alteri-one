@@ -207,10 +207,12 @@ int _indexOf(List<int> haystack, int start, List<int> needle) {
 
 /// An [ExtensionContext] that records registered tools and exposes [host].
 final class _FakeContext implements ExtensionContext {
-  new(this.host);
+  new(this.host, {Object? lspBlock = defaultLspBlock}) : _lsp = lspBlock;
 
   @override
   final HostClient host;
+
+  final Object? _lsp;
 
   final Map<String, ToolSpec> specs = <String, ToolSpec>{};
   final Map<String, ToolHandler> tools = <String, ToolHandler>{};
@@ -228,8 +230,19 @@ final class _FakeContext implements ExtensionContext {
   void provideMemoryBackend(MemoryBackendHandle backend) {}
 
   @override
-  Object? config(String block) => null;
+  Object? config(String block) => block == 'lsp' ? _lsp : null;
 }
+
+const defaultLspBlock = <String, Object?>{
+  'servers': <String, Object?>{
+    'dart': <String, Object?>{
+      'command': <String>['dart', 'language-server'],
+      'languages': <String>['dart'],
+      'root_markers': <String>['pubspec.yaml'],
+      'permissions': <String>['process:dart'],
+    },
+  },
+};
 
 /// A responder that answers the LSP handshake and a fixed reply for [method].
 Object? Function(Map<String, Object?>) _responder({
@@ -256,15 +269,9 @@ Object? Function(Map<String, Object?>) _responder({
   };
 }
 
-const _config = LspServerConfig(
-  id: 'dart',
-  command: ['dart', 'language-server'],
-  languages: ['dart'],
-);
-
 void main() {
   LspExtension build(_FakeLspHost host, _FakeContext ctx) {
-    final ext = LspExtension(servers: [_config], root: '/ws');
+    final ext = LspExtension(root: '/ws');
     ext.register(ctx);
     return ext;
   }
@@ -308,6 +315,17 @@ void main() {
         expect(ctx.specs['lsp__apply_edit']!.risk, Risk.write);
       },
     );
+
+    test('registers no tools when the lsp block is absent', () async {
+      final host = _FakeLspHost(respond: _responder(method: 'x', result: null));
+      final ctx = _FakeContext(host, lspBlock: null);
+      final ext = LspExtension(root: '/ws');
+      ext.register(ctx);
+      addTearDown(ext.close);
+
+      expect(ctx.specs, isEmpty);
+      expect(ctx.tools, isEmpty);
+    });
   });
 
   group('read-only tools', () {

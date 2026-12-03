@@ -74,18 +74,27 @@ final class LspServerConfig {
   }
 }
 
-/// Parses the `lsp.servers` configuration block into immutable
-/// [LspServerConfig] values (docs/spec/integrations-lsp-mcp.md §28.2).
+/// Parses the `lsp` configuration block delivered by the host into immutable
+/// [LspServerConfig] values (docs/spec/integrations-lsp-mcp.md §28.2; M7 Step
+/// 7).
 ///
-/// The block is a map of server id to its settings. Unknown keys are rejected
+/// The block is the validated JSON map the host delivers through
+/// `ExtensionContext.config('lsp')`: `{'servers': {id: {...}}}`. A block
+/// without a `servers` entry yields an empty list. Unknown keys are rejected
 /// (fail-closed) so a typo does not silently disable a setting. A server
 /// without a `command` is rejected: the model must never supply the command.
 List<LspServerConfig> parseLspServers(Map<String, Object?> block) {
-  final servers = <LspServerConfig>[];
-  for (final entry in block.entries) {
-    servers.add(_parseServer(entry.key, entry.value));
+  final servers = block['servers'];
+  if (servers == null) return const [];
+  if (servers is! Map) {
+    throw const FormatException('lsp.servers must be a map');
   }
-  return servers;
+  final result = <LspServerConfig>[];
+  final entries = servers.cast<String, Object?>();
+  for (final MapEntry(key: id, value: entry) in entries.entries) {
+    result.add(_parseServer(id, entry));
+  }
+  return result;
 }
 
 LspServerConfig _parseServer(String id, Object? value) {
