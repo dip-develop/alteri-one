@@ -1,7 +1,7 @@
 name: alteri_one_ext_lsp
 description: >-
   LSP client and code-navigation tools for AlteriOne task mode.
-version: 0.2.0
+version: 0.3.0
 homepage: https://alteri.one
 repository: https://github.com/dip-develop/alteri-one
 issue_tracker: https://github.com/dip-develop/alteri-one/issues
@@ -15,6 +15,6 @@ topics:
 resolution: workspace
 dependencies:
   alteri_one_contracts: ^0.6.0
-  alteri_one_sdk: ^0.6.0
+  alteri_one_sdk: ^0.7.0
 dev_dependencies:
   test: ^1.33.0

@@ -4,6 +4,16 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.7.0
+
+- Add `ExtensionContext.workspaceRoot()`: returns the current run's workspace
+  root, or `null` outside a task run (a chat run, or before any run exists)
+  (M7 Step 8; owner-approved Option A). The built-in `BuiltInExtensionContext`
+  resolves it from the ambient `RunHostScope`; the loaded `_Context` returns
+  `null` (fail-closed) because the AOT module is registered before any run and
+  the frame protocol carries no root. **Additive change** for
+  `ExtensionContext` implementers (a default is not possible on an interface).
+
 ## 0.6.0
 
 - Add `ExtensionContext.config(String block)`: returns the validated JSON map the

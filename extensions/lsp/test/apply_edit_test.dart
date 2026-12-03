@@ -225,6 +225,9 @@ final class _FakeContext implements ExtensionContext {
   void provideMemoryBackend(MemoryBackendHandle backend) {}
 
   @override
+  String? workspaceRoot() => '/ws';
+
+  @override
   Object? config(String block) => block == 'lsp' ? _lspBlock : null;
 }
 
@@ -279,7 +282,7 @@ void main() {
   }
 
   LspExtension build(_FakeLspHost host, _FakeContext ctx) {
-    final ext = LspExtension(root: '/ws');
+    final ext = LspExtension();
     ext.register(ctx);
     return ext;
   }

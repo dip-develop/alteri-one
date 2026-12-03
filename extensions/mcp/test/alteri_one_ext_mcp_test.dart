@@ -264,6 +264,9 @@ final class _FakeContext implements ExtensionContext {
   void provideMemoryBackend(MemoryBackendHandle backend) {}
 
   @override
+  String? workspaceRoot() => null;
+
+  @override
   Object? config(String block) => null;
 }
 

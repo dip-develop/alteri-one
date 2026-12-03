@@ -140,7 +140,9 @@ The command `alterione build distributions/home` (in `runtime/bin`, ADR-0025):
 4. Compiles the binary (`dart build cli`, with `dart compile exe` as the T11 fallback where `dart build cli` is unavailable).
 5. Compiles the loaded extensions to AOT and signs them (`tools/signing`, ADR-0026).
 
-The `minimal` build contains only chat and no extensions. The `official` build ships the built-in `workspace`, `memory_hive`, `weather` (a reference example), and `mcp` (re-enabled in M8 Step 12); `lsp` is commented out of `official` (M7 scaffold). The `workspace` extension shipped in M6 (section 29.1; [ADR-0030](../adr/0030-host-call-channel.md)).
+The `minimal` build contains only chat and no extensions. The `official` build ships the built-in `workspace`, `memory_hive`, `weather` (a reference example), `mcp` (re-enabled in M8 Step 12), and `lsp` (M7 Step 8; [ADR-0035](../adr/0035-run-scoped-workspace-root-accessor.md)). The `workspace` extension shipped in M6 (section 29.1; [ADR-0030](../adr/0030-host-call-channel.md)).
+
+`ExtensionContext` also exposes `workspaceRoot()` ([ADR-0035](../adr/0035-run-scoped-workspace-root-accessor.md)): it returns the current run's workspace root, or `null` outside a task run. The built-in context resolves it from the ambient `RunHostScope` (ADR-0030); the loaded context returns `null` (fail-closed). A built-in extension with a non-const constructor (for example `McpExtension`, `LspExtension`) is registered by the generated `bin/main.dart` without `const`.
 
 `alterione doctor` compares the binary's contents with its `distribution.yaml` and reports any mismatch.
 
