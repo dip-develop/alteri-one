@@ -11,6 +11,8 @@ All notable changes are documented here. The format follows
   when advertised), `didOpen`/`didChange`/`didClose` document synchronization
   from disk, `shutdown`/`exit`, idle shutdown, and crash backoff to `stopped`
   after three crashes. Add the `lsp.servers` config parser (`LspServerConfig`).
+  `LspExtension` reads its servers through `ExtensionContext.config('lsp')` in
+  `register`; the constructor no longer takes `servers`.
 - Register the read-only tools `lsp__diagnostics`, `lsp__definition`,
   `lsp__references`, `lsp__hover`, `lsp__symbols` (risk `read`,
   `untrustedOutput: true`) and `lsp__rename_plan` / `lsp__code_actions` (risk

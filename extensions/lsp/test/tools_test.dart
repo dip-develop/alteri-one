@@ -326,6 +326,35 @@ void main() {
       expect(ctx.specs, isEmpty);
       expect(ctx.tools, isEmpty);
     });
+
+    test('registers no tools when the servers block is empty', () async {
+      final host = _FakeLspHost(respond: _responder(method: 'x', result: null));
+      final ctx = _FakeContext(
+        host,
+        lspBlock: <String, Object?>{'servers': <String, Object?>{}},
+      );
+      final ext = LspExtension(root: '/ws');
+      ext.register(ctx);
+      addTearDown(ext.close);
+
+      expect(ctx.specs, isEmpty);
+      expect(ctx.tools, isEmpty);
+    });
+  });
+
+  group('parseLspServers', () {
+    test('throws when the servers value is not a map', () {
+      expect(
+        () => parseLspServers(<String, Object?>{'servers': 'nope'}),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'lsp.servers must be a map',
+          ),
+        ),
+      );
+    });
   });
 
   group('read-only tools', () {
