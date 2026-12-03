@@ -86,7 +86,7 @@ void main() {
   });
 
   test(
-    'official build names the built-in extensions incl. mcp, not lsp',
+    'official build names the built-in extensions incl. mcp and lsp',
     () async {
       final out = StringBuffer();
       final code = await runBuild(
@@ -106,13 +106,18 @@ void main() {
       expect(main, contains('alteri_one_ext_memory_hive'));
       expect(main, contains('alteri_one_ext_workspace'));
       expect(main, contains('alteri_one_ext_mcp'));
+      expect(main, contains('alteri_one_ext_lsp'));
       // Option B: built-ins are registered through the closure, not a context
       // the generated file constructs.
       expect(main, contains('registerBuiltIns'));
       expect(main, isNot(contains('BuiltInExtensionContext')));
-      // lsp is deferred (commented out of distribution.yaml), so the official
-      // build must not name it. mcp is enabled (M8 Step 12).
-      expect(main, isNot(contains('alteri_one_ext_lsp')));
+      // The generated registration must not be `const`: `McpExtension` and
+      // `LspExtension` have non-const constructors, so a `const` here would
+      // make the official main.dart fail to compile (M7 Step 8).
+      expect(main, contains('McpExtension().register(ctx)'));
+      expect(main, contains('LspExtension().register(ctx)'));
+      expect(main, isNot(contains('const McpExtension')));
+      expect(main, isNot(contains('const LspExtension')));
     },
   );
 
@@ -170,6 +175,27 @@ void main() {
     final err = StringBuffer();
     final code = await runBuild(
       <String>['distributions/minimal'],
+      root: root.path,
+      workspaceRoot: repoRoot,
+      out: out,
+      err: err,
+      compile: compile,
+    );
+    expect(code, ExitCode.success, reason: err.toString());
+    if (compile) {
+      expect(out.toString(), contains('compiling for linux'));
+    }
+  }, skip: compileEnabled() ? false : null);
+
+  // The official build carries built-in extensions with non-const constructors
+  // (`McpExtension`, `LspExtension`); compiling it catches a regression to a
+  // `const` registration in the generated main.dart (M7 Step 8).
+  test('full build compiles a runnable official binary (T11)', () async {
+    final compile = Platform.environment['ALTERIONE_BUILD_COMPILE'] == '1';
+    final out = StringBuffer();
+    final err = StringBuffer();
+    final code = await runBuild(
+      <String>['distributions/official'],
       root: root.path,
       workspaceRoot: repoRoot,
       out: out,

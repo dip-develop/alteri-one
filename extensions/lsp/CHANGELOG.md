@@ -6,11 +6,12 @@ All notable changes are documented here. The format follows
 
 ## 0.3.0
 
-- `LspExtension` now has a `const` no-arg constructor: the workspace root is no
+- `LspExtension` now has a non-const no-arg constructor: the workspace root is no
   longer constructor-supplied but read lazily per call from
   `ExtensionContext.workspaceRoot()` (M7 Step 8; requires `alteri_one_sdk`
-  0.7.0). A single const instance serves every run, and a tool call outside a
-  run with a root throws rather than guessing one.
+  0.7.0). The mutable per-registration engine is a `final` field, so Dart forbids
+  a `const` constructor; a single instance still serves every run, and a tool
+  call outside a run with a root throws rather than guessing one.
 
 ## Unreleased
 

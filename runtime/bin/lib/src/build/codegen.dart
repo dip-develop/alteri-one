@@ -133,7 +133,11 @@ String generateMain({
     ..writeln('    providers: providers,')
     ..writeln('    registerBuiltIns: (ctx) {');
   for (final BuiltInExtension extension in builtInExtensions) {
-    buffer.writeln('      const ${extension.extensionClass}().register(ctx);');
+    // No `const`: a built-in extension may have a non-const constructor (for
+    // example `McpExtension` and `LspExtension`, which hold a mutable engine),
+    // and `const` here would make the generated official main.dart fail to
+    // compile (M7 Step 8).
+    buffer.writeln('      ${extension.extensionClass}().register(ctx);');
   }
   buffer
     ..writeln('    },')
