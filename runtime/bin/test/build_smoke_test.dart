@@ -85,32 +85,36 @@ void main() {
     expect(source, isNot(contains('alteri_one_ext_')));
   });
 
-  test('official build names the built-in extensions, not lsp/mcp', () async {
-    final out = StringBuffer();
-    final code = await runBuild(
-      <String>['distributions/official'],
-      root: root.path,
-      workspaceRoot: repoRoot,
-      out: out,
-      err: StringBuffer(),
-      compile: false,
-    );
-    expect(code, ExitCode.success);
+  test(
+    'official build names the built-in extensions incl. mcp, not lsp',
+    () async {
+      final out = StringBuffer();
+      final code = await runBuild(
+        <String>['distributions/official'],
+        root: root.path,
+        workspaceRoot: repoRoot,
+        out: out,
+        err: StringBuffer(),
+        compile: false,
+      );
+      expect(code, ExitCode.success);
 
-    final main = File('${root.path}/build/distributions/official/bin/main.dart')
-        .readAsStringSync();
-    expect(main, contains('alteri_one_ext_weather'));
-    expect(main, contains('alteri_one_ext_memory_hive'));
-    expect(main, contains('alteri_one_ext_workspace'));
-    // Option B: built-ins are registered through the closure, not a context
-    // the generated file constructs.
-    expect(main, contains('registerBuiltIns'));
-    expect(main, isNot(contains('BuiltInExtensionContext')));
-    // lsp and mcp are deferred (commented out of distribution.yaml), so the
-    // official build must not name them.
-    expect(main, isNot(contains('alteri_one_ext_lsp')));
-    expect(main, isNot(contains('alteri_one_ext_mcp')));
-  });
+      final main = File(
+        '${root.path}/build/distributions/official/bin/main.dart',
+      ).readAsStringSync();
+      expect(main, contains('alteri_one_ext_weather'));
+      expect(main, contains('alteri_one_ext_memory_hive'));
+      expect(main, contains('alteri_one_ext_workspace'));
+      expect(main, contains('alteri_one_ext_mcp'));
+      // Option B: built-ins are registered through the closure, not a context
+      // the generated file constructs.
+      expect(main, contains('registerBuiltIns'));
+      expect(main, isNot(contains('BuiltInExtensionContext')));
+      // lsp is deferred (commented out of distribution.yaml), so the official
+      // build must not name it. mcp is enabled (M8 Step 12).
+      expect(main, isNot(contains('alteri_one_ext_lsp')));
+    },
+  );
 
   test('an unknown key is rejected', () async {
     final dir = await Directory('${root.path}/distributions/bad').create();
