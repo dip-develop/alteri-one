@@ -138,7 +138,7 @@ void main() {
         'language-server',
       ]);
       expect((dart as Map<String, Object?>)['languages'], ['dart']);
-      expect((dart as Map<String, Object?>)['permissions'], ['process:dart']);
+      expect(dart['permissions'], ['process:dart']);
     },
   );
 }
