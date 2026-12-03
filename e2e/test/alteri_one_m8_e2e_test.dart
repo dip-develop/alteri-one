@@ -172,7 +172,7 @@ void main() {
         isFalse,
         reason: 'denied MCP tool tainted the run',
       );
-    });
+    }, timeout: const Timeout(Duration(seconds: 30)));
   });
 }
 
@@ -193,7 +193,7 @@ Future<_Rig> _start({bool denyExternal = false}) async {
     '    fake:\n'
     '      transport: stdio\n'
     '      command:\n'
-    "        - '${Platform.resolvedExecutable}'\n"
+    "        - '${_resolveDart()}'\n"
     "        - '${_fixturePath()}'\n"
     '        - --legacy\n'
     '      permissions:\n'
@@ -401,6 +401,21 @@ final class _LazyJournal implements JournalPort {
   @override
   Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) =>
       _inner().hostEffectsForRun(runId);
+}
+
+/// Resolves the `dart` executable used to spawn the fake MCP server.
+///
+/// The e2e must run under `dart test` in CI. The fallback chain keeps
+/// `flutter test` working too, where [Platform.resolvedExecutable] points at
+/// the Flutter test runner rather than the Dart VM.
+String _resolveDart() {
+  final resolved = Platform.resolvedExecutable;
+  if (resolved.isNotEmpty && File(resolved).existsSync()) return resolved;
+  const candidates = ['/opt/dart-sdk/bin/dart', 'dart'];
+  for (final candidate in candidates) {
+    if (candidate == 'dart' || File(candidate).existsSync()) return candidate;
+  }
+  return 'dart';
 }
 
 /// The absolute path of the fake MCP server fixture.
