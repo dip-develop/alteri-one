@@ -49,7 +49,10 @@ The two modes differ only in transport, never in shape:
 single instance serves every run and each tool call resolves the root of the run
 it executes in. Its constructor is a non-const no-arg constructor: the mutable
 per-registration engine is a `final` field, and Dart forbids a `const`
-constructor on a class with a non-const-initialized field.
+constructor on a class with a non-const-initialized field. The `lsp` configuration
+block the extension reads at registration is delivered by the host through
+`ctx.config('lsp')` as described in
+[ADR-0034](0034-extension-configuration-delivery.md).
 
 The build code generator no longer emits `const` before a built-in extension's
 constructor: it emits `${ExtensionClass}().register(ctx)`. This fixes the latent

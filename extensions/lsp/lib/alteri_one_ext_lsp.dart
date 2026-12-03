@@ -39,19 +39,9 @@ export 'src/workspace_edit.dart';
 /// in a workspace; the extension holds one [LspServer] per configured server and
 /// one [LspPlanStore] for the run.
 final class LspExtension implements AlteriOneExtension {
-  /// Creates the extension.
-  ///
-  /// The servers come from the `lsp` configuration block the host delivers
-  /// through `ctx.config('lsp')` at [register] time (M7 Step 7). The workspace
-  /// root is read lazily per call from `ctx.workspaceRoot()` (M7 Step 8): it is
-  /// run-scoped, so a single instance serves every run and each tool call
-  /// resolves the root of the run it executes in. An absent or empty block
-  /// registers no tools.
-  ///
-  /// The constructor is not `const`: the mutable per-registration engine is a
-  /// `final` field, and Dart forbids a `const` constructor on a class with a
-  /// non-const-initialized field. The instance is still a thin, reusable handle
-  /// with no run-scoped state of its own.
+  /// Creates the extension. The instance is reusable across runs, not `const`:
+  /// the mutable per-registration engine is a `final` field, and Dart forbids a
+  /// `const` constructor on a class with a non-const-initialized field.
   new({LspStateSink? onState}) : _runtime = _Runtime(onState);
 
   final _Runtime _runtime;
@@ -64,12 +54,12 @@ final class LspExtension implements AlteriOneExtension {
   Future<void> close() => _runtime.close();
 }
 
-/// The stateful engine behind a const [LspExtension].
+/// The stateful engine behind a reusable [LspExtension].
 ///
 /// Created once in [register]; it holds the registration context, the live
 /// servers, and the plan store. The run-scoped root is not stored: it is read
-/// per call from [ExtensionContext.workspaceRoot] so one engine serves a const
-/// extension across runs (M7 Step 8).
+/// per call from [ExtensionContext.workspaceRoot] so one engine serves a
+/// reusable extension across runs (M7 Step 8).
 final class _Runtime {
   new(this._onState);
 
@@ -80,6 +70,7 @@ final class _Runtime {
   LspPlanStore? _plans;
   List<LspServerConfig> _servers = const <LspServerConfig>[];
   final Map<String, LspServer> _live = <String, LspServer>{};
+  String? _liveRoot;
 
   /// The current run's workspace root, resolved lazily. Throws when called
   /// outside a run that has a root.
@@ -88,6 +79,13 @@ final class _Runtime {
 
   /// The server for [id], starting it on first use.
   LspServer _server(String id) {
+    // A cached server bakes the root it started with; drop the cache when the
+    // run's root changes so a later run never reuses the previous run's server.
+    final root = _root;
+    if (_liveRoot != root) {
+      _live.clear();
+      _liveRoot = root;
+    }
     final existing = _live[id];
     if (existing != null) return existing;
     final config = _configFor(id);
@@ -98,7 +96,7 @@ final class _Runtime {
     final server = LspServer(
       config: config,
       host: host,
-      root: _root,
+      root: root,
       onState: _onState,
     );
     _live[id] = server;

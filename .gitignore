@@ -6,6 +6,9 @@ pubspec.lock
 *.js.map
 .packages
 /build/
+build/
+# Keep the hand-written source tree that happens to live under a `build` dir.
+!runtime/bin/lib/src/build/
 pubspec_overrides_bak.yaml
 
 # Flutter
