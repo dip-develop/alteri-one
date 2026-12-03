@@ -116,6 +116,9 @@ final class _RecordingContext implements ExtensionContext {
       memoryBackends.add(backend);
 
   @override
+  String? workspaceRoot() => null;
+
+  @override
   Object? config(String block) => null;
 }
 

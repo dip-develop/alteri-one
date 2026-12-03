@@ -180,6 +180,13 @@ final class _Context implements ExtensionContext {
   @override
   Object? config(String block) => _runtime._config[block];
 
+  // Loaded extensions have no per-run workspace root in the MVP: the AOT
+  // module is registered before any run and the frame protocol carries no
+  // root. Return null (fail-closed) so a loaded LSP extension refuses rather
+  // than guessing a root.
+  @override
+  String? workspaceRoot() => null;
+
   @override
   HostClient get host => _runtime._host;
 }

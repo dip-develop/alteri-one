@@ -78,6 +78,9 @@ final class BuiltInExtensionContext implements ExtensionContext {
 
   @override
   Object? config(String block) => _blocks[block];
+
+  @override
+  String? workspaceRoot() => RunHostScope.current?.root;
 }
 
 /// A [HostClient] that calls the core [HostApi] directly, with no frame

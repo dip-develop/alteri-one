@@ -39,22 +39,52 @@ export 'src/workspace_edit.dart';
 /// in a workspace; the extension holds one [LspServer] per configured server and
 /// one [LspPlanStore] for the run.
 final class LspExtension implements AlteriOneExtension {
-  /// Creates the extension rooted at [root].
+  /// Creates the extension.
   ///
   /// The servers come from the `lsp` configuration block the host delivers
-  /// through `ctx.config('lsp')` at [register] time (M7 Step 7). The root stays
-  /// constructor-supplied: it is run-scoped and resolved by the composition
-  /// root. An absent or empty block registers no tools.
-  new({required this._root, this._onState});
+  /// through `ctx.config('lsp')` at [register] time (M7 Step 7). The workspace
+  /// root is read lazily per call from `ctx.workspaceRoot()` (M7 Step 8): it is
+  /// run-scoped, so a single instance serves every run and each tool call
+  /// resolves the root of the run it executes in. An absent or empty block
+  /// registers no tools.
+  ///
+  /// The constructor is not `const`: the mutable per-registration engine is a
+  /// `final` field, and Dart forbids a `const` constructor on a class with a
+  /// non-const-initialized field. The instance is still a thin, reusable handle
+  /// with no run-scoped state of its own.
+  new({LspStateSink? onState}) : _runtime = _Runtime(onState);
 
-  final String _root;
+  final _Runtime _runtime;
+
+  @override
+  void register(ExtensionContext ctx) => _runtime.register(ctx);
+
+  /// Closes every live server. The host calls this when the extension is
+  /// drained or the daemon stops (ADR-0033).
+  Future<void> close() => _runtime.close();
+}
+
+/// The stateful engine behind a const [LspExtension].
+///
+/// Created once in [register]; it holds the registration context, the live
+/// servers, and the plan store. The run-scoped root is not stored: it is read
+/// per call from [ExtensionContext.workspaceRoot] so one engine serves a const
+/// extension across runs (M7 Step 8).
+final class _Runtime {
+  new(this._onState);
+
   final LspStateSink? _onState;
 
-  List<LspServerConfig> _servers = const <LspServerConfig>[];
-
-  final Map<String, LspServer> _live = <String, LspServer>{};
-  LspPlanStore? _plans;
+  ExtensionContext? _ctx;
   HostClient? _host;
+  LspPlanStore? _plans;
+  List<LspServerConfig> _servers = const <LspServerConfig>[];
+  final Map<String, LspServer> _live = <String, LspServer>{};
+
+  /// The current run's workspace root, resolved lazily. Throws when called
+  /// outside a run that has a root.
+  String get _root =>
+      _ctx?.workspaceRoot() ?? (throw StateError('no workspace root'));
 
   /// The server for [id], starting it on first use.
   LspServer _server(String id) {
@@ -90,8 +120,8 @@ final class LspExtension implements AlteriOneExtension {
     return _server(_servers.first.id);
   }
 
-  @override
   void register(ExtensionContext ctx) {
+    _ctx = ctx;
     _host = ctx.host;
     _plans = LspPlanStore();
     final block = ctx.config('lsp');
@@ -177,8 +207,7 @@ final class LspExtension implements AlteriOneExtension {
     );
   }
 
-  /// Closes every live server. The host calls this when the extension is
-  /// drained or the daemon stops (ADR-0033).
+  /// Closes every live server.
   Future<void> close() async {
     for (final server in _live.values) {
       try {

@@ -207,12 +207,14 @@ int _indexOf(List<int> haystack, int start, List<int> needle) {
 
 /// An [ExtensionContext] that records registered tools and exposes [host].
 final class _FakeContext implements ExtensionContext {
-  new(this.host, {Object? lspBlock = defaultLspBlock}) : _lsp = lspBlock;
+  new(this.host, {Object? lspBlock = defaultLspBlock, this._root = '/ws'})
+    : _lsp = lspBlock;
 
   @override
   final HostClient host;
 
   final Object? _lsp;
+  final String? _root;
 
   final Map<String, ToolSpec> specs = <String, ToolSpec>{};
   final Map<String, ToolHandler> tools = <String, ToolHandler>{};
@@ -228,6 +230,9 @@ final class _FakeContext implements ExtensionContext {
 
   @override
   void provideMemoryBackend(MemoryBackendHandle backend) {}
+
+  @override
+  String? workspaceRoot() => _root;
 
   @override
   Object? config(String block) => block == 'lsp' ? _lsp : null;
@@ -271,7 +276,7 @@ Object? Function(Map<String, Object?>) _responder({
 
 void main() {
   LspExtension build(_FakeLspHost host, _FakeContext ctx) {
-    final ext = LspExtension(root: '/ws');
+    final ext = LspExtension();
     ext.register(ctx);
     return ext;
   }
@@ -319,7 +324,7 @@ void main() {
     test('registers no tools when the lsp block is absent', () async {
       final host = _FakeLspHost(respond: _responder(method: 'x', result: null));
       final ctx = _FakeContext(host, lspBlock: null);
-      final ext = LspExtension(root: '/ws');
+      final ext = LspExtension();
       ext.register(ctx);
       addTearDown(ext.close);
 
@@ -333,12 +338,39 @@ void main() {
         host,
         lspBlock: <String, Object?>{'servers': <String, Object?>{}},
       );
-      final ext = LspExtension(root: '/ws');
+      final ext = LspExtension();
       ext.register(ctx);
       addTearDown(ext.close);
 
       expect(ctx.specs, isEmpty);
       expect(ctx.tools, isEmpty);
+    });
+  });
+
+  group('workspace root', () {
+    test('a tool call throws when the run has no workspace root', () async {
+      final host = _FakeLspHost(respond: _responder(method: 'x', result: null));
+      // A context whose workspaceRoot() is null (a chat run, or before any
+      // run): the extension must fail closed rather than guess a root.
+      final ctx = _FakeContext(host, root: null);
+      final ext = LspExtension();
+      ext.register(ctx);
+      addTearDown(ext.close);
+
+      expect(
+        () => ctx.tools['lsp__definition']!({
+          'path': '/ws/main.dart',
+          'line': 0,
+          'character': 0,
+        }),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'no workspace root',
+          ),
+        ),
+      );
     });
   });
 

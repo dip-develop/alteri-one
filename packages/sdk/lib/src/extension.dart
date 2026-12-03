@@ -61,6 +61,10 @@ abstract interface class ExtensionContext {
   /// context constructor.
   Object? config(String block);
 
+  /// The current run's workspace root, or `null` outside a task run (a chat
+  /// run, or before any run exists).
+  String? workspaceRoot();
+
   /// The host-call surface (docs/spec/extensions.md, section 11.7; ADR-0030).
   HostClient get host;
 }
