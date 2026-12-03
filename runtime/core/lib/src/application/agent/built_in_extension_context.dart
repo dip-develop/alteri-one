@@ -30,13 +30,23 @@ import 'tool_set.dart';
 /// enters [RunHostScope.run]) the scope is absent and every call is refused
 /// (fail-closed).
 final class BuiltInExtensionContext implements ExtensionContext {
-  /// Creates an empty context with the given [host], or a run-scoped one.
-  new({HostClient? host}) : _host = host ?? _ScopedHostClient();
+  /// Creates an empty context with the given [host] and configuration [blocks],
+  /// or a run-scoped one.
+  ///
+  /// [blocks] maps a configuration block name (for example `mcp`) to its
+  /// validated JSON map; the composition root builds this context after
+  /// `Daemon.load` and the daemon injects the parsed blocks, so a built-in
+  /// extension reads its own block through [config] (M8 Step 4; Option B). The
+  /// maps are JSON-native only; core objects never reach the extension.
+  new({HostClient? host, Map<String, Object?> blocks = const {}})
+    : _host = host ?? _ScopedHostClient(),
+      _blocks = Map.unmodifiable(blocks);
 
   final List<_BuiltInTool> _tools = <_BuiltInTool>[];
   final Map<StateTopic, OnEvent> _observers = <StateTopic, OnEvent>{};
   final List<MemoryBackendHandle> _memoryBackends = <MemoryBackendHandle>[];
   final HostClient _host;
+  final Map<String, Object?> _blocks;
 
   /// The tools registered so far, as a registry the daemon can serve.
   ToolRegistry get registry => _BuiltInToolRegistry(_tools);
@@ -65,6 +75,9 @@ final class BuiltInExtensionContext implements ExtensionContext {
   void provideMemoryBackend(MemoryBackendHandle backend) {
     _memoryBackends.add(backend);
   }
+
+  @override
+  Object? config(String block) => _blocks[block];
 }
 
 /// A [HostClient] that calls the core [HostApi] directly, with no frame

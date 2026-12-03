@@ -6,6 +6,13 @@ All notable changes are documented here. The format follows
 
 ## 0.3.0
 
+- Read the server list from the host-delivered `mcp` configuration block
+  (M8 Step 4; Option B): `McpExtension` no longer takes `servers` at
+  construction; it parses its own block through `ExtensionContext.config('mcp')`
+  in `register`, so the same source runs built-in and loaded. Add
+  `parseMcpServers`, which parses the block JSON into `McpServerConfig` values
+  and rejects an unknown key, a missing `command`/`url`, or an override that
+  lowers the default risk (fail-closed).
 - Enforce `env_allow` for spawned stdio servers (M8 Step 7): the child
   environment contains only the allowlisted names, each resolved host-side from
   `${env:...}` and gated by `host.secret:<NAME>`; an unlisted variable is never

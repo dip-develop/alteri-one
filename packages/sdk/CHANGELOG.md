@@ -6,6 +6,17 @@ All notable changes are documented here. The format follows
 
 ## 0.6.0
 
+- Add `ExtensionContext.config(String block)`: returns the validated JSON map the
+  host delivered for a configuration block (for example `mcp`), or `null` when
+  the host sent none (M8 Step 4; Option B). In loaded mode the host delivers the
+  block in a `config` frame after the `hello` handshake, before `register` runs;
+  in built-in mode the build entry point passes the map to the context
+  constructor. `runExtension` now defers `register` until the first non-`config`
+  frame so an extension reads its configuration in `register`; an older host that
+  sends no `config` frame still registers on the first `call`. **Additive
+  change** for `ExtensionContext` implementers (a default is not possible on an
+  interface); the built-in `BuiltInExtensionContext` implements it. Requires
+  `alteri_one_contracts` 0.6.0.
 - Add `artifactStore` to the public `HostClient` interface: it stores binary
   content as an immutable, content-addressed artifact and returns its
   `{sha256, size}` reference (docs/spec/storage.md, section 15.6). **Breaking

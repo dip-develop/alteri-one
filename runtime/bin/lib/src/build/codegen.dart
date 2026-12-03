@@ -6,10 +6,11 @@
 ///
 /// The generated `bin/main.dart` is the only place the built-in extensions and
 /// the providers are named: it imports each `built_in` extension package and
-/// each provider package, calls the extension's `register(ctx)` against a
-/// [BuiltInExtensionContext], and hands the collected registry and providers to
-/// `runAlteriOne`. Runtime-load extensions are listed in the generated pubspec
-/// and never imported, so the binary does not carry their code.
+/// each provider package, and hands a `registerBuiltIns` closure to
+/// `runAlteriOne` that calls each extension's `register(ctx)` against the
+/// [BuiltInExtensionContext] the composition root builds after `Daemon.load`
+/// (M8 Step 4; Option B). Runtime-load extensions are listed in the generated
+/// pubspec and never imported, so the binary does not carry their code.
 library;
 
 import 'package:alteri_one_core/alteri_one_core.dart';
@@ -76,6 +77,14 @@ String generatePubspec({
 /// packages, each with the [ProviderClass] instantiated. The generated code is
 /// the composition root of the build: it names every built-in extension and
 /// provider, and nothing else does.
+///
+/// The built-in extensions are registered through the `registerBuiltIns`
+/// closure `runAlteriOne` invokes with a [BuiltInExtensionContext] the
+/// composition root builds after `Daemon.load` (M8 Step 4; Option B): the
+/// daemon injects the validated configuration blocks (for example `mcp`) into
+/// that context, so a built-in extension reads its own block through
+/// `ExtensionContext.config`. The generated file never constructs the context
+/// itself and never names a configuration block.
 String generateMain({
   required List<BuiltInExtension> builtInExtensions,
   required List<Provider> providers,
@@ -108,30 +117,26 @@ String generateMain({
     // reaches the real HostApi in production without the composition root
     // naming a host at load time (ADR-0030). A run outside a task workspace
     // leaves the scope absent and the host fail-closed.
-    ..writeln('  final context = BuiltInExtensionContext();');
-  for (final BuiltInExtension extension in builtInExtensions) {
-    buffer.writeln('  const ${extension.extensionClass}().register(context);');
-  }
-  if (providers.isNotEmpty) {
-    buffer.writeln('  final providers = <ModelProvider>[');
-    for (final Provider provider in providers) {
-      buffer.writeln('    const ${provider.providerClass}(),');
-    }
-    buffer.writeln('  ];');
-  } else {
-    buffer.writeln('  const providers = <ModelProvider>[];');
+    //
+    // The daemon builds the [BuiltInExtensionContext] after `Daemon.load`,
+    // injects the validated configuration blocks (for example `mcp`), and
+    // passes it to `registerBuiltIns` (M8 Step 4; Option B), so a built-in
+    // extension reads its own block via `ExtensionContext.config`.
+    ..writeln('  final providers = <ModelProvider>[');
+  for (final Provider provider in providers) {
+    buffer.writeln('    const ${provider.providerClass}(),');
   }
   buffer
+    ..writeln('  ];')
     ..writeln('  exitCode = await runAlteriOne(')
     ..writeln('    args,')
     ..writeln('    providers: providers,')
-    ..writeln('    toolRegistry: context.registry,')
-    // Built-in memory backends flow to the core MemoryBackendRegistry through
-    // the same registerFromHandle path as loaded extensions. The handle->Port
-    // resolver is the composition root's job (only this generated file names
-    // both the extension and the core); it stays null (fail-closed) until the
-    // per-extension adapter lands (docs/plan/M5.md Step 14).
-    ..writeln('    memoryBackends: context.memoryBackends,')
+    ..writeln('    registerBuiltIns: (ctx) {');
+  for (final BuiltInExtension extension in builtInExtensions) {
+    buffer.writeln('      const ${extension.extensionClass}().register(ctx);');
+  }
+  buffer
+    ..writeln('    },')
     ..writeln('  );')
     ..writeln('}');
   return buffer.toString();

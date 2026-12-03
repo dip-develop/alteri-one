@@ -81,6 +81,7 @@ final class IsolateExtensionTransport implements ExtensionTransport {
   Future<LoadedExtension> spawn({
     required Uri uri,
     required Duration handshakeTimeout,
+    Map<String, Object?> configBlocks = const {},
   }) async {
     final replies = ReceivePort();
     final onExit = ReceivePort();
@@ -107,6 +108,7 @@ final class IsolateExtensionTransport implements ExtensionTransport {
       verifier: verifier,
       uri: uri,
       approvals: approvals,
+      configBlocks: configBlocks,
     );
     try {
       await loaded._handshake(handshakeTimeout);
@@ -141,6 +143,7 @@ final class IsolateLoadedExtension implements LoadedExtension {
     required ManifestVerifier verifier,
     required this.uri,
     this.approvals,
+    this._configBlocks = const {},
     // The named parameters are public, so they are not initializing formals.
     // ignore: prefer_initializing_formals
   }) : _replies = replies,
@@ -157,6 +160,10 @@ final class IsolateLoadedExtension implements LoadedExtension {
   final ReceivePort _onExit;
   final ManifestVerifier _verifier;
   final Uri uri;
+
+  /// The configuration blocks delivered to the extension after `hello`, one
+  /// `config` frame per entry (M8 Step 4).
+  final Map<String, Object?> _configBlocks;
 
   /// Reads the owner approval; the observation wiring subscribes only to the
   /// owner-granted topics (`manifest.observes ∩ approval.observes`). `null`
@@ -206,9 +213,27 @@ final class IsolateLoadedExtension implements LoadedExtension {
       final SendPort extension = await _hello.future.timeout(timeout);
       _extension = extension;
       _manifest = await _verifier.verify(uri);
+      _sendConfigFrames(extension);
       _ready = true;
     } on TimeoutException {
       throw ExtensionTimeout(uri);
+    }
+  }
+
+  /// Sends one `config` frame per configured block after `hello` and before the
+  /// extension registers, so a loaded extension reads its own block through
+  /// `ExtensionContext.config` (M8 Step 4).
+  void _sendConfigFrames(SendPort extension) {
+    for (final MapEntry(key: block, value: config) in _configBlocks.entries) {
+      extension.send(
+        ConfigFrame(
+          kind: configFrameKind,
+          block: block,
+          // A plain map: `SendPort.send` rejects a `CastMap` view, so copy the
+          // block into a JSON-native map before it crosses the isolate.
+          config: Map<String, Object?>.from(config as Map),
+        ).toJson(),
+      );
     }
   }
 

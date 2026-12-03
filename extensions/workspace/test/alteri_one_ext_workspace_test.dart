@@ -145,6 +145,9 @@ final class _RecordingContext(@override final HostClient host)
 
   @override
   void provideMemoryBackend(MemoryBackendHandle backend) {}
+
+  @override
+  Object? config(String block) => null;
 }
 
 void main() {

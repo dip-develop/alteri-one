@@ -868,3 +868,106 @@ base class _HostErrorFrameTypeFactory extends SchemanticType<HostErrorFrame> {
     dependencies: [],
   );
 }
+
+/// A host-to-extension configuration delivery (M8 Step 4; Option B).
+///
+/// The daemon injects the built-in configuration, and the host sends one
+/// [ConfigFrame] per configuration block after the `hello` handshake, so a
+/// loaded extension can read its own block through
+/// `ExtensionContext.config(block)` before it registers. [block] names the
+/// configuration block (for example `mcp`); [config] is the validated JSON map
+/// for that block. An unknown block is ignored by an older extension, and an
+/// older host that sends no frame leaves `config(block)` returning `null`
+/// (additive, backward compatible).
+base class ConfigFrame {
+  /// Creates a [ConfigFrame] from a JSON map.
+  factory ConfigFrame.fromJson(Map<String, dynamic> json) =>
+      $schema.parse(json);
+
+  ConfigFrame._(this._json);
+
+  ConfigFrame({
+    required String kind,
+    required String block,
+    Map<String, Object?>? config,
+  }) {
+    _json = {'kind': kind, 'block': block, 'config': ?config};
+  }
+
+  late final Map<String, dynamic> _json;
+
+  /// The JSON schema and type descriptor for [ConfigFrame].
+  static const SchemanticType<ConfigFrame> $schema = _ConfigFrameTypeFactory();
+
+  /// The frame discriminator, always [configFrameKind].
+  String get kind {
+    return _json['kind'] as String;
+  }
+
+  /// The frame discriminator, always [configFrameKind].
+  set kind(String value) {
+    _json['kind'] = value;
+  }
+
+  /// The configuration block name, for example `mcp`.
+  String get block {
+    return _json['block'] as String;
+  }
+
+  /// The configuration block name, for example `mcp`.
+  set block(String value) {
+    _json['block'] = value;
+  }
+
+  /// The validated JSON map for the block (no fixed schema).
+  Map<String, Object?>? get config {
+    return (_json['config'] as Map?)?.cast<String, Object>();
+  }
+
+  /// The validated JSON map for the block (no fixed schema).
+  set config(Map<String, Object?>? value) {
+    if (value == null) {
+      _json.remove('config');
+    } else {
+      _json['config'] = value;
+    }
+  }
+
+  @override
+  String toString() {
+    return _json.toString();
+  }
+
+  /// Serializes this [ConfigFrame] to a JSON map.
+  Map<String, dynamic> toJson() {
+    return _json;
+  }
+}
+
+base class _ConfigFrameTypeFactory extends SchemanticType<ConfigFrame> {
+  const _ConfigFrameTypeFactory();
+
+  @override
+  ConfigFrame parse(Object? json) {
+    return ConfigFrame._(json as Map<String, dynamic>);
+  }
+
+  @override
+  JsonSchemaMetadata get schemaMetadata => JsonSchemaMetadata(
+    name: 'ConfigFrame',
+    definition: <String, Object?>{
+      'type': 'object',
+      'properties': <String, Object?>{
+        'kind': <String, Object?>{'type': 'string', 'default': 'config'},
+        'block': <String, Object?>{'type': 'string'},
+        'config': <String, Object?>{
+          'type': 'object',
+          'default': {},
+          'additionalProperties': <String, Object?>{},
+        },
+      },
+      'required': ['kind', 'block'],
+    },
+    dependencies: [],
+  );
+}

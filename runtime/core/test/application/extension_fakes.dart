@@ -66,12 +66,18 @@ final class FakeExtensionTransport implements ExtensionTransport {
 
   final List<Uri> spawnCalls = [];
 
+  /// The `configBlocks` each spawn received, in order, so a test can assert
+  /// `useConfigBlocks` reached the transport (M8 Step 4).
+  final List<Map<String, Object?>> spawnConfigBlocks = [];
+
   @override
   Future<LoadedExtension> spawn({
     required Uri uri,
     required Duration handshakeTimeout,
+    Map<String, Object?> configBlocks = const {},
   }) async {
     spawnCalls.add(uri);
+    spawnConfigBlocks.add(configBlocks);
     final presetError = error;
     if (presetError != null) throw presetError;
     return _byUri[uri] ?? loaded!;

@@ -218,6 +218,7 @@ final class _FailClosedExtensionTransport implements ExtensionTransport {
   Future<LoadedExtension> spawn({
     required Uri uri,
     required Duration handshakeTimeout,
+    Map<String, Object?> configBlocks = const {},
   }) => Future.error(
     const ExtensionRejected('no extension transport configured'),
   );

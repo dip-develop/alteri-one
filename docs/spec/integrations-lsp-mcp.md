@@ -85,11 +85,24 @@ mcp:
       permissions: [process:example-mcp-server, net:api.example.net, host.secret:ISSUES_TOKEN]
       env_allow: [ISSUES_TOKEN]
       tools:
-        default_risk: external
+        default_risk: read
         overrides:
-          search_issues: read
-          create_issue: write
+          search_issues: external
+          create_issue: destructive
 ```
+
+**Configuration surface (implemented, M8 Step 4).** The `mcp.servers` block is parsed and validated by the daemon (`McpConfigLoader`, section 14.3) and delivered to the extension through `ExtensionContext.config('mcp')` (ADR-0034). Each server entry (`mcp.servers.<id>`) accepts:
+
+- `transport`: `stdio` or `http` (streamable HTTP).
+- `command`: the executable and its arguments as a single argv list, required for `stdio`.
+- `args`: additional arguments appended to `command` (`stdio`).
+- `url`: the endpoint, required for `http`.
+- `permissions`: the grants the server needs, for example `process:<id>`, `net:<host>` (exact host), and `host.secret:<NAME>`.
+- `env_allow`: environment variable **names only**; each value is resolved host-side from `${env:...}` and gated by `host.secret:<NAME>`, and every name must be a subset of the server's `host.secret` grants (a name without a matching grant is rejected).
+- `tools.default_risk` and `tools.overrides`: the owner sets each tool's risk; an override may raise a risk, never lower it below `default_risk` (section 14.3 step 5).
+- `max_output_bytes`: the per-server cap on a text result block before truncation.
+
+No `${env:...}` substitution happens at parse time: `env_allow` names are preserved literally and the host resolves them from the secret store when it spawns the server (section 28.1, ADR-0033). An unknown key is rejected (fail-closed).
 
 **Rules.**
 - The owner sets each tool's risk in configuration (`default_risk` and `overrides`). Server hints (`readOnlyHint`, `destructiveHint`, and other annotations) are advisory only. They never lower the risk.

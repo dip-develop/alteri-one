@@ -43,12 +43,19 @@ final class ExtensionTimeout implements Exception {
 abstract interface class ExtensionTransport {
   /// Spawns the module at [uri] and completes its handshake.
   ///
+  /// [configBlocks] maps a configuration block name (for example `mcp`) to its
+  /// validated JSON map; the transport delivers one `config` frame per entry
+  /// after the `hello` handshake, before the extension registers (M8 Step 4).
+  /// An empty map (the default) sends no frame, so an older host stays backward
+  /// compatible.
+  ///
   /// Throws [ExtensionRejected] when the signature or a permission check
   /// fails, and [ExtensionTimeout] when `hello` does not arrive within
   /// [handshakeTimeout].
   Future<LoadedExtension> spawn({
     required Uri uri,
     required Duration handshakeTimeout,
+    Map<String, Object?> configBlocks = const {},
   });
 }
 

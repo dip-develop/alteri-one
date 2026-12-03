@@ -30,8 +30,27 @@ final class _CancelToken {
 /// [runExtension] and is exercised directly by the package tests.
 final class ExtensionRuntime {
   /// Builds the runtime by running [register] against a fresh context.
-  new(void Function(ExtensionContext) register) {
-    register(_Context(this));
+  ///
+  /// When [deferRegister] is `true` (loaded mode, M8 Step 4), [register] runs
+  /// on the first non-`config` frame instead of immediately: the host delivers
+  /// every `config` block before any `call`, so the extension reads its
+  /// configuration in `register`. An older host that sends no `config` frame
+  /// still registers on the first `call` (backward compatible).
+  new(void Function(ExtensionContext) register, {bool deferRegister = false})
+    : _register = register {
+    _context = _Context(this);
+    if (!deferRegister) _registerNow();
+  }
+
+  final void Function(ExtensionContext) _register;
+  final Map<String, Object?> _config = <String, Object?>{};
+  bool _registered = false;
+  late final _Context _context;
+
+  void _registerNow() {
+    if (_registered) return;
+    _registered = true;
+    _register(_context);
   }
 
   final Map<String, ToolHandler> _tools = <String, ToolHandler>{};
@@ -63,7 +82,16 @@ final class ExtensionRuntime {
     void Function(Map<String, Object?>) reply,
   ) async {
     _host._bind(reply);
-    switch (frame['kind']) {
+    final kind = frame['kind'];
+    if (kind == configFrameKind) {
+      final config = ConfigFrame.fromJson(frame);
+      _config[config.block] = config.config ?? const <String, Object?>{};
+      return;
+    }
+    // A deferred runtime registers on the first non-config frame, by which
+    // point every config block the host sent has been stored (M8 Step 4).
+    _registerNow();
+    switch (kind) {
       case callFrameKind:
         await _call(CallFrame.fromJson(frame), reply);
       case cancelFrameKind:
@@ -148,6 +176,9 @@ final class _Context implements ExtensionContext {
   @override
   void provideMemoryBackend(MemoryBackendHandle backend) =>
       _runtime.memoryBackend = backend;
+
+  @override
+  Object? config(String block) => _runtime._config[block];
 
   @override
   HostClient get host => _runtime._host;

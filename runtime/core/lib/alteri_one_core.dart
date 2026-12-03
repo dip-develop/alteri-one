@@ -11,7 +11,8 @@ library;
 
 // Application state (docs/spec/domain.md, section 8.10) and
 // composition; then the pure domain (sections 8.1–8.9).
-export 'package:alteri_one_sdk/alteri_one_sdk.dart' show MemoryBackendHandle;
+export 'package:alteri_one_sdk/alteri_one_sdk.dart'
+    show ExtensionContext, MemoryBackendHandle;
 
 export 'src/application/agent/agent_config.dart';
 export 'src/application/agent/agent_defaults.dart';
@@ -41,6 +42,7 @@ export 'src/application/bloc_defaults.dart';
 export 'src/application/channels_cubit.dart';
 export 'src/application/config/configuration_exception.dart';
 export 'src/application/config/distribution_loader.dart';
+export 'src/application/config/mcp_config_loader.dart';
 export 'src/application/config/profile_loader.dart';
 export 'src/application/extensions_bloc.dart';
 export 'src/application/host_api.dart';

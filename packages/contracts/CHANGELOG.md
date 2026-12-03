@@ -6,6 +6,13 @@ All notable changes are documented here. The format follows
 
 ## 0.6.0
 
+- **Additive change**: add the host→extension `ConfigFrame` in `frames.dart`
+  (schemantic, generated into `frames.g.dart`) with the kind constant `config`
+  (M8 Step 4, Option B). The host sends one frame per configuration block after
+  the `hello` handshake; the frame carries a `block` name and a JSON `config`
+  map, so a loaded extension reads its own block through
+  `ExtensionContext.config(block)`. No existing frame changes; an older host that
+  sends no frame leaves the accessor returning `null`.
 - **Additive change**: the host-call op vocabulary grows to cover process and
   HTTP operations; the frame kinds are unchanged. A `HostRequestFrame` now also
   carries `process.start`/`process.write_stdin`/`process.read_stdout`/

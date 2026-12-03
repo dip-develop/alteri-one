@@ -77,6 +77,10 @@ void main() {
     final source = main.readAsStringSync();
     expect(source, contains('runAlteriOne'));
     expect(source, contains('LlamaCppProvider'));
+    // Option B: the generated main registers built-ins through a
+    // `registerBuiltIns` closure and never constructs the context itself.
+    expect(source, contains('registerBuiltIns'));
+    expect(source, isNot(contains('BuiltInExtensionContext')));
     // Minimal has no extensions, so no extension package is imported.
     expect(source, isNot(contains('alteri_one_ext_')));
   });
@@ -98,6 +102,10 @@ void main() {
     expect(main, contains('alteri_one_ext_weather'));
     expect(main, contains('alteri_one_ext_memory_hive'));
     expect(main, contains('alteri_one_ext_workspace'));
+    // Option B: built-ins are registered through the closure, not a context
+    // the generated file constructs.
+    expect(main, contains('registerBuiltIns'));
+    expect(main, isNot(contains('BuiltInExtensionContext')));
     // lsp and mcp are deferred (commented out of distribution.yaml), so the
     // official build must not name them.
     expect(main, isNot(contains('alteri_one_ext_lsp')));

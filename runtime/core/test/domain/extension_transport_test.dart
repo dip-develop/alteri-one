@@ -53,6 +53,7 @@ final class _FakeExtensionTransport implements ExtensionTransport {
   Future<LoadedExtension> spawn({
     required Uri uri,
     required Duration handshakeTimeout,
+    Map<String, Object?> configBlocks = const {},
   }) async => loaded;
 }
 

@@ -226,6 +226,9 @@ final class _FakeContext implements ExtensionContext {
 
   @override
   void provideMemoryBackend(MemoryBackendHandle backend) {}
+
+  @override
+  Object? config(String block) => null;
 }
 
 /// A responder that answers the LSP handshake and a fixed reply for [method].

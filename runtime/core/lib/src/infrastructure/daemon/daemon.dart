@@ -15,6 +15,7 @@ import '../../application/agent/run_result.dart';
 import '../../application/agent/tool_set.dart';
 import '../../application/approval/approval_channel.dart';
 import '../../application/approvals_bloc.dart';
+import '../../application/config/mcp_config_loader.dart';
 import '../../application/config/profile_loader.dart';
 import '../../application/extensions_bloc.dart';
 import '../../application/host_api.dart';
@@ -109,6 +110,14 @@ final class Daemon {
   /// Whether the daemon is accepting new runs (started and not shutting down).
   bool get isAcceptingRuns => _started && !_shuttingDown;
 
+  /// The `mcp` configuration block as a JSON map the built-in context delivers
+  /// to the built-in extensions (M8 Step 4; Option B).
+  ///
+  /// Derived from the parsed [McpServerSpec] list so the core never imports
+  /// `extensions/mcp` (AGENTS.md invariant 1); an absent block yields an empty
+  /// `servers` map.
+  Object? get mcpBlock => mcpBlockFromSpecs(_config.mcpServers);
+
   /// Completes when [stop] has finished the section 18.2 shutdown sequence.
   ///
   /// The composition root awaits it to exit after a stop signal (SIGTERM or
@@ -148,13 +157,27 @@ final class Daemon {
       environment: env,
       cliFlags: cliFlags,
     );
+    // Parse the `mcp` block (section 28.3) into core-owned specs; absent block
+    // yields an empty list. The core never imports `extensions/mcp`
+    // (AGENTS.md invariant 1); the specs are the serializable hand-off.
+    final mcpBlock = config.layers['mcp'];
+    final mcpServers = mcpBlock is Map
+        ? await const McpConfigLoader().load(
+            Map<String, Object?>.from(mcpBlock),
+          )
+        : const <McpServerSpec>[];
+    final mergedConfig = DaemonConfig(
+      layers: config.layers,
+      profile: config.profile,
+      mcpServers: mcpServers,
+    );
     // The profile runs the full section 14.3 pipeline (substitute, validate,
     // map) on the merged profile map; `parse` is the map entry point that
     // applies the semantic checks and the domain mapping.
     final profile = ProfileLoader(env: env).parse(config.profile);
     return Daemon(
       paths: paths,
-      config: config,
+      config: mergedConfig,
       serverInfo: serverInfo ?? _defaultServerInfo(),
       shutdownTimeout: shutdownTimeout,
       environment: env,
@@ -217,6 +240,13 @@ final class Daemon {
     if (factory != null) {
       getIt<ExtensionsBloc>().useHostApiFactory(factory);
     }
+    // Deliver the validated configuration blocks (for example `mcp`) to the
+    // loaded-extension transport before any extension is loaded, so a spawned
+    // extension reads its own block through `ExtensionContext.config`
+    // (M8 Step 4; Option B).
+    getIt<ExtensionsBloc>().useConfigBlocks({
+      'mcp': mcpBlockFromSpecs(_config.mcpServers),
+    });
 
     final service = getIt<RunService>();
     final publisher = getIt<StatePublisher>();

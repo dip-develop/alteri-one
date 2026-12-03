@@ -49,6 +49,18 @@ abstract interface class ExtensionContext {
   /// Declares a memory backend the host resolves through its registry.
   void provideMemoryBackend(MemoryBackendHandle backend);
 
+  /// Returns the validated JSON map the host delivered for [block], or `null`
+  /// when the host sent no configuration for it (M8 Step 4; Option B).
+  ///
+  /// The block name is a configuration key such as `mcp`. The value is a plain
+  /// JSON map the extension parses itself; core objects never cross the
+  /// boundary (docs/spec/extensions.md, section 11.5). In loaded mode the
+  /// daemon injects the built-in configuration and the host delivers the block
+  /// in a `config` frame after the `hello` handshake, before the extension
+  /// registers; in built-in mode the build entry point passes the map to the
+  /// context constructor.
+  Object? config(String block);
+
   /// The host-call surface (docs/spec/extensions.md, section 11.7; ADR-0030).
   HostClient get host;
 }
