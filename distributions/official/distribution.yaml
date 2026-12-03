@@ -13,21 +13,22 @@ extensions:
   - package: alteri_one_ext_workspace
     version: ^0.0.1
     load: built_in
-  # lsp and mcp are dropped from the official build (owner decision, M5 Step 13):
-  # both are scaffolds and the official binary ships without them. Re-enable by
-  # uncommenting once they are implemented (docs/spec/integrations-lsp-mcp.md).
-  # - package: alteri_one_ext_lsp
-  #   version: ^0.0.1
-  #   load: built_in
-  # - package: alteri_one_ext_mcp
-  #   version: ^0.0.1
-  #   load: built_in
   - package: alteri_one_ext_memory_hive
     version: ^0.0.1
     load: built_in
   - package: alteri_one_ext_weather
     version: ^0.0.1
     load: built_in
+  # mcp is re-enabled in the official build (M8 Step 12; owner sign-off).
+  - package: alteri_one_ext_mcp
+    version: ^0.0.1
+    load: built_in
+  # lsp stays out of the official build (owner decision, M5 Step 13): it is a
+  # scaffold. Re-enable by uncommenting once it is implemented
+  # (docs/spec/integrations-lsp-mcp.md).
+  # - package: alteri_one_ext_lsp
+  #   version: ^0.0.1
+  #   load: built_in
 
 defaults:
   profile: assistant
