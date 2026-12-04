@@ -9,15 +9,18 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
+import 'package:yaml/yaml.dart';
 
 import '../../application/agent/checkpoint_recorder.dart';
 import '../../application/agent/run_result.dart';
 import '../../application/agent/tool_set.dart';
 import '../../application/approval/approval_channel.dart';
 import '../../application/approvals_bloc.dart';
+import '../../application/config/configuration_exception.dart';
 import '../../application/config/lsp_config_loader.dart';
 import '../../application/config/mcp_config_loader.dart';
 import '../../application/config/profile_loader.dart';
+import '../../application/config/trigger_config_loader.dart';
 import '../../application/extensions_bloc.dart';
 import '../../application/host_api.dart';
 import '../../application/memory_backend_registry.dart';
@@ -127,6 +130,10 @@ final class Daemon {
   /// `servers` map.
   Object? get lspBlock => lspBlockFromSpecs(_config.lspServers);
 
+  /// The parsed triggers from the `triggers/` directory (section 14.1), empty
+  /// when the directory is absent. The scheduler (Step 3) consumes these.
+  List<TriggerSpec> get triggers => _config.triggers;
+
   /// Completes when [stop] has finished the section 18.2 shutdown sequence.
   ///
   /// The composition root awaits it to exit after a stop signal (SIGTERM or
@@ -184,11 +191,16 @@ final class Daemon {
             Map<String, Object?>.from(lspBlock),
           )
         : const <LspServerSpec>[];
+    // Parse every `triggers/*.yaml` file (section 14.1) into core-owned specs;
+    // an absent directory yields an empty list. The core never imports a
+    // scheduler (AGENTS.md invariant 1); the specs are the serializable hand-off.
+    final triggers = await _loadTriggers(_join(paths.config, 'triggers'), env);
     final mergedConfig = DaemonConfig(
       layers: config.layers,
       profile: config.profile,
       mcpServers: mcpServers,
       lspServers: lspServers,
+      triggers: triggers,
     );
     // The profile runs the full section 14.3 pipeline (substitute, validate,
     // map) on the merged profile map; `parse` is the map entry point that
@@ -521,6 +533,34 @@ final class Daemon {
   static String? _readIfExists(String path) {
     final file = File(path);
     return file.existsSync() ? file.readAsStringSync() : null;
+  }
+
+  /// Loads every `*.yaml` file in the `triggers/` directory (section 14.1) and
+  /// merges the parsed specs. An absent directory yields an empty list; a file
+  /// that fails the section 14.3 pipeline raises [ConfigurationException].
+  static Future<List<TriggerSpec>> _loadTriggers(
+    String directory,
+    Map<String, String> env,
+  ) async {
+    final dir = Directory(directory);
+    if (!dir.existsSync()) return const <TriggerSpec>[];
+    final loader = TriggerConfigLoader(env: env);
+    final specs = <TriggerSpec>[];
+    final files =
+        dir
+            .listSync()
+            .whereType<File>()
+            .where((file) => file.path.endsWith('.yaml'))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    for (final file in files) {
+      final Object? document = loadYaml(file.readAsStringSync());
+      if (document is! Map) {
+        throw ConfigurationException('${file.path} must be a YAML mapping');
+      }
+      specs.addAll(await loader.load(Map<String, Object?>.from(document)));
+    }
+    return specs;
   }
 
   static String _join(String base, String suffix) {
