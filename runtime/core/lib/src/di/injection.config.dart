@@ -61,7 +61,6 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i511.ApprovalsBloc>(() => _i511.ApprovalsBloc());
     gh.lazySingleton<_i456.ChannelsCubit>(() => _i456.ChannelsCubit());
     gh.lazySingleton<_i869.StatePublisher>(() => _i869.StatePublisher());
-    gh.lazySingleton<_i476.TriggersCubit>(() => _i476.TriggersCubit());
     gh.lazySingleton<_i1058.RuntimeConfig>(() => coreModule.runtimeConfig);
     gh.lazySingleton<_i777.ProviderRegistry>(() => coreModule.providerRegistry);
     gh.lazySingleton<_i194.ApprovalService>(() => coreModule.approvalService);
@@ -106,6 +105,9 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i411.AgentConfig>(
       () => coreModule.agentConfig(gh<_i1058.RuntimeConfig>()),
+    );
+    gh.lazySingleton<_i476.TriggersCubit>(
+      () => _i476.TriggersCubit(starter: gh<_i324.TriggerRunStarterPort>()),
     );
     gh.lazySingleton<_i454.ToolRegistry>(
       () => coreModule.toolRegistry(
