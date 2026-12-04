@@ -205,5 +205,149 @@ void main() {
         expect(cubit.state.rejections, isEmpty);
       },
     );
+
+    test(
+      'an unknown trigger (no spec) is admitted as resident with no rate limit',
+      () async {
+        final starter = _RecordingStarter();
+        final cubit = TriggersCubit(starter: starter)..useClock(() => now);
+        addTearDown(cubit.close);
+
+        final next = await cubit.handle(
+          TriggerEvent('chain-1', 0),
+          triggerId: 'ghost',
+          profile: 'assistant',
+          input: 'go',
+        );
+
+        expect(starter.starts, hasLength(1));
+        expect(starter.starts.single.mode, RunMode.resident);
+        expect(next, isNotNull);
+        expect(cubit.state.rejections, isEmpty);
+      },
+    );
+
+    test('two triggers keep independent rate windows', () async {
+      final starter = _RecordingStarter();
+      final cubit = TriggersCubit(starter: starter)
+        ..useClock(() => now)
+        ..useTriggers([_spec('a', maxPerHour: 1), _spec('b', maxPerHour: 1)]);
+      addTearDown(cubit.close);
+
+      // Firing `a` must not consume `b`'s budget.
+      await cubit.handle(
+        TriggerEvent('chain-a', 0),
+        triggerId: 'a',
+        profile: 'assistant',
+        input: 'go',
+      );
+      await cubit.handle(
+        TriggerEvent('chain-b', 0),
+        triggerId: 'b',
+        profile: 'assistant',
+        input: 'go',
+      );
+      expect(starter.starts, hasLength(2));
+
+      // `a` is now over its own limit; `b` is untouched.
+      await cubit.handle(
+        TriggerEvent('chain-a2', 0),
+        triggerId: 'a',
+        profile: 'assistant',
+        input: 'go',
+      );
+      expect(starter.starts, hasLength(2));
+      expect(cubit.state.rejections, hasLength(1));
+      expect(cubit.state.rejections.single.triggerId, 'a');
+      expect(
+        cubit.state.rejections.single.reason,
+        TriggerRejectionReason.rateLimited,
+      );
+    });
+
+    test(
+      'a fire exactly one hour later is admitted (isAfter is strict)',
+      () async {
+        final starter = _RecordingStarter();
+        var clockNow = now;
+        final cubit = TriggersCubit(starter: starter)
+          ..useClock(() => clockNow)
+          ..useTriggers([_spec('chatty', maxPerHour: 1)]);
+        addTearDown(cubit.close);
+
+        await cubit.handle(
+          TriggerEvent('chain-0', 0),
+          triggerId: 'chatty',
+          profile: 'assistant',
+          input: 'go',
+        );
+        // Exactly one hour later: windowStart == the first fire, and
+        // `isAfter` is strict, so the first fire has left the window.
+        clockNow = now.add(const Duration(hours: 1));
+        await cubit.handle(
+          TriggerEvent('chain-1', 0),
+          triggerId: 'chatty',
+          profile: 'assistant',
+          input: 'go',
+        );
+
+        expect(starter.starts, hasLength(2));
+        expect(cubit.state.rejections, isEmpty);
+      },
+    );
+
+    test('max_per_hour of 0 rejects every fire as rate limited', () async {
+      final starter = _RecordingStarter();
+      final cubit = TriggersCubit(starter: starter)
+        ..useClock(() => now)
+        ..useTriggers([_spec('never', maxPerHour: 0)]);
+      addTearDown(cubit.close);
+
+      await cubit.handle(
+        TriggerEvent('chain-0', 0),
+        triggerId: 'never',
+        profile: 'assistant',
+        input: 'go',
+      );
+      await cubit.handle(
+        TriggerEvent('chain-1', 0),
+        triggerId: 'never',
+        profile: 'assistant',
+        input: 'go',
+      );
+
+      expect(starter.starts, isEmpty);
+      expect(cubit.state.rejections, hasLength(2));
+      expect(
+        cubit.state.rejections.every(
+          (r) => r.reason == TriggerRejectionReason.rateLimited,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a disabled trigger is rejected with reason disabled', () async {
+      final starter = _RecordingStarter();
+      final cubit = TriggersCubit(starter: starter)
+        ..useClock(() => now)
+        ..useTriggers([_spec('off')])
+        ..register('off');
+      addTearDown(cubit.close);
+
+      final next = await cubit.handle(
+        TriggerEvent('chain-1', 0),
+        triggerId: 'off',
+        profile: 'assistant',
+        input: 'go',
+      );
+
+      expect(next, isNull);
+      expect(starter.starts, isEmpty);
+      expect(cubit.state.rejections, hasLength(1));
+      expect(
+        cubit.state.rejections.single.reason,
+        TriggerRejectionReason.disabled,
+      );
+    });
   });
 }

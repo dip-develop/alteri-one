@@ -17,27 +17,22 @@ enum TriggerRejectionReason {
 
   /// Firing now would exceed the trigger's `max_per_hour`.
   rateLimited,
+
+  /// The trigger is disabled.
+  disabled,
 }
 
-/// A trigger event that was rejected and journalled instead of starting a run
-/// (docs/spec/domain.md, section 8.7).
+/// A trigger event that was rejected and recorded in the rejection log instead
+/// of starting a run (docs/spec/domain.md, section 8.7).
 ///
-/// The cubit keeps an append-only log of these in [TriggersState.rejections];
-/// a rejection is never a side effect, so no run is created for it.
+/// The cubit keeps an append-only rejection log of these in
+/// [TriggersState.rejections]; a rejection is never a side effect, so no run is
+/// created for it.
 final class TriggerRejection(
-  /// The trigger the event targeted.
   final String triggerId,
-
-  /// The chain the event belonged to.
   final String chainId,
-
-  /// The event's depth when it was rejected.
   final int depth,
-
-  /// Why it was rejected.
   final TriggerRejectionReason reason,
-
-  /// When the rejection was recorded.
   final DateTime at,
 ) {}
 
@@ -62,7 +57,7 @@ final class TriggersState(
   /// Trigger status by trigger id.
   final Map<String, TriggerStatus> triggers,
 
-  /// Rejected events, oldest first (the cubit's journal of rejections).
+  /// Rejected events, oldest first (the cubit's rejection log).
   final List<TriggerRejection> rejections,
 ) {
   /// The state with no triggers.
@@ -165,10 +160,11 @@ class TriggersCubit extends Cubit<TriggersState> {
   /// limit and the trigger's rate limit, and returning the `depth + 1` event
   /// the run emits in the same chain.
   ///
-  /// Returns `null` and records a [TriggerRejection] when the event is at or
-  /// over the depth limit or would exceed `max_per_hour`; no run starts in that
-  /// case. [profile] and [input] are the run's profile and prompt; the run's
-  /// mode comes from the trigger spec (resident by default).
+  /// Returns `null` and records a [TriggerRejection] when the trigger is
+  /// disabled, the event is at or over the depth limit, or it would exceed
+  /// `max_per_hour`; no run starts in that case. [profile] and [input] are the
+  /// run's profile and prompt; the run's mode comes from the trigger spec
+  /// (resident by default).
   Future<TriggerEvent?> handle(
     TriggerEvent event, {
     required String triggerId,
@@ -176,6 +172,10 @@ class TriggersCubit extends Cubit<TriggersState> {
     required String input,
   }) async {
     final now = _clock();
+    if (state.triggers[triggerId]?.enabled == false) {
+      _reject(triggerId, event, TriggerRejectionReason.disabled, now);
+      return null;
+    }
     if (!event.withinDepth()) {
       _reject(triggerId, event, TriggerRejectionReason.depthExceeded, now);
       return null;
@@ -185,6 +185,7 @@ class TriggersCubit extends Cubit<TriggersState> {
       _reject(triggerId, event, TriggerRejectionReason.rateLimited, now);
       return null;
     }
+    // A fire attempt consumes budget even if `starter.start` throws (deliberate).
     _recordFire(triggerId, now);
     await _starter.start(
       profile: profile,
