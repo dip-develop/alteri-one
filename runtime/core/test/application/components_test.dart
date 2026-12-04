@@ -7,6 +7,17 @@ import 'package:test/test.dart';
 
 import 'extension_fakes.dart';
 
+/// A [TriggerRunStarterPort] that starts nothing; the [TriggersCubit] tests here
+/// exercise registration and firing, not run creation.
+final class _NoopStarter implements TriggerRunStarterPort {
+  @override
+  Future<void> start({
+    required String profile,
+    required String input,
+    required RunMode mode,
+  }) async {}
+}
+
 void main() {
   setUp(applyBlocDefaults);
 
@@ -72,7 +83,8 @@ void main() {
 
   group('TriggersCubit', () {
     test('new triggers start disabled and cannot fire', () {
-      final cubit = TriggersCubit()..register('daily_digest');
+      final cubit = TriggersCubit(starter: _NoopStarter())
+        ..register('daily_digest');
       expect(cubit.state.triggers['daily_digest']!.enabled, isFalse);
 
       cubit.fired('daily_digest', DateTime.parse('2026-10-18T08:00:00Z'));
@@ -80,7 +92,7 @@ void main() {
     });
 
     test('an enabled trigger records its firing', () {
-      final cubit = TriggersCubit()
+      final cubit = TriggersCubit(starter: _NoopStarter())
         ..register('daily_digest')
         ..setEnabled('daily_digest', true);
       cubit.fired('daily_digest', DateTime.parse('2026-10-18T08:00:00Z'));

@@ -4,6 +4,43 @@
 import 'package:bloc/bloc.dart';
 import 'package:injectable/injectable.dart';
 
+import '../domain/ports/trigger_run_starter_port.dart';
+import '../domain/run.dart';
+import '../domain/trigger.dart';
+import 'config/trigger_config_loader.dart';
+
+/// Why a trigger event was rejected before it started a run
+/// (docs/spec/domain.md, section 8.7; docs/spec/security.md, section 17.1).
+enum TriggerRejectionReason {
+  /// The event's `depth` was at or over the chain depth limit.
+  depthExceeded,
+
+  /// Firing now would exceed the trigger's `max_per_hour`.
+  rateLimited,
+}
+
+/// A trigger event that was rejected and journalled instead of starting a run
+/// (docs/spec/domain.md, section 8.7).
+///
+/// The cubit keeps an append-only log of these in [TriggersState.rejections];
+/// a rejection is never a side effect, so no run is created for it.
+final class TriggerRejection(
+  /// The trigger the event targeted.
+  final String triggerId,
+
+  /// The chain the event belonged to.
+  final String chainId,
+
+  /// The event's depth when it was rejected.
+  final int depth,
+
+  /// Why it was rejected.
+  final TriggerRejectionReason reason,
+
+  /// When the rejection was recorded.
+  final DateTime at,
+) {}
+
 /// Status of one trigger.
 final class TriggerStatus(
   /// Whether the trigger may fire.
@@ -24,23 +61,69 @@ final class TriggerStatus(
 final class TriggersState(
   /// Trigger status by trigger id.
   final Map<String, TriggerStatus> triggers,
+
+  /// Rejected events, oldest first (the cubit's journal of rejections).
+  final List<TriggerRejection> rejections,
 ) {
   /// The state with no triggers.
-  factory empty() => TriggersState(const {});
+  factory empty() => TriggersState(const {}, const <TriggerRejection>[]);
 
-  /// Copies the state with a replaced map.
+  /// Copies the state with a replaced trigger map.
   TriggersState withTriggers(Map<String, TriggerStatus> value) =>
-      TriggersState(value);
+      TriggersState(value, rejections);
+
+  /// Copies the state with [rejection] appended to the log.
+  TriggersState withRejection(TriggerRejection rejection) =>
+      TriggersState(triggers, [...rejections, rejection]);
 }
 
-/// Enabled flags and last-firing times of triggers
-/// (docs/spec/domain.md, section 8.10).
+/// Enabled flags, last-firing times, and loop protection of triggers
+/// (docs/spec/domain.md, sections 8.7 and 8.10).
 ///
-/// Skeleton: rate limiting (`max_per_hour`) and chain depth checks land in M2.
+/// A trigger event is admitted only when it is within the chain depth limit and
+/// within the trigger's `max_per_hour`; otherwise it is rejected and recorded
+/// in [TriggersState.rejections] and no run starts. An admitted event starts a
+/// run through [TriggerRunStarterPort] in the trigger's mode and yields the
+/// `depth + 1` event the run emits in the same chain. The cubit holds no policy
+/// and no storage: it calls the port (runtime/core/AGENTS.md, section 8.10
+/// rule 1).
 @lazySingleton
 class TriggersCubit extends Cubit<TriggersState> {
-  /// Creates the cubit with an empty registry.
-  new() : super(TriggersState.empty());
+  /// Creates the cubit over [starter] (the run seam the daemon adapts to the
+  /// run registry).
+  new({
+    required TriggerRunStarterPort starter,
+    // The named parameter keeps its public name, so it is not an initializing
+    // formal.
+    // ignore: prefer_initializing_formals
+  }) : _starter = starter,
+       super(TriggersState.empty());
+
+  final TriggerRunStarterPort _starter;
+
+  /// The current time; a test replaces it with a fixed clock via [useClock]
+  /// (docs/plan/M9.md Step 4).
+  DateTime Function() _clock = DateTime.now;
+
+  /// Replaces the clock the rate window reads the current time from.
+  void useClock(DateTime Function() clock) => _clock = clock;
+
+  /// The trigger specs the daemon loaded, keyed by id; empty until
+  /// [useTriggers]. A spec supplies the profile, mode, and `max_per_hour` an
+  /// event is admitted against.
+  final Map<String, TriggerSpec> _specs = {};
+
+  /// Installs the trigger specs the cubit admits events for. The daemon calls
+  /// this after resolving the cubit (the same hand-off shape the scheduler
+  /// bloc uses).
+  void useTriggers(List<TriggerSpec> triggers) {
+    _specs
+      ..clear()
+      ..addEntries(triggers.map((spec) => MapEntry(spec.id, spec)));
+  }
+
+  /// Fire timestamps within the sliding hour window, per trigger id.
+  final Map<String, List<DateTime>> _fireTimes = {};
 
   /// Registers a trigger; new triggers start disabled.
   void register(String id) {
@@ -75,6 +158,69 @@ class TriggersCubit extends Cubit<TriggersState> {
         ...state.triggers,
         id: status.copyWith(lastFired: at),
       }),
+    );
+  }
+
+  /// Admits [event] for [triggerId], starting a run when it is within the depth
+  /// limit and the trigger's rate limit, and returning the `depth + 1` event
+  /// the run emits in the same chain.
+  ///
+  /// Returns `null` and records a [TriggerRejection] when the event is at or
+  /// over the depth limit or would exceed `max_per_hour`; no run starts in that
+  /// case. [profile] and [input] are the run's profile and prompt; the run's
+  /// mode comes from the trigger spec (resident by default).
+  Future<TriggerEvent?> handle(
+    TriggerEvent event, {
+    required String triggerId,
+    required String profile,
+    required String input,
+  }) async {
+    final now = _clock();
+    if (!event.withinDepth()) {
+      _reject(triggerId, event, TriggerRejectionReason.depthExceeded, now);
+      return null;
+    }
+    final spec = _specs[triggerId];
+    if (spec != null && !_withinRateLimit(triggerId, spec.maxPerHour, now)) {
+      _reject(triggerId, event, TriggerRejectionReason.rateLimited, now);
+      return null;
+    }
+    _recordFire(triggerId, now);
+    await _starter.start(
+      profile: profile,
+      input: input,
+      mode: spec?.mode ?? RunMode.resident,
+    );
+    fired(triggerId, now);
+    return event.next();
+  }
+
+  bool _withinRateLimit(String triggerId, int? maxPerHour, DateTime now) {
+    if (maxPerHour == null) return true;
+    final windowStart = now.subtract(const Duration(hours: 1));
+    final recent = _fireTimes[triggerId]
+        ?.where((at) => at.isAfter(windowStart))
+        .length;
+    return (recent ?? 0) < maxPerHour;
+  }
+
+  void _recordFire(String triggerId, DateTime now) {
+    final windowStart = now.subtract(const Duration(hours: 1));
+    final times = _fireTimes.putIfAbsent(triggerId, () => <DateTime>[])
+      ..removeWhere((at) => !at.isAfter(windowStart));
+    times.add(now);
+  }
+
+  void _reject(
+    String triggerId,
+    TriggerEvent event,
+    TriggerRejectionReason reason,
+    DateTime at,
+  ) {
+    emit(
+      state.withRejection(
+        TriggerRejection(triggerId, event.chainId, event.depth, reason, at),
+      ),
     );
   }
 }
