@@ -358,6 +358,22 @@ List<String> _launchdInstallCommand(String plistPath) => <String>[
   plistPath,
 ];
 
+/// The `schtasks` logon-task command line `service install` runs on Windows
+/// (section 18.7). [exePath] is the resolved `alterione` executable.
+List<String> _schtasksInstallCommand(String exePath) => <String>[
+  'schtasks',
+  '/Create',
+  '/TN',
+  'AlteriOne',
+  '/SC',
+  'ONLOGON',
+  '/RL',
+  'LIMITED',
+  '/F',
+  '/TR',
+  '$exePath serve',
+];
+
 void main() {
   group('M9 triggers and services spike (T20)', () {
     test('(a) parses a cron and a webhook trigger through the section 14.3 '
@@ -521,21 +537,15 @@ triggers:
           plistPath,
         ]);
 
-        // The Windows branch is unchanged (schtasks, section 18.7); the spike
-        // only records it, Step 9 keeps it.
-        expect(<String>[
-          'schtasks',
-          '/Create',
-          '/TN',
-          'AlteriOne',
-          '/SC',
-          'ONLOGON',
-          '/RL',
-          'LIMITED',
-          '/F',
-          '/TR',
-          'alterione serve',
-        ], containsAll(<String>['schtasks', '/Create', '/SC', 'ONLOGON']));
+        // Windows: the schtasks logon-task command line (section 18.7) is
+        // generated from the resolved exe path and asserted without invoking
+        // schtasks. The registration itself stays a manual gate (T20, Step 9).
+        final exePath = r'C:\Program Files\AlteriOne\alterione.exe';
+        final schtasks = _schtasksInstallCommand(exePath);
+        expect(schtasks, containsAll(<String>['/Create', '/SC', 'ONLOGON']));
+        expect(schtasks, contains('/TN'));
+        expect(schtasks, contains('AlteriOne'));
+        expect(schtasks.any((arg) => arg.contains(exePath)), isTrue);
       } finally {
         await dir.delete(recursive: true);
       }
