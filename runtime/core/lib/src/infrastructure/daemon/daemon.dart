@@ -26,6 +26,7 @@ import '../../application/host_api.dart';
 import '../../application/memory_backend_registry.dart';
 import '../../application/run_host_scope.dart';
 import '../../application/run_service.dart';
+import '../../application/scheduler_bloc.dart';
 import '../../application/state_publisher.dart';
 import '../../di/injection.dart';
 import '../../di/provider_registry.dart';
@@ -34,8 +35,11 @@ import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/llm_port.dart';
 import '../../domain/ports/manifest_verifier.dart';
 import '../../domain/ports/transcript_port.dart';
+import '../../domain/ports/trigger_run_starter_port.dart';
 import '../../domain/profile.dart';
+import '../../domain/run.dart';
 import '../journal/hive_journal.dart';
+import '../journal/hive_trigger_store.dart';
 import '../paths.dart';
 import '../server/auth.dart';
 import '../server/doctor.dart';
@@ -252,6 +256,9 @@ final class Daemon {
     // so the agent deps capture the daemon-wide ledger (section 29.5).
     registerDailySpendLimit(_config.dailyTokenLimit);
     await registerJournal(directory: _paths.journalDirectory);
+    // The trigger last-fire/next-fire box opens next to the journal, with the
+    // same durability (docs/spikes/m9-triggers-services.md, decision 1).
+    await registerTriggerStore(directory: _paths.journalDirectory);
     _profile ??= ProfileLoader(env: _environment).parse(_config.profile);
     registerProfile(profile: _profile!, channel: approvalChannel);
     registerLlmPort(llm);
@@ -292,6 +299,17 @@ final class Daemon {
       hostScope: _buildHostScope(),
     )..profile = _profile!;
     _runs = registry;
+
+    // The scheduler starts triggered runs through the registry (Step 3): the
+    // bloc holds no policy and no `dart:io`, it calls this narrow port.
+    await registerTriggerRunStarter(_TriggerRunStarter(registry));
+    final scheduler = getIt<SchedulerBloc>();
+    scheduler.useTriggers(_config.triggers);
+    // A trigger whose next-fire is in the past produces exactly one run at
+    // startup (missed-run collapse, section 8.7). No triggers, no event.
+    if (_config.triggers.isNotEmpty) {
+      scheduler.add(const SchedulerStartedEvent());
+    }
 
     final token = TokenStore(_paths.config).loadOrCreate();
     final tokenResolver = _TokenMapResolver({token: _ownerToken()});
@@ -471,10 +489,16 @@ final class Daemon {
     if (getIt.isRegistered<HiveJournal>()) {
       await getIt<HiveJournal>().close();
     }
+    if (getIt.isRegistered<HiveTriggerStore>()) {
+      await getIt<HiveTriggerStore>().close();
+    }
     _lock?.release();
     _lock = null;
     if (getIt.isRegistered<ApprovalsBloc>()) {
       await getIt<ApprovalsBloc>().close();
+    }
+    if (getIt.isRegistered<SchedulerBloc>()) {
+      await getIt<SchedulerBloc>().close();
     }
     await getIt.reset();
 
@@ -583,6 +607,28 @@ final class _TokenMapResolver implements TokenResolver {
   final Map<String, DeviceToken> _tokens;
   @override
   DeviceToken? resolve(String token) => _tokens[token];
+}
+
+/// The real [TriggerRunStarterPort] over [RunRegistry]
+/// (docs/plan/M9.md Step 3).
+///
+/// The scheduler calls this to start a triggered run; the adapter builds a
+/// [RunCreateRequest] in the trigger's mode so the registry stays the single
+/// place a run is created (docs/spikes/m9-triggers-services.md, decision 3).
+final class _TriggerRunStarter implements TriggerRunStarterPort {
+  new(this._registry);
+  final RunRegistry _registry;
+
+  @override
+  Future<void> start({
+    required String profile,
+    required String input,
+    required RunMode mode,
+  }) async {
+    await _registry.createRun(
+      RunCreateRequest(profile: profile, input: input, mode: mode),
+    );
+  }
 }
 
 /// The real [ApprovalResourcePort] over [ApprovalsBloc]

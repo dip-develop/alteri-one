@@ -16,6 +16,7 @@ library;
 
 import '../../domain/checkpoint.dart';
 import '../../domain/ids.dart';
+import '../../domain/run.dart';
 import '../../domain/run_state.dart';
 import '../../domain/transcript.dart';
 
@@ -30,7 +31,17 @@ import '../../domain/transcript.dart';
 /// and `session_id` stable so the wire format does not change.
 final class RunCreateRequest {
   /// Creates a request for [profile] with [input] and an optional [sessionId].
-  const new({required this.profile, required this.input, this.sessionId});
+  ///
+  /// [mode] defaults to `null`, which the registry reads as `RunMode.task` so
+  /// the existing `POST /v1/runs` behaviour is unchanged; a triggered run sets
+  /// it to the trigger profile's mode (docs/spikes/m9-triggers-services.md,
+  /// decision 3).
+  const new({
+    required this.profile,
+    required this.input,
+    this.sessionId,
+    this.mode,
+  });
 
   /// The profile the run executes.
   final String profile;
@@ -40,6 +51,9 @@ final class RunCreateRequest {
 
   /// The session the run belongs to, if any.
   final String? sessionId;
+
+  /// The mode the run executes in, or `null` for the default `task`.
+  final RunMode? mode;
 
   /// Decodes a request body, or returns `null` when [body] is not a JSON object
   /// with non-empty string `profile` and `input` (a 400 in the route).
@@ -51,10 +65,21 @@ final class RunCreateRequest {
     if (input is! String || input.isEmpty) return null;
     final sessionId = body['session_id'];
     if (sessionId != null && sessionId is! String) return null;
+    final mode = body['mode'];
+    if (mode != null && mode is! String) return null;
+    RunMode? parsedMode;
+    if (mode != null) {
+      try {
+        parsedMode = RunMode.values.byName(mode as String);
+      } on ArgumentError {
+        return null;
+      }
+    }
     return RunCreateRequest(
       profile: profile,
       input: input,
       sessionId: sessionId as String?,
+      mode: parsedMode,
     );
   }
 }

@@ -21,6 +21,7 @@
 library;
 
 import '../../config/trigger_schema.dart';
+import '../../domain/run.dart';
 import 'configuration_exception.dart';
 import 'profile_loader.dart' show substituteEnvRefs;
 
@@ -39,6 +40,7 @@ final class TriggerSpec {
     this.webhookSecret,
     this.maxPerHour,
     this.enabled = true,
+    this.mode = RunMode.resident,
   });
 
   /// The stable trigger id, the key of the `trig:{id}` persistence entry.
@@ -62,6 +64,11 @@ final class TriggerSpec {
 
   /// Whether the trigger is active; `true` when the file omits `enabled`.
   final bool enabled;
+
+  /// The mode a triggered run executes in, taken from the trigger's `mode`
+  /// field; defaults to `resident` when the file omits it
+  /// (docs/spikes/m9-triggers-services.md, decision 3).
+  final RunMode mode;
 }
 
 /// Loads a list of [TriggerSpec] from a `triggers` block (section 14.1).
@@ -158,6 +165,8 @@ final class TriggerConfigLoader {
       );
     }
 
+    final mode = _parseMode(id, trigger.mode);
+
     return TriggerSpec(
       id: id,
       profile: trigger.profile,
@@ -166,6 +175,20 @@ final class TriggerConfigLoader {
       webhookSecret: secret,
       maxPerHour: maxPerHour,
       enabled: trigger.enabled ?? true,
+      mode: mode,
+    );
+  }
+
+  /// Parses the trigger's `mode` field into a [RunMode]. A `null` field yields
+  /// [RunMode.resident]; any value outside `chat`/`task`/`resident` is rejected.
+  RunMode _parseMode(String id, String? raw) {
+    if (raw == null) return RunMode.resident;
+    for (final mode in RunMode.values) {
+      if (mode.name == raw) return mode;
+    }
+    throw ConfigurationException(
+      'trigger "$id" has invalid "mode" "$raw"; '
+      'expected one of chat, task, resident',
     );
   }
 

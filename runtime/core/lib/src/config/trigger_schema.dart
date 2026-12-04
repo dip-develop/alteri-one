@@ -34,6 +34,10 @@ abstract class $TriggerFile {
   /// The interval token, for example `15m`.
   String? get interval;
 
+  /// The run mode the trigger fires in (`chat`/`task`/`resident`); defaults to
+  /// `resident` when absent.
+  String? get mode;
+
   /// The webhook configuration; the trigger fires on a signed HTTP request.
   $WebhookConfig? get webhook;
 

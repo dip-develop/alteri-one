@@ -12,8 +12,11 @@ import '../application/approval/channel_approval_service.dart';
 import '../application/bloc_defaults.dart';
 import '../domain/ports/journal_port.dart';
 import '../domain/ports/transcript_port.dart';
+import '../domain/ports/trigger_run_starter_port.dart';
+import '../domain/ports/trigger_store_port.dart';
 import '../domain/profile.dart';
 import '../infrastructure/journal/hive_journal.dart';
+import '../infrastructure/journal/hive_trigger_store.dart';
 import 'injection.config.dart';
 import 'provider_registry.dart';
 import 'runtime_config.dart';
@@ -61,6 +64,45 @@ Future<void> registerJournal({required String directory}) async {
     ..registerSingleton<HiveJournal>(journal)
     ..registerSingleton<JournalPort>(journal)
     ..registerSingleton<TranscriptPort>(journal.transcriptStore);
+}
+
+/// Opens a Hive-backed trigger store under [directory] and registers it as both
+/// the concrete [HiveTriggerStore] and the [TriggerStorePort]
+/// (docs/spikes/m9-triggers-services.md, decision 1).
+///
+/// The box opens next to the journal's, with the same `Hive.openBox` /
+/// `flush()` durability (section 15.1). Throws a [StateError] when a real
+/// [HiveTriggerStore] is already registered; the check happens before any box is
+/// opened, so a partially registered container does not leak open boxes. The
+/// fail-closed [TriggerStorePort] default installed by [configureCore] is
+/// replaced with the real store, the same way [registerJournal] replaces the
+/// fail-closed [TranscriptPort]. The caller owns the store's lifetime: the
+/// daemon closes it during shutdown (M4, step 6).
+Future<void> registerTriggerStore({required String directory}) async {
+  if (getIt.isRegistered<HiveTriggerStore>()) {
+    throw StateError('A trigger store is already registered');
+  }
+  final store = await HiveTriggerStore.open(directory);
+  // Replace the fail-closed default registered by `configureCore`.
+  if (getIt.isRegistered<TriggerStorePort>()) {
+    // ignore: discarded_futures
+    await getIt.unregister<TriggerStorePort>();
+  }
+  getIt
+    ..registerSingleton<HiveTriggerStore>(store)
+    ..registerSingleton<TriggerStorePort>(store);
+}
+
+/// Replaces the fail-closed [TriggerRunStarterPort] default with [starter], the
+/// daemon's adapter over the run registry (docs/plan/M9.md Step 3).
+///
+/// A lazy singleton that was never resolved is replaced silently; one already
+/// built is unregistered and rebuilt, so the fail-closed starter cannot
+/// survive.
+Future<void> registerTriggerRunStarter(TriggerRunStarterPort starter) async {
+  // ignore: discarded_futures
+  await getIt.unregister<TriggerRunStarterPort>();
+  getIt.registerSingleton<TriggerRunStarterPort>(starter);
 }
 
 /// Installs [profile] as the active configuration of the container.

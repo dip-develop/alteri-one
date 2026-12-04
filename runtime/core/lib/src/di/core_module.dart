@@ -31,6 +31,9 @@ import '../domain/ports/llm_port.dart';
 import '../domain/ports/manifest_verifier.dart';
 import '../domain/ports/skill_parser.dart';
 import '../domain/ports/transcript_port.dart';
+import '../domain/ports/trigger_run_starter_port.dart';
+import '../domain/ports/trigger_store_port.dart';
+import '../domain/run.dart';
 import '../domain/transcript.dart';
 import '../infrastructure/journal/hive_transcript_store.dart';
 import '../infrastructure/skill/skill_md_parser.dart';
@@ -162,6 +165,19 @@ abstract class CoreModule {
   @lazySingleton
   DailySpendLedger dailySpendLedger() => DailySpendLedger(limit: null);
 
+  /// The trigger last-fire/next-fire store (docs/spikes/m9-triggers-services.md,
+  /// decision 1). Fail-closed until `registerTriggerStore` installs the
+  /// Hive-backed box: a scheduler built without it persists nothing.
+  @lazySingleton
+  TriggerStorePort triggerStorePort() => const _FailClosedTriggerStore();
+
+  /// Starts a run on behalf of a trigger (docs/plan/M9.md Step 3). Fail-closed
+  /// until the composition root installs the registry-backed starter: a
+  /// scheduler built without it starts no run.
+  @lazySingleton
+  TriggerRunStarterPort triggerRunStarter() =>
+      const _FailClosedTriggerRunStarter();
+
   /// The factory that hands out the agent loop's collaborators per run
   /// (docs/adr/0012-model-call-journaling.md).
   ///
@@ -291,4 +307,38 @@ final class _FailClosedTranscriptPort implements TranscriptPort {
   @override
   Future<Checkpoint?> checkpointById(RunId runId, String cpId) =>
       Future.error(StateError('no transcript store configured'));
+}
+
+/// Fail-closed [TriggerStorePort]: every method throws until
+/// `registerTriggerStore` installs the Hive-backed box
+/// (docs/spikes/m9-triggers-services.md, decision 1). A scheduler built without
+/// a real store persists nothing.
+final class _FailClosedTriggerStore implements TriggerStorePort {
+  const new();
+
+  @override
+  Future<TriggerFireRecord?> read(String id) =>
+      Future.error(StateError('no trigger store configured'));
+
+  @override
+  Future<void> write(String id, {DateTime? lastFired, DateTime? nextFire}) =>
+      Future.error(StateError('no trigger store configured'));
+
+  @override
+  Future<Map<String, TriggerFireRecord>> all() =>
+      Future.error(StateError('no trigger store configured'));
+}
+
+/// Fail-closed [TriggerRunStarterPort]: every start throws until the
+/// composition root installs the registry-backed starter
+/// (docs/plan/M9.md Step 3). A scheduler built without it starts no run.
+final class _FailClosedTriggerRunStarter implements TriggerRunStarterPort {
+  const new();
+
+  @override
+  Future<void> start({
+    required String profile,
+    required String input,
+    required RunMode mode,
+  }) => Future.error(StateError('no trigger run starter configured'));
 }

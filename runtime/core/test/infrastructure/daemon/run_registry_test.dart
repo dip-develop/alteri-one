@@ -411,6 +411,81 @@ void main() {
     });
   });
 
+  group('RunRegistry createRun mode', () {
+    RunRegistry buildCapturingRegistry(Profile profile, FakeContext context) {
+      final publisher = StatePublisher.withLimits(capacity: 64);
+      final service = RunService(
+        deps: AgentDepsFactory(
+          FakeLlm((call, messages) => _finalTurn('ok')),
+          FakeRegistry((_) => ToolSet(const [])),
+          FakeJournal(),
+          PolicyGate(const {Risk.read: Decision.allow}, false),
+          FakeApprovals(true),
+          const FailClosedAgentConfig(),
+          context,
+          FakeTranscriptStore(),
+        ),
+        publisher: publisher,
+        approvalsBloc: ApprovalsBloc(),
+      );
+      return RunRegistry(
+        service: service,
+        journal: FakeJournal(),
+        publisher: publisher,
+      )..profile = profile;
+    }
+
+    test('createRun honors request.mode (resident)', () async {
+      final context = FakeContext();
+      final registry = buildCapturingRegistry(
+        Profile(
+          'assistant',
+          'local',
+          'resident',
+          const [],
+          Budget(10, 60_000, const Duration(seconds: 30), 2_048),
+          const {Risk.read: Decision.allow},
+          const {},
+        ),
+        context,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(
+          profile: 'assistant',
+          input: 'hi',
+          mode: RunMode.resident,
+        ),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      expect(context.lastRun?.mode, RunMode.resident);
+    });
+
+    test('createRun defaults to task when mode is absent', () async {
+      final context = FakeContext();
+      final registry = buildCapturingRegistry(
+        Profile(
+          'assistant',
+          'local',
+          'task',
+          const [],
+          Budget(10, 60_000, const Duration(seconds: 30), 2_048),
+          const {Risk.read: Decision.allow},
+          const {},
+        ),
+        context,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'assistant', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      expect(context.lastRun?.mode, RunMode.task);
+    });
+  });
+
   group('DaemonHostFileReader', () {
     test('returns the bytes of an existing file', () async {
       final dir = await Directory.systemTemp.createTemp('host_reader_');

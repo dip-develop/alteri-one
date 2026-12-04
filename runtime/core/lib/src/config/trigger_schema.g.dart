@@ -97,6 +97,7 @@ base class TriggerFile {
     required String profile,
     String? cron,
     String? interval,
+    String? mode,
     WebhookConfig? webhook,
     int? maxPerHour,
     bool? enabled,
@@ -106,6 +107,7 @@ base class TriggerFile {
       'profile': profile,
       'cron': ?cron,
       'interval': ?interval,
+      'mode': ?mode,
       'webhook': ?webhook?.toJson(),
       'max_per_hour': ?maxPerHour,
       'enabled': ?enabled,
@@ -162,6 +164,22 @@ base class TriggerFile {
       _json.remove('interval');
     } else {
       _json['interval'] = value;
+    }
+  }
+
+  /// The run mode the trigger fires in (`chat`/`task`/`resident`); defaults to
+  /// `resident` when absent.
+  String? get mode {
+    return _json['mode'] as String?;
+  }
+
+  /// The run mode the trigger fires in (`chat`/`task`/`resident`); defaults to
+  /// `resident` when absent.
+  set mode(String? value) {
+    if (value == null) {
+      _json.remove('mode');
+    } else {
+      _json['mode'] = value;
     }
   }
 
@@ -238,6 +256,7 @@ base class _TriggerFileTypeFactory extends SchemanticType<TriggerFile> {
         'profile': <String, Object?>{'type': 'string'},
         'cron': <String, Object?>{'type': 'string'},
         'interval': <String, Object?>{'type': 'string'},
+        'mode': <String, Object?>{'type': 'string'},
         'webhook': <String, Object?>{r'$ref': r'#/$defs/WebhookConfig'},
         'max_per_hour': <String, Object?>{'type': 'integer'},
         'enabled': <String, Object?>{'type': 'boolean', 'default': true},
