@@ -43,6 +43,10 @@ import 'package:alteri_one_core/src/domain/ports/manifest_verifier.dart'
     as _i726;
 import 'package:alteri_one_core/src/domain/ports/skill_parser.dart' as _i868;
 import 'package:alteri_one_core/src/domain/ports/transcript_port.dart' as _i893;
+import 'package:alteri_one_core/src/domain/ports/trigger_run_starter_port.dart'
+    as _i324;
+import 'package:alteri_one_core/src/domain/ports/trigger_store_port.dart'
+    as _i358;
 import 'package:get_it/get_it.dart' as _i174;
 import 'package:injectable/injectable.dart' as _i526;
 
@@ -56,7 +60,6 @@ extension GetItInjectableX on _i174.GetIt {
     final coreModule = _$CoreModule();
     gh.lazySingleton<_i511.ApprovalsBloc>(() => _i511.ApprovalsBloc());
     gh.lazySingleton<_i456.ChannelsCubit>(() => _i456.ChannelsCubit());
-    gh.lazySingleton<_i221.SchedulerBloc>(() => _i221.SchedulerBloc());
     gh.lazySingleton<_i869.StatePublisher>(() => _i869.StatePublisher());
     gh.lazySingleton<_i476.TriggersCubit>(() => _i476.TriggersCubit());
     gh.lazySingleton<_i1058.RuntimeConfig>(() => coreModule.runtimeConfig);
@@ -75,6 +78,18 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i893.TranscriptPort>(() => coreModule.transcriptPort());
     gh.lazySingleton<_i239.DailySpendLedger>(
       () => coreModule.dailySpendLedger(),
+    );
+    gh.lazySingleton<_i358.TriggerStorePort>(
+      () => coreModule.triggerStorePort(),
+    );
+    gh.lazySingleton<_i324.TriggerRunStarterPort>(
+      () => coreModule.triggerRunStarter(),
+    );
+    gh.lazySingleton<_i221.SchedulerBloc>(
+      () => _i221.SchedulerBloc(
+        store: gh<_i358.TriggerStorePort>(),
+        starter: gh<_i324.TriggerRunStarterPort>(),
+      ),
     );
     gh.lazySingleton<_i603.ExtensionsBloc>(
       () => coreModule.extensionsBloc(

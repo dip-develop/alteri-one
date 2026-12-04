@@ -125,7 +125,10 @@ final class RunRegistry implements RunResourcePort {
     final run = Run(
       id: runId,
       profile: request.profile,
-      mode: RunMode.task,
+      // Default `task` keeps the HTTP `POST /v1/runs` path unchanged; a
+      // triggered run passes the trigger profile's mode
+      // (docs/spikes/m9-triggers-services.md, decision 3).
+      mode: request.mode ?? RunMode.task,
       prompt: request.input,
       budget: profile.budget,
       capabilities: RunCapabilities(

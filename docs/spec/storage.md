@@ -10,6 +10,7 @@
 | `steps` | `LazyBox<String>` | `{runId}:{seq:012}` | journal step JSON, append-only |
 | `memory` | `LazyBox<String>` | `mem:{id}` | memory entry JSON |
 | `approvals` | `Box<String>` | `appr:{id}` | approval request JSON |
+| `triggers` | `Box<String>` | `trig:{id}` | trigger last-fire/next-fire JSON (`v`, `lastFired`, `nextFire`) |
 | `meta` | `Box<String>` | `seq`, `schema` | counters and format version |
 
 - A normal `Box` keeps all values in memory. The journal and memory grow, so `steps` and `memory` are `LazyBox`es.
@@ -18,6 +19,7 @@
 - A `lifecycle` record carries `runId`, `seq`, the `event` name (`runStarted`, `runFinished`, `approvalRequested`, or `approvalResolved`), `at`, and only the payload fields of that event: `profile`; `state` and `result`; `approvalId` and `tool`; `approvalId` and `granted` (section 16.4 of `api.md`, [ADR-0021](../adr/0021-run-lifecycle-journal-record.md)). `forRun` and `modelCallsForRun` filter by exact `kind`, so they skip these records.
 - `seq` is a shared monotonic counter for SSE. Incrementing it and writing the step happen sequentially inside one isolate.
 - `approvals` holds one `ApprovalRecord` per approval request, keyed `appr:{id}`. The record carries `id`, `runId`, the LLM `tool` name, `requestedAt`, `deadline`, the nullable `granted`, the nullable `decidedAt`, and the nullable `reason` (`granted`, `refused`, `timeout`, `cancelled`, or `channel_error`). A request is written with `granted`, `decidedAt`, and `reason` all `null`; the resolution replaces them (Q12, [ADR-0016](../adr/0016-interactive-approval-channel.md)). Encryption of this box is deferred with the keyring (section 15.4).
+- `triggers` holds one record per schedule trigger, keyed `trig:{id}`, shaped `{v, lastFired, nextFire}` (ISO-8601 UTC strings, either nullable). The daemon owns the box and exposes it through `TriggerStorePort`; the scheduler reads a trigger's `nextFire` to decide whether it is due and writes the new `lastFired`/`nextFire` after a run, flushing before it advances so a crash cannot replay a fired slot (section 8.7; ADR-0036, to be filed in M9 Step 11).
 
 ### 15.2 Write semantics [VERIFY, spike T7]
 

@@ -21,6 +21,7 @@
 library;
 
 import '../../config/trigger_schema.dart';
+import '../../domain/run.dart';
 import 'configuration_exception.dart';
 import 'profile_loader.dart' show substituteEnvRefs;
 
@@ -39,6 +40,7 @@ final class TriggerSpec {
     this.webhookSecret,
     this.maxPerHour,
     this.enabled = true,
+    this.mode = RunMode.resident,
   });
 
   /// The stable trigger id, the key of the `trig:{id}` persistence entry.
@@ -62,6 +64,10 @@ final class TriggerSpec {
 
   /// Whether the trigger is active; `true` when the file omits `enabled`.
   final bool enabled;
+
+  /// The mode a triggered run executes in; the profile's mode, default
+  /// `resident` (docs/spikes/m9-triggers-services.md, decision 3).
+  final RunMode mode;
 }
 
 /// Loads a list of [TriggerSpec] from a `triggers` block (section 14.1).
