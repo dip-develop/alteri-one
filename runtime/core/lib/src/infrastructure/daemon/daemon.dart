@@ -647,8 +647,10 @@ final class _TriggerRunStarter implements TriggerRunStarterPort {
 /// [webhookSecret] returns the resolved `webhookSecret` of the matching webhook
 /// trigger, or `null` when the id is unknown or is not a webhook trigger (a 404
 /// in the route). [deliver] builds the depth-0 [TriggerEvent] for a fresh chain
-/// and admits it through the cubit, which enforces depth/rate/enabled and
-/// starts the run; it reports whether a run started.
+/// and admits it through the cubit, which enforces depth/rate and starts the
+/// run. A trigger whose spec is disabled starts no run and reports
+/// [WebhookDelivery.disabled]; otherwise the cubit's admit/drop is reported as
+/// [WebhookDelivery.started] or [WebhookDelivery.dropped].
 final class _WebhookResource implements WebhookResourcePort {
   new(this._cubit, this._specs);
   final TriggersCubit _cubit;
@@ -665,13 +667,19 @@ final class _WebhookResource implements WebhookResourcePort {
   }
 
   @override
-  Future<bool> deliver(String id, List<int> body) async {
-    String? profile;
-    for (final spec in _specs) {
-      if (spec.id == id) {
-        profile = spec.profile;
+  Future<WebhookDelivery> deliver(String id, List<int> body) async {
+    TriggerSpec? spec;
+    for (final candidate in _specs) {
+      if (candidate.id == id) {
+        spec = candidate;
         break;
       }
+    }
+    // The cubit's own `enabled` gate reads runtime status that is not populated
+    // until the trigger is registered (M9 Step 6), so honor the loaded spec's
+    // flag here: a disabled trigger must not start a run.
+    if (spec?.enabled == false) {
+      return WebhookDelivery.disabled;
     }
     final event = TriggerEvent(
       'wh:${DateTime.now().microsecondsSinceEpoch}',
@@ -680,10 +688,10 @@ final class _WebhookResource implements WebhookResourcePort {
     final next = await _cubit.handle(
       event,
       triggerId: id,
-      profile: profile ?? 'assistant',
+      profile: spec!.profile,
       input: utf8.decode(body, allowMalformed: true),
     );
-    return next != null;
+    return next != null ? WebhookDelivery.started : WebhookDelivery.dropped;
   }
 }
 

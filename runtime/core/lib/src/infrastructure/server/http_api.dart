@@ -206,14 +206,18 @@ final class HttpApi {
     }
     // The webhook receiver is mounted pre-auth like `pair`: the HMAC signature
     // is the authentication, so it is not behind the bearer-token layer. It is
-    // still under the `Host` allowlist and the 256 KB body limit.
+    // still under the `Host` allowlist and the 256 KB body limit. The path must
+    // be exactly `v1/triggers/{id}/webhook` (four segments) so a deeper path
+    // such as `v1/triggers/a/b/webhook` does not resolve the id `a`.
+    final segments = request.url.pathSegments;
     if (method == 'POST' &&
-        path.startsWith('v1/triggers/') &&
-        path.endsWith('/webhook')) {
-      return await _handleWebhook(request, path);
+        segments.length == 4 &&
+        segments[0] == 'v1' &&
+        segments[1] == 'triggers' &&
+        segments[3] == 'webhook') {
+      return await _handleWebhook(request, segments[2]);
     }
 
-    final segments = request.url.pathSegments;
     if (segments.isNotEmpty && segments.first == 'v1' && segments.length >= 2) {
       switch (segments[1]) {
         case 'runs':
@@ -278,8 +282,9 @@ final class HttpApi {
   /// constant time. A missing/bad signature is a 401; an unknown trigger id is
   /// a 404. On a valid signature the event is delivered to the cubit, which
   /// enforces depth/rate/enabled and starts the run: an accepted event is a
-  /// 202, a dropped one a 429. An absent [webhook] port is a 404.
-  Future<Response> _handleWebhook(Request request, String path) async {
+  /// 202, a disabled trigger a 409, a dropped one a 429. An absent [webhook]
+  /// port is a 404.
+  Future<Response> _handleWebhook(Request request, String id) async {
     final port = _webhook;
     if (port == null) {
       if (await _readRawBody(request) == null) {
@@ -287,9 +292,6 @@ final class HttpApi {
       }
       return _text(404, 'not found');
     }
-    // `v1/triggers/{id}/webhook`: the id is the third segment.
-    final segments = path.split('/');
-    final id = segments.length >= 3 ? segments[2] : '';
     final secret = port.webhookSecret(id);
     if (secret == null) {
       if (await _readRawBody(request) == null) {
@@ -309,11 +311,11 @@ final class HttpApi {
     if (!verified) {
       return _text(401, ApiErrorCode.unauthorized);
     }
-    final started = await port.deliver(id, raw);
-    if (!started) {
-      return _text(429, 'rate_limited');
-    }
-    return _text(202, 'accepted');
+    return switch (await port.deliver(id, raw)) {
+      WebhookDelivery.started => _text(202, 'accepted'),
+      WebhookDelivery.disabled => _text(409, 'disabled'),
+      WebhookDelivery.dropped => _text(429, 'rate_limited'),
+    };
   }
 
   /// Dispatches the `/v1/runs` resource routes (section 16.3).

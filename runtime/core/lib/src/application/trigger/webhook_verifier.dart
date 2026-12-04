@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// Verifies a webhook HMAC-SHA256 signature over the raw request body
-/// (docs/spec/security.md, section 17.1; docs/spikes/m9-triggers-services.md,
-/// decision 2).
+/// (docs/spikes/m9-triggers-services.md, decision 2).
 ///
 /// The signature header is `X-AlteriOne-Signature: sha256=<lowercase-hex>`,
 /// where the hex is `HMAC-SHA256(secret, rawBodyBytes)`. The comparison is

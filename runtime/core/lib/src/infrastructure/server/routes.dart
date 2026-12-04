@@ -572,6 +572,20 @@ final class ExtensionActionRejected extends ExtensionActionResult {
   const new();
 }
 
+/// The outcome of delivering a verified webhook body to a trigger
+/// (docs/plan/M9.md Step 5).
+enum WebhookDelivery {
+  /// A run started.
+  started,
+
+  /// The trigger is disabled; no run started (a 409 in the route).
+  disabled,
+
+  /// The cubit dropped the event (depth or rate limit); no run started (a 429
+  /// in the route).
+  dropped,
+}
+
 /// The resource seam behind `POST /v1/triggers/{id}/webhook`
 /// (docs/spec/api.md, section 16.3; docs/plan/M9.md Step 5).
 ///
@@ -586,9 +600,11 @@ abstract interface class WebhookResourcePort {
   List<int>? webhookSecret(String id);
 
   /// Delivers a verified webhook [body] for trigger [id], starting a run through
-  /// the cubit. Returns whether a run started; `false` when the cubit dropped
-  /// the event (disabled, depth, or rate limit).
-  Future<bool> deliver(String id, List<int> body);
+  /// the cubit when the trigger is enabled and the event is within the depth and
+  /// rate limits. Returns [WebhookDelivery.started] when a run started,
+  /// [WebhookDelivery.disabled] when the trigger's spec is disabled, and
+  /// [WebhookDelivery.dropped] when the cubit dropped the event.
+  Future<WebhookDelivery> deliver(String id, List<int> body);
 }
 
 /// The resource seam behind the `/v1/extensions` routes (docs/spec/api.md,
