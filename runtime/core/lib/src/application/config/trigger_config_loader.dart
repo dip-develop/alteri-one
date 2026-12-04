@@ -31,7 +31,6 @@ import 'profile_loader.dart' show substituteEnvRefs;
 /// The core never imports a scheduler or an extension (AGENTS.md invariant 1);
 /// this type is the serializable hand-off the daemon delivers to the scheduler.
 final class TriggerSpec {
-  /// Creates the spec.
   new({
     required this.id,
     required this.profile,
@@ -70,7 +69,6 @@ final class TriggerConfigLoader {
   /// The variables `${env:NAME}` resolves to.
   final Map<String, String> env;
 
-  /// Creates the loader over [env], the variables `${env:NAME}` resolves to.
   const new({this.env = const {}});
 
   /// Parses [triggerBlock] (the value of one `triggers/*.yaml` file) into one
@@ -105,7 +103,20 @@ final class TriggerConfigLoader {
     for (final TriggerFile trigger in config.triggers) {
       specs.add(_map(trigger));
     }
+    validateUniqueIds(specs);
     return specs;
+  }
+
+  /// Throws [ConfigurationException] when [specs] contains two entries with the
+  /// same [TriggerSpec.id]. The daemon calls this over the merged list so a
+  /// duplicate across separate `triggers/*.yaml` files is rejected here too.
+  void validateUniqueIds(List<TriggerSpec> specs) {
+    final seen = <String>{};
+    for (final spec in specs) {
+      if (!seen.add(spec.id)) {
+        throw ConfigurationException('duplicate trigger id "${spec.id}"');
+      }
+    }
   }
 
   TriggerSpec _map(TriggerFile trigger) {

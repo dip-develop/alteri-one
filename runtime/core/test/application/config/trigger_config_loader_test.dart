@@ -181,6 +181,25 @@ void main() {
       );
     });
 
+    test('rejects a duplicate id within one block', () async {
+      const loader = TriggerConfigLoader();
+      expect(
+        () => loader.load(<String, Object?>{
+          'triggers': [
+            {'id': 'daily', 'profile': 'assistant', 'cron': '0 9 * * *'},
+            {'id': 'daily', 'profile': 'assistant', 'interval': '15m'},
+          ],
+        }),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            contains('duplicate trigger id "daily"'),
+          ),
+        ),
+      );
+    });
+
     test('rejects a negative max_per_hour', () async {
       const loader = TriggerConfigLoader();
       expect(

@@ -76,5 +76,82 @@ void main() {
 
       expect(daemon.triggers, isEmpty);
     });
+
+    test('is empty when the triggers directory is present but empty', () async {
+      writeProfile();
+      Directory('${paths().config}/triggers').createSync(recursive: true);
+
+      final daemon = await Daemon.load(paths: paths(), environment: const {});
+
+      expect(daemon.triggers, isEmpty);
+    });
+
+    test('raises ConfigurationException on malformed YAML', () async {
+      writeProfile();
+      final triggersDir = Directory('${paths().config}/triggers')
+        ..createSync(recursive: true);
+      File('${triggersDir.path}/broken.yaml').writeAsStringSync('a: [1, 2');
+
+      expect(
+        () => Daemon.load(paths: paths(), environment: const {}),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            contains('invalid YAML'),
+          ),
+        ),
+      );
+    });
+
+    test('raises ConfigurationException on a non-map document', () async {
+      writeProfile();
+      final triggersDir = Directory('${paths().config}/triggers')
+        ..createSync(recursive: true);
+      File('${triggersDir.path}/list.yaml').writeAsStringSync('- a\n- b\n');
+
+      expect(
+        () => Daemon.load(paths: paths(), environment: const {}),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            contains('must be a YAML mapping'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'raises ConfigurationException on a duplicate id across files',
+      () async {
+        writeProfile();
+        final triggersDir = Directory('${paths().config}/triggers')
+          ..createSync(recursive: true);
+        File('${triggersDir.path}/a.yaml').writeAsStringSync(
+          'triggers:\n'
+          '  - id: daily\n'
+          '    profile: assistant\n'
+          '    cron: "0 9 * * *"\n',
+        );
+        File('${triggersDir.path}/b.yaml').writeAsStringSync(
+          'triggers:\n'
+          '  - id: daily\n'
+          '    profile: assistant\n'
+          '    interval: 15m\n',
+        );
+
+        expect(
+          () => Daemon.load(paths: paths(), environment: const {}),
+          throwsA(
+            isA<ConfigurationException>().having(
+              (error) => error.message,
+              'message',
+              contains('duplicate trigger id "daily"'),
+            ),
+          ),
+        );
+      },
+    );
   });
 }

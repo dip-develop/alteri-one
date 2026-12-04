@@ -554,12 +554,20 @@ final class Daemon {
             .toList()
           ..sort((a, b) => a.path.compareTo(b.path));
     for (final file in files) {
-      final Object? document = loadYaml(file.readAsStringSync());
+      final Object? document;
+      try {
+        document = loadYaml(file.readAsStringSync());
+      } on YamlException catch (error) {
+        throw ConfigurationException(
+          'invalid YAML in ${file.path}: ${error.message}',
+        );
+      }
       if (document is! Map) {
         throw ConfigurationException('${file.path} must be a YAML mapping');
       }
       specs.addAll(await loader.load(Map<String, Object?>.from(document)));
     }
+    loader.validateUniqueIds(specs);
     return specs;
   }
 
