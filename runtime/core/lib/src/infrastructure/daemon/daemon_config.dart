@@ -7,6 +7,7 @@ import '../../application/config/configuration_exception.dart';
 import '../../application/config/lsp_config_loader.dart';
 import '../../application/config/mcp_config_loader.dart';
 import '../../application/config/profile_loader.dart';
+import '../../application/config/trigger_config_loader.dart';
 
 /// The daemon configuration after the section 14.2 merge
 /// (docs/spec/prompts-config.md, section 14.2).
@@ -24,6 +25,7 @@ final class DaemonConfig {
     required this.profile,
     this.mcpServers = const [],
     this.lspServers = const [],
+    this.triggers = const [],
   });
 
   /// The merged layers, in merge order, for diagnostics and tests.
@@ -40,6 +42,11 @@ final class DaemonConfig {
   /// when the block is absent. [Daemon.load] fills this through
   /// [LspConfigLoader].
   final List<LspServerSpec> lspServers;
+
+  /// The parsed triggers from the `triggers/` directory (section 14.1), empty
+  /// when the directory is absent. [Daemon.load] fills this through
+  /// [TriggerConfigLoader].
+  final List<TriggerSpec> triggers;
 
   /// The deployment mode: `local` (the default) or `remote`
   /// (docs/spec/deployment.md, section 18.6).

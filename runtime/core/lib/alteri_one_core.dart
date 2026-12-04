@@ -45,6 +45,7 @@ export 'src/application/config/distribution_loader.dart';
 export 'src/application/config/lsp_config_loader.dart';
 export 'src/application/config/mcp_config_loader.dart';
 export 'src/application/config/profile_loader.dart';
+export 'src/application/config/trigger_config_loader.dart';
 export 'src/application/extensions_bloc.dart';
 export 'src/application/host_api.dart';
 export 'src/application/host_effect_journal.dart';
