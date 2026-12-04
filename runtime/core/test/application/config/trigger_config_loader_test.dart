@@ -52,6 +52,56 @@ void main() {
       expect(tick.maxPerHour, isNull);
     });
 
+    test('a trigger with mode task yields RunMode.task', () async {
+      const loader = TriggerConfigLoader();
+      final specs = await loader.load(<String, Object?>{
+        'triggers': [
+          {
+            'id': 'daily',
+            'profile': 'assistant',
+            'cron': '0 9 * * *',
+            'mode': 'task',
+          },
+        ],
+      });
+
+      expect(specs.single.mode, RunMode.task);
+    });
+
+    test('an unset mode yields RunMode.resident', () async {
+      const loader = TriggerConfigLoader();
+      final specs = await loader.load(<String, Object?>{
+        'triggers': [
+          {'id': 'daily', 'profile': 'assistant', 'cron': '0 9 * * *'},
+        ],
+      });
+
+      expect(specs.single.mode, RunMode.resident);
+    });
+
+    test('rejects an invalid mode value', () async {
+      const loader = TriggerConfigLoader();
+      expect(
+        () => loader.load(<String, Object?>{
+          'triggers': [
+            {
+              'id': 'daily',
+              'profile': 'assistant',
+              'cron': '0 9 * * *',
+              'mode': 'bogus',
+            },
+          ],
+        }),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            contains('invalid "mode"'),
+          ),
+        ),
+      );
+    });
+
     test('rejects an unknown key', () async {
       const loader = TriggerConfigLoader();
       expect(

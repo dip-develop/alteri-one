@@ -135,8 +135,9 @@ void main() {
       final store = _FakeStore();
       await store.write('daily', nextFire: DateTime(2026, 3, 10, 9));
       final starter = _RecordingStarter();
+      var clockNow = now;
       final bloc = SchedulerBloc(store: store, starter: starter)
-        ..useClock(() => now)
+        ..useClock(() => clockNow)
         ..useTriggers([_cronSpec('daily')]);
       addTearDown(bloc.close);
 
@@ -144,10 +145,13 @@ void main() {
       await drain(bloc);
       expect(starter.starts, hasLength(1));
 
-      // A later tick at the same now does not replay the missed slot: the
-      // next-fire was advanced past now.
-      bloc.add(SchedulerTickEvent(now));
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+      // Advance the clock before the follow-up tick so the "advanced past now"
+      // check is real: the next-fire (03-11 09:00) was written past the
+      // original now, and at 11:15 it is still in the future, so the missed
+      // slot is not replayed.
+      clockNow = now.add(const Duration(hours: 1));
+      bloc.add(SchedulerTickEvent(clockNow));
+      await drain(bloc);
       expect(starter.starts, hasLength(1));
     });
 

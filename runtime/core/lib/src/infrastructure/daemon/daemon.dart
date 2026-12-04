@@ -497,6 +497,9 @@ final class Daemon {
     if (getIt.isRegistered<ApprovalsBloc>()) {
       await getIt<ApprovalsBloc>().close();
     }
+    if (getIt.isRegistered<SchedulerBloc>()) {
+      await getIt<SchedulerBloc>().close();
+    }
     await getIt.reset();
 
     // Release the platform stop source (the IPC endpoint socket), then signal

@@ -13,11 +13,7 @@ final class TriggerFireRecord(
 
   /// When the trigger is next due; `null` if it has never been scheduled.
   final DateTime? nextFire,
-) {
-  /// Copies the record with replaced fields.
-  TriggerFireRecord copyWith({DateTime? lastFired, DateTime? nextFire}) =>
-      TriggerFireRecord(lastFired ?? this.lastFired, nextFire ?? this.nextFire);
-}
+) {}
 
 /// Persistence of a trigger's last-fire and next-fire times
 /// (docs/spikes/m9-triggers-services.md, decision 1).
