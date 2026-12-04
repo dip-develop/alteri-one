@@ -233,6 +233,8 @@ void main() {
       expect(rig.llm.diagnosticsResult, isA<String>());
       final wrapped = rig.llm.diagnosticsResult as String;
       final lines = wrapped.split('\n');
+      // The untrusted-wrap payload is assumed to be single-line JSON, so
+      // dropping the first and last marker lines leaves valid JSON.
       final payload = lines.sublist(1, lines.length - 1).join('\n');
       final report = jsonDecode(payload) as Map<String, Object?>;
       expect(report['diagnostics'], isA<List<Object?>>());
@@ -637,7 +639,7 @@ String? _resolveDartOrNull() {
   }
   const candidates = ['/opt/dart-sdk/bin/dart', 'dart'];
   for (final candidate in candidates) {
-    if (candidate == 'dart' || File(candidate).existsSync()) return candidate;
+    if (File(candidate).existsSync()) return candidate;
   }
   return null;
 }
