@@ -10,6 +10,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 
 import '../../application/state_publisher.dart';
+import '../../application/trigger/webhook_verifier.dart' as webhook;
 import '../../domain/ports/journal_port.dart';
 import '../../domain/run_state.dart';
 import 'auth.dart';
@@ -82,6 +83,7 @@ final class HttpApi {
     ApprovalResourcePort? approvals,
     ExtensionResourcePort? extensions,
     DoctorResourcePort? doctor,
+    WebhookResourcePort? webhook,
     StatePublisher? publisher,
     JournalPort? journal,
     // ignore: prefer_initializing_formals
@@ -106,6 +108,9 @@ final class HttpApi {
        // The public parameter is `doctor`, the field is `_doctor`.
        // ignore: prefer_initializing_formals
        _doctor = doctor,
+       // The public parameter is `webhook`, the field is `_webhook`.
+       // ignore: prefer_initializing_formals
+       _webhook = webhook,
        // ignore: prefer_initializing_formals
        _publisher = publisher,
        // ignore: prefer_initializing_formals
@@ -141,6 +146,10 @@ final class HttpApi {
 
   /// The doctor resource port, or `null` when `/v1/doctor` is absent.
   final DoctorResourcePort? _doctor;
+
+  /// The webhook resource port backing `POST /v1/triggers/{id}/webhook`, or
+  /// `null` when the route is absent.
+  final WebhookResourcePort? _webhook;
 
   /// The state publisher backing `GET /v1/events`, or `null` when the SSE
   /// route is absent.
@@ -195,8 +204,20 @@ final class HttpApi {
     if (method == 'POST' && path == 'v1/pair') {
       return await _handlePair(request);
     }
-
+    // The webhook receiver is mounted pre-auth like `pair`: the HMAC signature
+    // is the authentication, so it is not behind the bearer-token layer. It is
+    // still under the `Host` allowlist and the 256 KB body limit. The path must
+    // be exactly `v1/triggers/{id}/webhook` (four segments) so a deeper path
+    // such as `v1/triggers/a/b/webhook` does not resolve the id `a`.
     final segments = request.url.pathSegments;
+    if (method == 'POST' &&
+        segments.length == 4 &&
+        segments[0] == 'v1' &&
+        segments[1] == 'triggers' &&
+        segments[3] == 'webhook') {
+      return await _handleWebhook(request, segments[2]);
+    }
+
     if (segments.isNotEmpty && segments.first == 'v1' && segments.length >= 2) {
       switch (segments[1]) {
         case 'runs':
@@ -249,6 +270,51 @@ final class HttpApi {
       PairingIssued(:final response) => _json(200, response.toJson()),
       PairingCodeExpired() => _text(400, 'invalid_request'),
       PairingCodeInvalid() => _text(400, 'invalid_request'),
+    };
+  }
+
+  /// Handles `POST /v1/triggers/{id}/webhook` (section 16.3; M9 Step 5).
+  ///
+  /// The route is unauthenticated by the device token: the HMAC-SHA256
+  /// signature in `X-AlteriOne-Signature` is the authentication. It reads the
+  /// RAW body bytes (never a UTF-8 decode, so the signed bytes are exact),
+  /// looks up the trigger's resolved secret, and verifies the signature in
+  /// constant time. A missing/bad signature is a 401; an unknown trigger id is
+  /// a 404. On a valid signature the event is delivered to the cubit, which
+  /// enforces depth/rate/enabled and starts the run: an accepted event is a
+  /// 202, a disabled trigger a 409, a dropped one a 429. An absent [webhook]
+  /// port is a 404.
+  Future<Response> _handleWebhook(Request request, String id) async {
+    final port = _webhook;
+    if (port == null) {
+      if (await _readRawBody(request) == null) {
+        return _text(413, 'payload too large');
+      }
+      return _text(404, 'not found');
+    }
+    final secret = port.webhookSecret(id);
+    if (secret == null) {
+      if (await _readRawBody(request) == null) {
+        return _text(413, 'payload too large');
+      }
+      return _text(404, 'not found');
+    }
+    final raw = await _readRawBody(request);
+    if (raw == null) {
+      return _text(413, 'payload too large');
+    }
+    final verified = webhook.verify(
+      secret: secret,
+      rawBody: raw,
+      header: request.headers['x-alterione-signature'],
+    );
+    if (!verified) {
+      return _text(401, ApiErrorCode.unauthorized);
+    }
+    return switch (await port.deliver(id, raw)) {
+      WebhookDelivery.started => _text(202, 'accepted'),
+      WebhookDelivery.disabled => _text(409, 'disabled'),
+      WebhookDelivery.dropped => _text(429, 'rate_limited'),
     };
   }
 
@@ -715,6 +781,24 @@ final class HttpApi {
       buffer.add(chunk);
     }
     return utf8.decode(buffer.takeBytes());
+  }
+
+  /// Reads the raw request body bytes under the [defaultLimit] (256 KB),
+  /// without any UTF-8 decode, so an HMAC over the exact bytes is possible
+  /// (M9 Step 5). Returns `null` when the body is over the limit.
+  Future<List<int>?> _readRawBody(Request request) async {
+    final declared = _declaredLength(request);
+    if (declared != null && declared > _defaultLimit) {
+      return null;
+    }
+    final buffer = BytesBuilder(copy: false);
+    await for (final chunk in request.read()) {
+      if (buffer.length + chunk.length > _defaultLimit) {
+        return null;
+      }
+      buffer.add(chunk);
+    }
+    return buffer.takeBytes();
   }
 
   static bool _isRunInput(Request request) =>

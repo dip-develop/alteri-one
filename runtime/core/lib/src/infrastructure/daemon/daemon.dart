@@ -28,6 +28,7 @@ import '../../application/run_host_scope.dart';
 import '../../application/run_service.dart';
 import '../../application/scheduler_bloc.dart';
 import '../../application/state_publisher.dart';
+import '../../application/triggers_cubit.dart';
 import '../../di/injection.dart';
 import '../../di/provider_registry.dart';
 import '../../domain/ids.dart';
@@ -38,6 +39,7 @@ import '../../domain/ports/transcript_port.dart';
 import '../../domain/ports/trigger_run_starter_port.dart';
 import '../../domain/profile.dart';
 import '../../domain/run.dart';
+import '../../domain/trigger.dart';
 import '../journal/hive_journal.dart';
 import '../journal/hive_trigger_store.dart';
 import '../paths.dart';
@@ -305,6 +307,10 @@ final class Daemon {
     await registerTriggerRunStarter(_TriggerRunStarter(registry));
     final scheduler = getIt<SchedulerBloc>();
     scheduler.useTriggers(_config.triggers);
+    // The webhook receiver admits events through the same cubit (Step 5): it
+    // enforces depth/rate/enabled and starts the run. Wire the loaded specs now
+    // (deferred from Step 4).
+    final triggersCubit = getIt<TriggersCubit>()..useTriggers(_config.triggers);
     // A trigger whose next-fire is in the past produces exactly one run at
     // startup (missed-run collapse, section 8.7). No triggers, no event.
     if (_config.triggers.isNotEmpty) {
@@ -322,6 +328,7 @@ final class Daemon {
       runs: registry,
       approvals: _ApprovalsResource(approvalsBloc),
       extensions: _ExtensionsResource(getIt<ExtensionsBloc>(), _paths),
+      webhook: _WebhookResource(triggersCubit, _config.triggers),
       doctor: _DoctorResource(
         config: _config,
         registry: getIt<ProviderRegistry>(),
@@ -500,6 +507,9 @@ final class Daemon {
     if (getIt.isRegistered<SchedulerBloc>()) {
       await getIt<SchedulerBloc>().close();
     }
+    if (getIt.isRegistered<TriggersCubit>()) {
+      await getIt<TriggersCubit>().close();
+    }
     await getIt.reset();
 
     // Release the platform stop source (the IPC endpoint socket), then signal
@@ -628,6 +638,60 @@ final class _TriggerRunStarter implements TriggerRunStarterPort {
     await _registry.createRun(
       RunCreateRequest(profile: profile, input: input, mode: mode),
     );
+  }
+}
+
+/// The real [WebhookResourcePort] over [TriggersCubit] and the loaded specs
+/// (docs/spec/api.md, section 16.3; docs/plan/M9.md Step 5).
+///
+/// [webhookSecret] returns the resolved `webhookSecret` of the matching webhook
+/// trigger, or `null` when the id is unknown or is not a webhook trigger (a 404
+/// in the route). [deliver] builds the depth-0 [TriggerEvent] for a fresh chain
+/// and admits it through the cubit, which enforces depth/rate and starts the
+/// run. A trigger whose spec is disabled starts no run and reports
+/// [WebhookDelivery.disabled]; otherwise the cubit's admit/drop is reported as
+/// [WebhookDelivery.started] or [WebhookDelivery.dropped].
+final class _WebhookResource implements WebhookResourcePort {
+  new(this._cubit, this._specs);
+  final TriggersCubit _cubit;
+  final List<TriggerSpec> _specs;
+
+  @override
+  List<int>? webhookSecret(String id) {
+    for (final spec in _specs) {
+      if (spec.id == id && spec.webhookSecret != null) {
+        return utf8.encode(spec.webhookSecret!);
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<WebhookDelivery> deliver(String id, List<int> body) async {
+    TriggerSpec? spec;
+    for (final candidate in _specs) {
+      if (candidate.id == id) {
+        spec = candidate;
+        break;
+      }
+    }
+    // The cubit's own `enabled` gate reads runtime status that is not populated
+    // until the trigger is registered (M9 Step 6), so honor the loaded spec's
+    // flag here: a disabled trigger must not start a run.
+    if (spec?.enabled == false) {
+      return WebhookDelivery.disabled;
+    }
+    final event = TriggerEvent(
+      'wh:${DateTime.now().microsecondsSinceEpoch}',
+      0,
+    );
+    final next = await _cubit.handle(
+      event,
+      triggerId: id,
+      profile: spec!.profile,
+      input: utf8.decode(body, allowMalformed: true),
+    );
+    return next != null ? WebhookDelivery.started : WebhookDelivery.dropped;
   }
 }
 

@@ -56,6 +56,7 @@ export 'src/application/run_service.dart';
 export 'src/application/scheduler_bloc.dart';
 export 'src/application/skill_registry.dart';
 export 'src/application/state_publisher.dart';
+export 'src/application/trigger/webhook_verifier.dart';
 export 'src/application/triggers_cubit.dart';
 export 'src/config/distribution_schema.dart';
 export 'src/di/injection.dart';

@@ -572,6 +572,41 @@ final class ExtensionActionRejected extends ExtensionActionResult {
   const new();
 }
 
+/// The outcome of delivering a verified webhook body to a trigger
+/// (docs/plan/M9.md Step 5).
+enum WebhookDelivery {
+  /// A run started.
+  started,
+
+  /// The trigger is disabled; no run started (a 409 in the route).
+  disabled,
+
+  /// The cubit dropped the event (depth or rate limit); no run started (a 429
+  /// in the route).
+  dropped,
+}
+
+/// The resource seam behind `POST /v1/triggers/{id}/webhook`
+/// (docs/spec/api.md, section 16.3; docs/plan/M9.md Step 5).
+///
+/// The route reads the raw body, asks the port for the trigger's resolved HMAC
+/// secret, verifies the `X-AlteriOne-Signature` header itself, and only then
+/// calls [deliver]. The daemon implements this over `TriggersCubit` and the
+/// loaded [TriggerSpec]s; a test supplies a fake. The secret is the in-memory
+/// `webhookSecret` resolved host-side from `${env:...}` and is never logged.
+abstract interface class WebhookResourcePort {
+  /// The resolved HMAC secret bytes for the webhook trigger [id], or `null`
+  /// when no webhook trigger with that id is loaded (a 404 in the route).
+  List<int>? webhookSecret(String id);
+
+  /// Delivers a verified webhook [body] for trigger [id], starting a run through
+  /// the cubit when the trigger is enabled and the event is within the depth and
+  /// rate limits. Returns [WebhookDelivery.started] when a run started,
+  /// [WebhookDelivery.disabled] when the trigger's spec is disabled, and
+  /// [WebhookDelivery.dropped] when the cubit dropped the event.
+  Future<WebhookDelivery> deliver(String id, List<int> body);
+}
+
 /// The resource seam behind the `/v1/extensions` routes (docs/spec/api.md,
 /// section 16.3).
 ///
