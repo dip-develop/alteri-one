@@ -246,13 +246,14 @@ void main() {
       await daemon.runs.createRun(
         const RunCreateRequest(profile: 'assistant', input: 'hi'),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await tool.entered.future;
 
       await daemon.stop();
 
       final finished = runs.whereType<RunFinished>().toList();
       expect(finished, isNotEmpty);
       expect(finished.last.state, RunState.interrupted.name);
+      expect(finished.where((e) => e.state == RunState.failed.name), isEmpty);
       // The lock was released even on the forced path.
       expect(InstanceLock.acquire(paths().data), isA<LockAcquired>());
     });
@@ -305,9 +306,15 @@ final class _BlockingTool(
   @override final ToolSpec spec,
   final Completer<void> gate,
 ) implements ToolPort {
+  /// Completes when [call] is entered.
+  final Completer<void> entered = Completer<void>();
+
   @override
-  Future<Object?> call(Map<String, Object?> input, CancelToken cancel) =>
-      gate.future.then((_) => 'ok');
+  Future<Object?> call(Map<String, Object?> input, CancelToken cancel) async {
+    if (!entered.isCompleted) entered.complete();
+    await gate.future;
+    return 'ok';
+  }
 }
 
 /// A [ToolRegistry] that returns a single [tool] for every step.
