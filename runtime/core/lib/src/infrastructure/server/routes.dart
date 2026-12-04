@@ -572,6 +572,25 @@ final class ExtensionActionRejected extends ExtensionActionResult {
   const new();
 }
 
+/// The resource seam behind `POST /v1/triggers/{id}/webhook`
+/// (docs/spec/api.md, section 16.3; docs/plan/M9.md Step 5).
+///
+/// The route reads the raw body, asks the port for the trigger's resolved HMAC
+/// secret, verifies the `X-AlteriOne-Signature` header itself, and only then
+/// calls [deliver]. The daemon implements this over `TriggersCubit` and the
+/// loaded [TriggerSpec]s; a test supplies a fake. The secret is the in-memory
+/// `webhookSecret` resolved host-side from `${env:...}` and is never logged.
+abstract interface class WebhookResourcePort {
+  /// The resolved HMAC secret bytes for the webhook trigger [id], or `null`
+  /// when no webhook trigger with that id is loaded (a 404 in the route).
+  List<int>? webhookSecret(String id);
+
+  /// Delivers a verified webhook [body] for trigger [id], starting a run through
+  /// the cubit. Returns whether a run started; `false` when the cubit dropped
+  /// the event (disabled, depth, or rate limit).
+  Future<bool> deliver(String id, List<int> body);
+}
+
 /// The resource seam behind the `/v1/extensions` routes (docs/spec/api.md,
 /// section 16.3).
 ///

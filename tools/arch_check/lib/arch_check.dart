@@ -134,6 +134,7 @@ class ArchChecker {
         return const {
               'bloc',
               'bloc_concurrency',
+              'crypto',
               'hive_ce',
               'injectable',
               'shelf',
