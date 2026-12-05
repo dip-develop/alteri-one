@@ -159,7 +159,23 @@ final class ProfileLoader {
           'each "shell_allowlist" entry must be a list',
         );
       }
-      result.add(List<String>.from(prefix));
+      if (prefix.isEmpty) {
+        // An empty prefix is a prefix of every argv, so it would admit any
+        // command. Reject it at load time instead of silently allowing all.
+        throw const ConfigurationException(
+          'a "shell_allowlist" entry must not be empty',
+        );
+      }
+      final elements = <String>[];
+      for (final element in prefix) {
+        if (element is! String || element.isEmpty) {
+          throw const ConfigurationException(
+            'each "shell_allowlist" element must be a non-empty string',
+          );
+        }
+        elements.add(element);
+      }
+      result.add(elements);
     }
     return result;
   }

@@ -148,6 +148,50 @@ workspace:
       );
     });
 
+    test('rejects an empty shell_allowlist entry', () {
+      const loader = ProfileLoader();
+
+      expect(
+        () => loader.parse({
+          'id': 'fixer',
+          'model': 'local',
+          'prompt': 'fixer',
+          'workspace': {'root': '/repo'},
+          'shell_allowlist': [[]],
+        }),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            contains('shell_allowlist'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects an empty shell_allowlist element', () {
+      const loader = ProfileLoader();
+
+      expect(
+        () => loader.parse({
+          'id': 'fixer',
+          'model': 'local',
+          'prompt': 'fixer',
+          'workspace': {'root': '/repo'},
+          'shell_allowlist': [
+            ['dart', ''],
+          ],
+        }),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            contains('shell_allowlist'),
+          ),
+        ),
+      );
+    });
+
     test('rejects an unknown workspace key', () {
       const loader = ProfileLoader();
 
