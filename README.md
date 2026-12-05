@@ -8,7 +8,7 @@
 
 AlteriOne covers the three kinds of work that products usually split apart — answering questions in a dialog, executing tasks to completion, and working in the background by reacting to events — as **one runtime** with one journal, one memory, one permission model, and one set of extensions. It has a single owner and no multi-user mode. Written in Dart, buildable as a native binary.
 
-> **Status: pre-alpha.** The specification is complete (`docs/spec/`, version 1.3). M0–M9 are complete; M10 (clients) is a placeholder scaffold; M11 (public release) is future. APIs are not stable; do not depend on published packages until `1.0.0`.
+> **Status: pre-alpha.** The specification is complete (`docs/spec/`, version 1.3). M0–M9 are implemented; release gates remain (manual real-server and non-Linux checks); M10 (clients) is a placeholder scaffold; M11 (public release) is future. APIs are not stable; do not depend on published packages until `1.0.0`.
 
 ## Why AlteriOne
 
@@ -41,7 +41,7 @@ One Dart workspace (lock file generated, not committed, shared resolution) plus 
 | `packages/client` | `alteri_one_client` | HTTP and SSE client for the daemon API |
 | `packages/prompts` | `alteri_one_prompts` | dotprompt, rendering, input validation |
 | `packages/design` | `alteri_one_design` | design tokens → Flutter `ThemeExtension` and CSS |
-| `packages/testkit` | `alteri_one_testkit` | conformance suites for providers and extensions |
+| `packages/testkit` | `alteri_one_testkit` | provider conformance suites |
 | `providers/llama_cpp` | `alteri_one_provider_llama_cpp` | llama.cpp (`llama-server`) provider |
 | `extensions/weather` | `alteri_one_ext_weather` | reference example for extension authors |
 | `extensions/workspace` | `alteri_one_ext_workspace` | task mode: workspace and files |
@@ -76,7 +76,7 @@ dart run melos run ci              # format, analyze, arch, test
 
 `dart run melos run ci` covers format, analyze, arch, and test; the generated-code check runs separately as `dart run tools/codegen_check/bin/codegen_check.dart`.
 
-M0–M9 are complete; M10 (clients) is a placeholder scaffold and M11 (public release) is future. The runtime follows milestone by milestone (see the [roadmap](docs/spec/roadmap.md)).
+M0–M9 are implemented; release gates remain (manual real-server and non-Linux checks). M10 (clients) is a placeholder scaffold and M11 (public release) is future. The runtime follows milestone by milestone (see the [roadmap](docs/spec/roadmap.md)).
 
 ## Documentation
 
