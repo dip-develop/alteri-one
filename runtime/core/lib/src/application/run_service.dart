@@ -764,8 +764,8 @@ final class _RunApprovalBridge implements ApprovalService {
       error is RunCancelledException ? 'cancelled' : 'channel_error';
 
   /// The approval timeout for [mode]: the inner channel's own override when it
-  /// has one, so the journalled record and the waiting channel share a single
-  /// deadline and cannot drift.
+  /// has one, so the journalled record and the waiting channel use the same
+  /// window and cannot drift.
   Duration _timeoutFor(RunMode mode) => switch (_inner) {
     final ChannelApprovalService channel => channel.timeoutFor(mode),
     _ => approvalTimeoutFor(mode),
