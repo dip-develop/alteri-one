@@ -590,14 +590,16 @@ final class _RunApprovalBridge implements ApprovalService {
   /// Counter behind the generated approval ids.
   int _counter = 0;
 
-  /// Whether this execution already timed out an approval.
+  /// Whether the top-level task run already timed out an approval.
   ///
-  /// A task's approval timeout requests one pause. The turn's remaining asks
-  /// would otherwise each wait their own 24 h before the run pauses, so once
-  /// one times out every later ask returns denied immediately.
+  /// A top-level task approval timeout requests one pause. The turn's remaining
+  /// asks would otherwise each wait their own 24 h before the run pauses, so
+  /// once one times out every later ask returns denied immediately. Only the
+  /// top-level task run latches this: a chat or resident timeout and a subtask
+  /// timeout are single-ask denials (see [_timeout]).
   bool _timedOut = false;
 
-  /// Completes when an ask of this execution times out, so an ask already in
+  /// Completes when a top-level task ask times out, so an ask already in
   /// flight is abandoned instead of waiting for its own timeout.
   final Completer<void> _abort = Completer<void>();
 
@@ -662,8 +664,9 @@ final class _RunApprovalBridge implements ApprovalService {
   /// The body of one serialized ask.
   Future<bool> _ask(Run run, ToolSpec tool, Map<String, Object?> input) async {
     run.cancel.throwIfCancelled();
-    // A timeout earlier in this execution already asked the run to pause, so a
-    // later tool call of the same turn is denied without another 24 h wait.
+    // A timeout of the top-level task run already asked it to pause, so a later
+    // tool call of the same turn is denied without another 24 h wait. Chat,
+    // resident, and subtask timeouts do not latch this (see [_timeout]).
     if (_timedOut) return false;
     final id = ApprovalId('${_runId.value}:$_execution:${_counter++}');
     final deadline = DateTime.now().toUtc().add(_timeoutFor(run.mode));
@@ -769,20 +772,21 @@ final class _RunApprovalBridge implements ApprovalService {
     _ => approvalTimeoutFor(mode),
   };
 
-  /// Records a timeout of this execution: marks the bridge timed out, aborts an
-  /// ask already in flight, and requests the top-level task run's pause once.
+  /// Records a timeout of the top-level task run: marks the bridge timed out,
+  /// aborts an ask already in flight, and requests that run's pause once.
   ///
-  /// The timeout still resolves as a denial (`waitingApproval` → `running`);
-  /// the loop reads the signal at the next step boundary and returns
-  /// [RunPaused], so the run settles to `paused` without a `run.finished`. A
-  /// subtask has no signal of its own, and a chat or resident timeout stays a
-  /// refusal that lets the run continue (docs/spec/domain.md, section 8.8).
+  /// Only the top-level task run latches this state. A chat or resident
+  /// timeout is a refusal of that ask that lets the run continue, so a later
+  /// approval in the same execution still prompts normally. A subtask runs with
+  /// its own run id and has no pause signal, so its timeout denies that ask
+  /// without touching the parent's timeout or pause state
+  /// (docs/spec/domain.md, section 8.8).
   void _timeout(Run run) {
+    if (run.mode != RunMode.task || run.id != _runId) return;
     _timedOut = true;
     if (!_abort.isCompleted) _abort.complete();
     if (_pauseRequested) return;
     _pauseRequested = true;
-    if (run.mode != RunMode.task || run.id != _runId) return;
     _pause?.request();
   }
 
