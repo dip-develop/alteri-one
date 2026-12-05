@@ -157,7 +157,7 @@ workspace:
           'model': 'local',
           'prompt': 'fixer',
           'workspace': {'root': '/repo'},
-          'shell_allowlist': [[]],
+          'shell_allowlist': [<String>[]],
         }),
         throwsA(
           isA<ConfigurationException>().having(
