@@ -141,7 +141,9 @@ final class InvalidRequestException implements Exception {
 }
 
 /// Thrown when a `shell` host-call is rejected before it runs: the argv is not
-/// a bare argument vector or contains a shell metacharacter (ADR-0030).
+/// a bare argument vector or contains a shell metacharacter (ADR-0030), the
+/// allowlist is empty so shell is disabled, or the argv matches no allowlisted
+/// prefix (ADR-0039, ADR-0042).
 ///
 /// The transport maps this to a `host.error` frame with code `invalid_request`.
 final class ShellRejectedException implements Exception {
@@ -296,7 +298,7 @@ final class HostApi implements HostCallPort {
   /// An empty list is fail-closed: shell is disabled, so a direct caller that
   /// builds this type itself cannot run anything. Production also grants
   /// `host.shell` only for a non-empty profile allowlist (ADR-0039), so this
-  /// check is defense in depth. A non-empty list admits a command only when
+  /// check is defense in depth (ADR-0039, ADR-0042). A non-empty list admits a command only when
   /// some entry is an exact, element-wise prefix of its argv. The gate is
   /// enforced before any journal record or process start; a rejected command
   /// never reaches the effect. Risk-downgrade stays deferred: a permitted

@@ -725,6 +725,9 @@ void main() {
         memory: _FakeMemory(),
         journal: _FakeJournal(),
         shell: shell,
+        shellAllowlist: const [
+          ['echo'],
+        ],
       );
 
       await expectLater(

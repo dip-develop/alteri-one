@@ -1,6 +1,6 @@
 # 0039. Shell allowlist enforcement
 
-- Status: Accepted
+- Status: Accepted; superseded in part by 0042 (empty allowlist is fail-closed)
 - Date: 2026-12-05
 
 ## Context

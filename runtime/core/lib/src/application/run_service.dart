@@ -435,7 +435,7 @@ final class RunService {
   /// Cryptographically random source for the per-execution token.
   static final Random _tokenRandom = Random.secure();
 
-  /// Returns a new execution token: two 32-bit random hex chunks.
+  /// Returns a new execution token.
   ///
   /// The approval id is `runId:token:counter`, so the token must be stable for
   /// one execution but differ from every other execution, including after a
@@ -807,9 +807,10 @@ final class _RunApprovalBridge implements ApprovalService {
   ///
   /// Only the top-level task run latches this state. A chat or resident
   /// timeout is a refusal of that ask that lets the run continue, so a later
-  /// approval in the same execution still prompts normally. A subtask runs with
-  /// its own run id and has no pause signal, so its timeout denies that ask
-  /// without touching the parent's timeout or pause state
+  /// approval in the same execution still prompts normally. A subtask receives
+  /// the parent's pause signal, but a subtask carries its own run id, so the
+  /// `run.id != _runId` guard stops its timeout from latching the parent's
+  /// timeout or requesting the parent's pause; it only denies that one ask
   /// (docs/spec/domain.md, section 8.8).
   void _timeout(Run run) {
     if (run.mode != RunMode.task || run.id != _runId) return;
