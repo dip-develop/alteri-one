@@ -306,13 +306,51 @@ void main() {
         final requested = approvals.first as ApprovalRequested;
         expect(requested.runId, 'run-1');
         expect(requested.tool, 'ext__save');
-        expect(requested.approvalId, matches(RegExp(r'^run-1:\d+:\d+$')));
+        expect(
+          requested.approvalId,
+          matches(RegExp(r'^run-1:[0-9a-f]{16}:\d+$')),
+        );
         final resolved = approvals.last as ApprovalResolved;
         expect(resolved.approvalId, requested.approvalId);
         expect(resolved.granted, isTrue);
         expect(tool.calls, 1);
       },
     );
+
+    test('each execution gets a different random approval token', () async {
+      final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+      Future<void> execute() => service(
+        deps: factory(
+          // A fresh model per execution, so each starts at the tool turn.
+          llm: FakeLlm((call, messages) {
+            if (call == 0) return _toolTurn([_call('c1', 'ext__save')]);
+            return _finalTurn('saved');
+          }),
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+          approval: FakeApprovals(true),
+        ),
+        factory: (id) => RunBloc(runId: id),
+      ).run(fakeRun(tools: {'ext__save'}));
+
+      await execute();
+      await execute();
+      await _settle();
+
+      final ids = approvals
+          .whereType<ApprovalRequested>()
+          .map((event) => event.approvalId)
+          .toList();
+      expect(ids, hasLength(2));
+      // `run-1:<16 hex token>:<counter>`: the counter is per execution and may
+      // repeat, so the random token is what keeps the two ids apart.
+      final tokens = ids.map((id) => id.split(':')[1]).toSet();
+      expect(tokens, hasLength(2));
+      expect(
+        tokens.every((token) => RegExp(r'^[0-9a-f]{16}$').hasMatch(token)),
+        isTrue,
+      );
+    });
 
     test(
       'publishes approval.resolved(granted: false) and the run continues',
@@ -444,7 +482,9 @@ void main() {
       expect(journal.approvalRecords, hasLength(1));
       expect(
         journal.approvalRecords.single,
-        matches(RegExp(r'^approvalRequested run-1:\d+:\d+ ext__save$')),
+        matches(
+          RegExp(r'^approvalRequested run-1:[0-9a-f]{16}:\d+ ext__save$'),
+        ),
       );
       final record = (await journal.approvalsForRun(RunId('run-1'))).single;
       expect(record.granted, isFalse);
@@ -505,7 +545,7 @@ void main() {
       expect(journal.approvalResolutions, hasLength(1));
       expect(
         journal.approvalResolutions.single,
-        matches(RegExp(r'^approvalResolved run-1:\d+:\d+ timeout$')),
+        matches(RegExp(r'^approvalResolved run-1:[0-9a-f]{16}:\d+ timeout$')),
       );
       // A pause is not terminal: no `run.finished` is published.
       expect(runs.whereType<RunFinished>(), isEmpty);
@@ -667,7 +707,7 @@ void main() {
       expect(journal.approvalResolutions, hasLength(1));
       expect(
         journal.approvalResolutions.single,
-        matches(RegExp(r'^approvalResolved run-1:\d+:\d+ timeout$')),
+        matches(RegExp(r'^approvalResolved run-1:[0-9a-f]{16}:\d+ timeout$')),
       );
     });
 
@@ -928,6 +968,11 @@ void main() {
       expect(first.calls, 0);
       expect(second.calls, 0);
       expect(journal.approvalRecords, hasLength(1));
+      // The entry check (`_timedOut`) denies the queued second ask before it
+      // journals or publishes, so only one request ever existed. The serial
+      // queue already keeps at most one ask in flight; this proves the entry
+      // check is sufficient without a second, in-flight request to cancel.
+      expect(approvals.whereType<ApprovalRequested>(), hasLength(1));
     });
 
     test(

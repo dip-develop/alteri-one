@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
@@ -117,11 +118,11 @@ final class RunService {
     List<Message>? initialMessages,
   }) async {
     final bloc = _blocFactory(run.id);
-    // A token unique to this execution, stable for its lifetime. A wall-clock
-    // token (not a per-service counter) stays different after a daemon restart,
-    // so a resumed run's approvals cannot collide with a pre-restart id in the
-    // journal or the decision sink.
-    final execution = DateTime.now().microsecondsSinceEpoch.toString();
+    // A cryptographically random token unique to this execution and stable for
+    // its lifetime. A random token (not a per-service counter) stays different
+    // and unguessable after a daemon restart, so a resumed run's approvals
+    // cannot collide with a pre-restart id in the journal or the decision sink.
+    final execution = _newExecutionToken();
     final approvals = _RunApprovalBridge(
       inner: _deps.approvals,
       bloc: bloc,
@@ -430,6 +431,24 @@ final class RunService {
   }
 
   static RunBloc _newRunBloc(RunId runId) => RunBloc(runId: runId);
+
+  /// Cryptographically random source for the per-execution token.
+  static final Random _tokenRandom = Random.secure();
+
+  /// Returns a new execution token: two 32-bit random hex chunks.
+  ///
+  /// The approval id is `runId:token:counter`, so the token must be stable for
+  /// one execution but differ from every other execution, including after a
+  /// restart. A secure random token is both; a wall-clock stamp is guessable and
+  /// a per-service counter restarts at zero.
+  static String _newExecutionToken() {
+    final high = _tokenRandom
+        .nextInt(1 << 32)
+        .toRadixString(16)
+        .padLeft(8, '0');
+    final low = _tokenRandom.nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
+    return '$high$low';
+  }
 
   /// The tool registry for [run]: the base registry, plus the built-in
   /// `task__spawn` slice for a `task` run (docs/spec/task-mode.md, section
