@@ -2,7 +2,7 @@
 
 Version 1.3. This is the source of truth for the current decisions. Decision history is kept in `docs/adr/`.
 
-Reconciled with `main` on 2026-12-05; spec version remains 1.3 pending an editorial banner pass.
+Reconciled with `main` on 2026-12-05; spec version 1.3.
 
 ## How the documents are organized
 

@@ -4,9 +4,7 @@
 
 A public library published to pub.dev as part of AlteriOne.
 
-**Status: pre-alpha.** M0 (scaffold) and M1 (core skeleton) are complete;
-M2 (domain, run journal, agent loop, chat mode) is in progress. APIs are
-not stable yet; see
+**Status: pre-alpha.** The extension author SDK: host client, workspace roots, config, and artifacts. APIs are not stable yet; see
 [`docs/spec/roadmap.md`](https://github.com/dip-develop/alteri-one/blob/main/docs/spec/roadmap.md).
 
 ## About AlteriOne
@@ -23,5 +21,5 @@ Apache-2.0. See [LICENSE](LICENSE) in this package and the repository root.
 
 ## Usage
 
-This package is not yet functional; the API is being established milestone by
-milestone. Do not depend on it until a `1.0.0` or a clearly announced preview.
+The API is pre-alpha; do not depend on it until a `1.0.0` or a clearly
+announced preview.

@@ -1,6 +1,7 @@
 # 26–27. Forbidden patterns and glossary
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 26. Outdated and forbidden patterns
 
@@ -16,7 +17,7 @@ Do not use anything listed here, even if you find it in old examples, articles, 
 | Node.js or npm as the agent runtime | project decision | Dart, native binary |
 | Multi-user mode, accounts, tenants | out of scope: a personal assistant | one owner, devices with tokens |
 | `sqlite`, `drift` | replaced | Hive CE |
-| Automatic genkit tool loop | bypasses `PolicyGate` | `returnToolRequests: true` |
+| Automatic genkit tool loop | bypasses `PolicyGate`; the `returnToolRequests` path of ADR-0018 was dropped by ADR-0019 | the HTTP-only adapter parses tool calls itself |
 | `genkit_shelf` for the public API | the `/v1` contract is ours | `shelf` directly |
 | `genkit_middleware` tool approval as a security control | the decision belongs to the core | `PolicyGate` |
 | `flutter_bloc` in `runtime/core` | the core does not depend on Flutter | `bloc` |
@@ -40,7 +41,7 @@ Do not use anything listed here, even if you find it in old examples, articles, 
 | Silent background wait for approval without a channel | stalls or acts silently | refuse by default |
 | A `task` run without checkpoints | cannot return after a failure | a checkpoint at every significant step |
 | Notifications with content through an external push service | leaks through a third party | push with `id` only; details over the VPN |
-| Russian-language documentation or comments | project policy | English |
+| Non-English documentation or comments | project policy | English |
 
 ## 27. Glossary
 

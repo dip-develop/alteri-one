@@ -6,9 +6,9 @@
 
 **A personal universal assistant: one runtime, three run modes.**
 
-AlteriOne covers the three kinds of work that products usually split apart — answering questions in a dialog, executing tasks to completion, and working in the background by reacting to events — as **one runtime** with one journal, one memory, one permission model, and one set of extensions. It has a single owner and no multi-user mode. Written in Dart, shipped as a native binary.
+AlteriOne covers the three kinds of work that products usually split apart — answering questions in a dialog, executing tasks to completion, and working in the background by reacting to events — as **one runtime** with one journal, one memory, one permission model, and one set of extensions. It has a single owner and no multi-user mode. Written in Dart, buildable as a native binary.
 
-> **Status: pre-alpha.** The specification is complete (`docs/spec/`, version 1.3). M0 (scaffold) and M1 (core skeleton) are complete; M2 (domain, run journal, agent loop, chat mode) is in progress. APIs are not stable yet; do not depend on the published packages until a `1.0.0` or a clearly announced preview.
+> **Status: pre-alpha.** The specification is complete (`docs/spec/`, version 1.3). M0–M9 are implemented; release gates remain (manual real-server and non-Linux checks); M10 (clients) is a placeholder scaffold; M11 (public release) is future. APIs are not stable; do not depend on published packages until `1.0.0`.
 
 ## Why AlteriOne
 
@@ -26,12 +26,12 @@ Distinctive decisions (each recorded in `docs/adr/` and `docs/spec/`):
 - **Taint labels, not only prompts.** Content from untrusted sources labels the whole run; policy enforces what a tainted run may do — the code decides, not the model.
 - **Capabilities as values.** A run receives an explicit set of rights (tools, network hosts, file-system roots); a subtask receives the intersection. Rights cannot be expanded from inside.
 - **Fail closed.** One component, `PolicyGate`, decides whether a tool runs. Actions are denied by default.
-- **Tools are types.** Tool input and output are Dart classes; JSON Schema is generated at build time, never written by hand.
+- **Tools are types.** Tool input and output are Dart classes. `ToolSpec` is hand-written today; its schemantic regeneration is deferred (ADR-0027). The manifest, frame, and server-info JSON Schemas are generated.
 - **Personal builds.** The owner assembles a binary from chosen extensions and providers with a `distribution.yaml`; additional extensions load as signed AOT modules without rebuilding.
 
 ## Repository layout
 
-One Dart workspace (lock file generated, not committed, shared resolution) plus Melos. Packages prefixed `alteri_one_` are published to pub.dev; the rest are marked `publish_to: none`.
+One Dart workspace (lock file generated, not committed, shared resolution) plus Melos. The public libraries in `packages/`, the providers, and the extensions are published to pub.dev; `runtime/*`, `clients/*`, `tools/*`, and `e2e` set `publish_to: none`.
 
 | Path | Package | Purpose |
 |---|---|---|
@@ -40,8 +40,8 @@ One Dart workspace (lock file generated, not committed, shared resolution) plus 
 | `packages/sdk` | `alteri_one_sdk` | API for extension authors |
 | `packages/client` | `alteri_one_client` | HTTP and SSE client for the daemon API |
 | `packages/prompts` | `alteri_one_prompts` | dotprompt, rendering, input validation |
-| `packages/design` | `alteri_one_design` | design tokens → `ThemeExtension` and CSS |
-| `packages/testkit` | `alteri_one_testkit` | conformance suites for providers and extensions |
+| `packages/design` | `alteri_one_design` | design tokens → Flutter `ThemeExtension` and CSS |
+| `packages/testkit` | `alteri_one_testkit` | provider conformance suites |
 | `providers/llama_cpp` | `alteri_one_provider_llama_cpp` | llama.cpp (`llama-server`) provider |
 | `extensions/weather` | `alteri_one_ext_weather` | reference example for extension authors |
 | `extensions/workspace` | `alteri_one_ext_workspace` | task mode: workspace and files |
@@ -51,29 +51,32 @@ One Dart workspace (lock file generated, not committed, shared resolution) plus 
 | `runtime/core` | `alteri_one_core` | domain, run state, `PolicyGate`, HTTP server |
 | `runtime/cli` | `alteri_one_cli` | `alterione` CLI commands (library) |
 | `runtime/bin` | `alteri_one_bin` | `alterione` entry point, `build` command |
-| `clients/app` | `alteri_one_app` | Flutter client: desktop, web, mobile |
-| `clients/site` | `alteri_one_site` | [alteri.one](https://alteri.one) website (Jaspr SSR) |
+| `clients/app` | `alteri_one_app` | Flutter client scaffold (M10) |
+| `clients/site` | `alteri_one_site` | website scaffold (M11), [alteri.one](https://alteri.one) (Jaspr SSR) |
 | `e2e` | `alteri_one_e2e` | end-to-end tests: daemon, extensions, client |
-| `tools/` | — | `arch_check`, `codegen_check`, `docs_check`, signing |
+| `tools/` | — | `arch_check`, `codegen_check`, `docs_check`, `metrics`, signing |
 | `distributions/` | — | personal build descriptions (YAML only) |
-| `docs/` | — | [spec](docs/spec/index.md), [ADRs](docs/adr/README.md), [plans](docs/plan/README.md), security, guides |
+| `docs/` | — | [spec](docs/spec/index.md), [ADRs](docs/adr/README.md), [plans](docs/plan/README.md), security |
 
 ## Getting started
 
-Requirements: [Dart](https://dart.dev) `^3.14.0` (a Flutter SDK gives you Dart; the client also needs [Flutter](https://flutter.dev) `3.50.1`), and [Melos](https://pub.dev/packages/melos) 8.
+Requirements: [Flutter](https://flutter.dev) `3.50.1` (Dart `3.14`) and [Melos](https://pub.dev/packages/melos) 8. A standalone Dart SDK cannot resolve the workspace because `clients/app` depends on Flutter, so resolve with `flutter pub get` first and then run the Melos scripts through `dart run`.
 
 ```sh
 git clone https://github.com/dip-develop/alteri-one.git
 cd alteri-one
-flutter pub get          # resolves the whole workspace, lock file generated, not committed
-melos run format         # formatting
-melos run analyze        # analyzer with fatal infos
-melos run arch           # dependency rules (tools/arch_check)
-melos run test           # tests across the workspace
-melos run ci             # all of the above
+flutter pub get                    # resolves the whole workspace; lock file generated, not committed
+dart run melos run format          # formatting
+dart run melos run analyze         # analyzer with fatal infos
+dart run melos run gen             # code generation (build_runner)
+dart run melos run arch            # dependency rules (tools/arch_check)
+dart run melos run test            # tests across the workspace
+dart run melos run ci              # format, analyze, arch, test
 ```
 
-M0 (scaffold) and M1 (core skeleton) are complete; M2 (domain, run journal, agent loop, chat mode) is in progress, and the runtime follows milestone by milestone (see the [roadmap](docs/spec/roadmap.md)).
+`dart run melos run ci` covers format, analyze, arch, and test; the generated-code check runs separately as `dart run tools/codegen_check/bin/codegen_check.dart`.
+
+M0–M9 are implemented; release gates remain (manual real-server and non-Linux checks). M10 (clients) is a placeholder scaffold and M11 (public release) is future. The runtime follows milestone by milestone (see the [roadmap](docs/spec/roadmap.md)).
 
 ## Documentation
 

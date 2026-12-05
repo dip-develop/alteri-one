@@ -1,6 +1,7 @@
 # 7. Dart 3.14: language rules
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 This section is the mandatory style guide. Write code by these rules and do not use outdated forms. The 3.13 features described below remain valid; Dart 3.14 is the project floor ([ADR-0014](../adr/0014-dart-sdk-3-14-floor.md)).
 

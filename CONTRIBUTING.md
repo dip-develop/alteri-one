@@ -25,18 +25,18 @@ Do not silently invent decisions that are missing from the spec: write the quest
 
 ## Development setup
 
-Requirements: Dart `^3.14.0` (a [Flutter](https://flutter.dev) SDK `3.50.1` provides it), Melos 8.
+Requirements: [Flutter](https://flutter.dev) `3.50.1` (Dart `3.14`), Melos 8.
 
-Melos is run through the workspace lock via `dart run melos` (no global install).
+A standalone Dart SDK cannot resolve the workspace because `clients/app` depends on Flutter. Resolve with `flutter pub get`, then run the Melos scripts through the workspace lock via `dart run` (no global install):
 
 ```sh
-flutter pub get        # one resolution for the whole workspace
-melos run format       # dart format --set-exit-if-changed
-melos run analyze      # dart analyze --fatal-infos
-melos run gen          # build_runner code generation
-melos run arch         # dependency rules
-melos run test         # dart test across the workspace
-melos run ci           # all of the above
+flutter pub get                # one resolution for the whole workspace
+dart run melos run format      # dart format --set-exit-if-changed
+dart run melos run analyze     # dart analyze --fatal-infos
+dart run melos run gen         # build_runner code generation
+dart run melos run arch        # dependency rules
+dart run melos run test        # dart test across the workspace
+dart run melos run ci          # format, analyze, arch, test
 ```
 
 Rules enforced in review:
@@ -60,7 +60,7 @@ docs(spec): clarify subtask rights intersection
 
 - The repository is main-only: branch from `main` and open one PR with `main` as the base. There is no `develop` branch and no back-merge rule.
 - Keep PRs focused; one change per PR.
-- CI must be green (`melos run ci`).
+- CI must be green (`dart run melos run ci`).
 - New behavior needs tests, including negative ones.
 - If the change touches an accepted decision, propose the ADR first in an issue or discussion.
 

@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## Unreleased
 
+Implementation shipped in M5; release pending.
+
 - Implement the reference extension: a `forecast` tool (`Risk.external`,
   deterministic output) and a `runs` observer, written so the same
   `WeatherExtension.register` runs built-in and loaded (M5 Step 11).

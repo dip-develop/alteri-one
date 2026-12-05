@@ -14,7 +14,7 @@ All notable changes are documented here. The format follows
   one match (returning the match count on zero/several matches without writing),
   `create` never overwriting, and `shell` running argv without a shell. All
   file-system access goes through the host-call surface (`ctx.host`, SDK 0.4.0),
-  so the same code runs built-in and loaded. Requires `alteri_one_sdk` ^0.4.0.
+  so the same code runs built-in and loaded. Requires `alteri_one_sdk` ^0.7.0.
 
 ## 0.1.0
 

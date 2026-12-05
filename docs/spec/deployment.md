@@ -1,6 +1,7 @@
 # 18. Startup, services, deployment modes
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 18.1 Daemon
 
@@ -32,7 +33,7 @@ Windows directory mapping is verified in T20.
 
 Dart 3.13.0 removed the built-in fallback root certificates. If the host has no system certificate store (a container or a minimal OS), point the VM at a CA file:
 
-```
+```dotenv
 DART_VM_OPTIONS=--root-certs-file=/path/to/cacert.pem
 ```
 
@@ -123,7 +124,7 @@ A server service runs as a system service under a dedicated unprivileged user. T
   3. `alterione service status` queries the task; `alterione service uninstall` removes it.
   4. Log off and on again; the task starts `alterione serve`. Confirm with `alterione status`.
 - The stop mechanism does not rely on SIGTERM (Windows has none for this). The daemon listens on a local IPC endpoint (a loopback TCP socket, `StopSignal` in the core); the first connection runs the same section 18.2 graceful shutdown. On Linux/macOS the process stops on SIGTERM and the platform stop signal is a no-op default.
-- The IPC stop endpoint is unauthenticated loopback and relies on the trusted-local-user assumption (security.md §17.2): any local process running as the same user can request a stop. The bound port is written to `<data>/alterione.stop.port` so a stop helper discovers the ephemeral loopback port; the file is removed when the daemon closes the endpoint.
+- The IPC stop endpoint is unauthenticated loopback and relies on the trusted-local-user assumption (`security.md` section 17.2): any local process running as the same user can request a stop. The bound port is written to `<data>/alterione.stop.port` so a stop helper discovers the ephemeral loopback port; the file is removed when the daemon closes the endpoint.
 - The directory mapping (T20): configuration is `%APPDATA%\alterione` (Roaming), data (Hive, lock file) is `%LOCALAPPDATA%\alterione` (Local), and cache is `%LOCALAPPDATA%\alterione\cache`. `ALTERIONE_HOME` overrides the root for all three, the same as the XDG layout. `HomePaths.resolveWindows` / `fromWindowsEnvironment` implement it and `HomePaths.fromPlatform` selects it on Windows.
 
 The Windows branch implements the IPC stop path and the `%APPDATA%` mapping, and is unit-tested on Linux; the `schtasks` registration itself is a manual per-OS gate (checklist above). The `service` command's platform matrix, including this Windows branch, is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md); the logon-task decision is [ADR-0009](../adr/0009-windows-logon-task.md).

@@ -1,6 +1,7 @@
 # 28. Integrations: LSP and MCP (MVP)
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 LSP and MCP are part of the MVP. Each is implemented as an extension: `extensions/lsp` (`alteri_one_ext_lsp`) and `extensions/mcp` (`alteri_one_ext_mcp`). The core knows nothing about LSP or MCP. It sees only tools with `ToolSpec`, run capabilities, and taint labels. This keeps principle 2 of section 3.1 intact.
 

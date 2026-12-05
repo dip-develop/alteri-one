@@ -1,6 +1,7 @@
 # 10. Contracts and schemas
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 10.1 Principles
 

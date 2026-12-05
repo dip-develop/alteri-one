@@ -4,8 +4,8 @@
 
 A public library published to pub.dev as part of AlteriOne.
 
-**Status: pre-alpha.** M0 (scaffold) and M1 (core skeleton) are complete;
-M4 (local mode) is in progress. APIs are not stable yet; see
+**Status: pre-alpha.** The REST+SSE client was implemented in M4; the released
+entry is pending. APIs are not stable yet; see
 [`docs/spec/roadmap.md`](https://github.com/dip-develop/alteri-one/blob/main/docs/spec/roadmap.md).
 
 ## About AlteriOne
@@ -23,13 +23,13 @@ Apache-2.0. See [LICENSE](LICENSE) in this package and the repository root.
 ## Usage
 
 The client speaks the daemon's `/v1` REST API and reconnects to its SSE event
-stream. Construct it with the daemon base URL and the bearer token read from the
-token file:
+stream. Construct it with the daemon base URL and the bearer token (read here
+from the token file):
 
 ```dart
 final client = AlteriOneClient(
   baseUrl: Uri.parse('http://127.0.0.1:4242'),
-  token: tokenFromFile,
+  token: '<token>',
 );
 final info = await client.getInfo();
 client.verifyVersion(info);

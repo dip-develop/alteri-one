@@ -1,6 +1,7 @@
 # 29. Task mode (MVP)
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 Task mode owns transcripts ([ADR-0029](../adr/0029-transcript-ownership.md)), the host-call channel ([ADR-0030](../adr/0030-host-call-channel.md)), and the token-usage budget ([ADR-0032](../adr/0032-token-usage-budget.md)). Context compaction is specified in [ADR-0031](../adr/0031-context-compaction.md); its loop wiring is deferred.
 

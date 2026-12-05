@@ -1,6 +1,7 @@
 # 1–3. Product, goals, principles
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`. Section numbers are kept from version 1.1.
+> Part of the [AlteriOne specification](index.md). Section numbers are kept from version 1.1.
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 1. Project identity
 
@@ -90,17 +91,7 @@ These targets were measured in M4. Event delivery latency and tool-call overhead
 
 ### 2.10 MVP scope
 
-The MVP is a personal product the owner uses every day. It includes milestones M0–M10 from section 24:
-
-- `chat`, `task`, and `resident` modes;
-- `task` mode with workspace, checkpoints, pause and resume, subtasks, and budgets (section 29);
-- an LSP client for code navigation and diagnostics (section 28.2);
-- an MCP client for connecting external tool servers (section 28.3);
-- built-in and loaded extensions, and personal builds;
-- local deployment mode; remote mode is post-MVP (ADR-0041);
-- CLI and Flutter clients (desktop first, then web, then mobile).
-
-Public release (M11) is outside the MVP: website, release pipeline, signing, and public documentation. See `docs/adr/0001-mvp-scope.md`.
+The MVP boundaries and the milestone list are in [section 24](roadmap.md). Public release (M11) is outside the MVP. See `docs/adr/0001-mvp-scope.md`.
 
 ## 3. Principles
 

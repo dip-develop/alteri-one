@@ -1,6 +1,7 @@
 # 11. Extensions
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 11.1 Model
 
@@ -21,7 +22,7 @@ LLM providers are not extensions (section 12).
 
 ## 11.3 Lifecycle
 
-```
+```text
 discovered → verified → spawned → active → draining → stopped
                  ↓          ↓                  ↓
              rejected   handshake-timeout   crashed → restart (backoff) or stopped
