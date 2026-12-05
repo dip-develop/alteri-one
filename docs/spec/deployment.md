@@ -6,7 +6,7 @@
 ## 18.1 Daemon
 
 - `alterione serve` runs in the foreground. It does not fork or daemonize itself: systemd (Linux), launchd (macOS), or a Task Scheduler task (Windows) handles that.
-- Logs are JSON lines on stdout, collected by journald. Metrics and tracing: `genkit_otel`, optional.
+- JSON-lines logging on stdout, collected by journald, is a design target, not implemented yet: `runtime/core` and `runtime/bin` have no logger and print only CLI status lines. Metrics and tracing: `genkit_otel`, optional.
 - Single instance: a lock file in the data directory. A second instance exits with a clear message and an exit code.
 
 ## 18.2 Shutdown on SIGTERM

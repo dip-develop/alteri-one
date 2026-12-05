@@ -24,10 +24,10 @@
 - `approvals` holds one `ApprovalRecord` per approval request, keyed `appr:{id}`. The record carries `id`, `runId`, the LLM `tool` name, `requestedAt`, `deadline`, the nullable `granted`, the nullable `decidedAt`, and the nullable `reason` (`granted`, `refused`, `timeout`, `cancelled`, or `channel_error`). A request is written with `granted`, `decidedAt`, and `reason` all `null`; the resolution replaces them (Q12, [ADR-0016](../adr/0016-interactive-approval-channel.md)). Until the keyring lands, the `approvals` box is plaintext (section 15.4).
 - `triggers` holds one record per schedule trigger, keyed `trig:{id}`, shaped `{v, lastFired, nextFire}` (ISO-8601 UTC strings, either nullable). The daemon owns the box and exposes it through `TriggerStorePort`; the scheduler reads a trigger's `nextFire` to decide whether it is due and writes the new `lastFired`/`nextFire` after a run, flushing before it advances so a crash cannot replay a fired slot (section 8.7; [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
-## 15.2 Write semantics [VERIFY, spike T7]
+## 15.2 Write semantics
 
 - Hive documentation: the future of a write completes when the change is written to the backend. If the write fails, the change is reverted. `flush()` writes pending changes to disk.
-- Whether `flush` performs an fsync is not documented. It is checked by a `kill -9` test in spike T7.
+- Whether `flush` performs an fsync is not documented. Spike T7 verified `flush` followed by close/reopen; a true `kill -9`/restart check is deferred (manual).
 - Journal protocol: `await put(started)` and `flush()` before the tool call; `await put(finished)` and `flush()` after it. This guarantees that `started` is on disk before the side effect runs.
 - Model calls follow the same protocol: `modelStarted` writes and flushes a `kind: model` record before the provider call, and the `seq`-addressed `finished` update records the outcome. A model-call record carries neither prompt nor reply text.
 - Approvals follow the same protocol: `approvalRequested` writes and flushes the request before the owner is prompted, and `approvalResolved` reads the record, sets `granted`, `decidedAt`, and `reason`, writes it back, and flushes. The prompt is the side effect the request guards. The `reason` is the one the approval service reports (section 8.8): a timeout and a broken channel are journalled as `timeout` and `channel_error`, not as a plain refusal; a run that stops while a request is outstanding records `cancelled` ([ADR-0016](../adr/0016-interactive-approval-channel.md)).
@@ -37,8 +37,8 @@
 ## 15.3 Recovery after a crash
 
 On startup, the daemon:
-1. Moves runs in `running` and `waitingApproval` to `interrupted` through the `crash` event.
-2. For every `started` step without `finished`: if `idempotent: true`, the call may be repeated. Otherwise the status is `unknownOutcome`, and the agent asks the owner through a channel. Repeating a sent email or a payment silently is forbidden.
+1. There is no startup transition of unfinished runs to `interrupted`: the MVP keeps runs in memory, so there is no run store to recover from (see the post-MVP note below).
+2. There is no startup scan for `started` steps without `finished`: the MVP has no step-level recovery. Repeating an `idempotent` call and reporting `unknownOutcome` are deferred; `ToolSpec` has no `idempotent` field and `unknownOutcome` exists only as an `InvocationStatus` value.
 3. The lock file is checked before any box is opened.
 4. For every schedule trigger, a persisted `nextFire` in the past produces exactly one run at startup and then advances `nextFire` past `now`; the missed slot is not replayed (section 8.7, [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
@@ -46,7 +46,7 @@ Reading a run back needs both record kinds: `forRun` returns tool invocations on
 
 Startup reload of runs is post-MVP: the MVP keeps runs in memory, so there is no `runs` box to recover from. The journal recovery above applies to the records that exist on disk.
 
-Test: `kill -9` in the middle of a tool call, restart, and verify the state transitions in the journal.
+Test: `flush` followed by close/reopen is verified. A true `kill -9` in the middle of a tool call, restart, and journal check is deferred (manual).
 
 ## 15.4 Encryption
 

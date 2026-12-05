@@ -43,7 +43,7 @@ LlmPort wrap(LlmPort raw, ModelConfig c) => RedactingLlm(
 ```
 
 - `TimedLlm`: call timeout.
-- `RetryingLlm`: retries a model call. A model call has no side effects, so a retry is safe. Tool retries are governed by the `idempotent` field in the agent loop. The `genkit_middleware` retry may replace this decorator after its behavior is verified.
+- `RetryingLlm`: retries a model call. A model call has no side effects, so a retry is safe. Tool retries are a design target, not implemented: `ToolSpec` has no `idempotent` field and there is no retry decorator; step recovery after a crash is deferred (`storage.md`, section 15.3). The `genkit_middleware` retry may replace this decorator after its behavior is verified.
 - `RedactingLlm`: outermost, so that response bodies and keys never reach errors or logs.
 - `PolicyGate` is not part of this chain. It decides what happens to tools, not to the model.
 

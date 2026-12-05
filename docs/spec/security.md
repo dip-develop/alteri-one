@@ -11,7 +11,7 @@
 | Malicious extension | Ed25519 signature, sha256 hash, owner approval in `extensions/*.yaml`, permissions checked on every call |
 | Compromised local LLM server | `base_url` on loopback by default; `doctor` verifies that the server's tools are disabled |
 | Another local user or a browser page | loopback binding, token file `0600`, `Host` check, `SameSite=Strict` cookie |
-| Secret leakage into logs or context | `${env:}` only, `RedactingLlm`, errors without response bodies, secrets never enter the prompt |
+| Secret leakage into logs or context | `${env:}` only; the provider never logs response bodies and errors carry the HTTP status only; secrets never enter the prompt. A redacting decorator (`RedactingLlm`) is designed but deferred (section 12.2 of `providers.md`) |
 | Memory poisoning | `untrusted` flag on entries; untrusted entries appear only as untrusted fragments |
 | Loops and runaway cost | `chainId`, `depth`, per-trigger rate limits, budgets, a daily spending limit; a webhook verifies an HMAC-SHA256 signature over the raw body before it starts a run (implemented, M9) |
 | Tampered packages or binaries | lock file verification, signed releases, checksums |

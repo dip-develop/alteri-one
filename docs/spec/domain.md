@@ -251,7 +251,7 @@ Rules:
 2. Effects (model call, tool call, channel send) are performed in the handler, not in `emit`. Every effect is written to the journal before it runs (section 15.2).
 3. `Bloc.observer` is configured once in the composition root. It writes logs, metrics, and diagnostic data. It is **not** the journal: the application service writes the journal explicitly, before the effect.
 4. Transformers: `sequential()` by default. `droppable()` for ticks and periodic work. `restartable()` only where the latest result matters. `concurrent()` is not used in the core without a justification.
-5. State tests use `bloc_test` [VERIFY compatibility with bloc 9].
+5. State tests use `bloc_test` ^10 against bloc 9.2 (T14, [`open-questions.md`](open-questions.md)).
 6. `flutter_bloc` is forbidden in the core. Clients use it separately.
 7. `bloc_signals` is not used.
 8. `RunService` drives `ApprovalsBloc`: it adds an `ApprovalRequestedEvent` before it asks the channel and an `ApprovalDecidedEvent` after, and it writes the request to the journal before the prompt and the decision, with its reason, after the answer (section 15.2). The bloc is a projection, not the source of truth; the `approvals` box is.

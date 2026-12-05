@@ -58,7 +58,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 - Pause is triggered by the owner, or by a top-level task approval timeout (section 8.8; ADR-0038). In `paused`, no new calls start. The current call finishes, or it is cancelled on timeout. A running subtask shares the parent run's pause signal and stops at its own next step boundary, so pausing a parent also pauses its subtasks.
 - Resume (`resume`) rebuilds the context from the transcript in the journal ([ADR-0029](../adr/0029-transcript-ownership.md)), not from process memory. The task then continues from the last completed step.
 - Determinism check: replaying the transcript produces the same context as before the pause.
-- A process crash moves the task to `interrupted`. There is no automatic resume by default. A profile may set `auto_resume: true`, but for steps with `unknownOutcome` the resume always waits for the owner's decision (section 15.3).
+- A process crash moves the task to `interrupted`. There is no automatic resume: `auto_resume` is parsed into `TaskConfig` but not yet consumed by the run service or the daemon, so an interrupted run always waits for the owner (section 15.3).
 
 ## 29.4 Subtasks
 

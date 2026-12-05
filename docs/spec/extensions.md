@@ -30,7 +30,7 @@ discovered → verified → spawned → active → draining → stopped
 
 - **Load.** Verify the signature and the sha256 hash, spawn, receive `hello` within 10 seconds, then admit: before registering the extension the registry re-checks the profile's `tool_risks` overrides against the declared risk of each tool the manifest provides (every loaded tool is `Risk.external` until the manifest carries a per-tool risk; [section 14.3](prompts-config.md), [ADR-0043](../adr/0043-extension-load-risk-admission.md)). A rejected admission kills the module before anything is registered, so no tool is served and the load is reported `crashed`. After admission it publishes a new routing snapshot. The reference swap is atomic: Dart is single-threaded within an isolate.
 - **Unload.** Remove the routes from the new snapshot. Wait for in-flight calls up to 5 seconds. Then kill the isolate.
-- **Update.** AOT modules are not patched in place. A new version is a new file. Load v2 next to v1, switch the routes, and drain v1.
+- **Update.** AOT modules are not patched in place. A new version is a new file. Loading v2 next to v1, switching the routes, and draining v1 is a design target, not implemented today: a load of an id that is already registered is rejected.
 - **Name conflict.** Two extensions declaring the same tool name: loading the second one is rejected.
 - **Restart.** After a crash, restart with backoff. After five consecutive crashes the extension moves to `stopped`, and an event is sent to the API. LSP and MCP servers stop after three consecutive crashes (section 28.1): external servers are restarted by the host and are more failure-prone, so they get the lower threshold, while a generic extension keeps the higher one.
 
@@ -48,13 +48,16 @@ An extension author works only with `ToolSpec` and a handler function. The hands
 ```dart
 // extensions/alteri_one_ext_weather/bin/main.dart
 import 'dart:isolate';
+import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 
 Future<void> main(List<String> args, SendPort host) => runExtension(host, (ext) {
       ext.tool(
-        ToolSpec(
+        ToolSpec.defaults(
           name: 'forecast',
+          llmName: 'weather__forecast',
           description: 'Weather forecast for 1–7 days for a city. Call for weather questions.',
+          risk: Risk.external,
           inputSchema: {
             'type': 'object',
             'properties': {
@@ -63,14 +66,13 @@ Future<void> main(List<String> args, SendPort host) => runExtension(host, (ext) 
             },
             'required': ['city'],
           },
-          risk: Risk.external,
         ),
         (input) async => {'city': input['city'], 'summary': 'rain, 12 °C'},
       );
     });
 ```
 
-The core registers the tool under `{extId}__{name}`, for example `weather__forecast`. Allowed characters: `[a-z0-9_]`, up to 48 characters. The internal route stays `weather.forecast`. A loaded tool is declared with `Risk.external`; the profile side of the rule, and the per-tool risk it will gain, are in section 14.3.
+The spec's `llmName` is `{extId}__{name}`, for example `weather__forecast`; a built-in spec supplies it and the host derives the same value for a loaded extension. Allowed characters: `[a-z0-9_]`, up to 48 characters. The internal route stays `weather.forecast`. A loaded tool is declared with `Risk.external`; the profile side of the rule, and the per-tool risk it will gain, are in section 14.3.
 
 ## 11.6 Integration modes: built-in and loaded
 
@@ -106,7 +108,7 @@ final class WeatherExtension implements AlterioneExtension {
 Rules:
 - An extension must not assume it runs in the same process as the core. There are no shared mutable singletons and no direct calls into the core.
 - Tool names are unique across the whole build (the rule in section 11.5). A loaded extension with a name that is already taken is rejected.
-- A built-in extension may run in its own isolate (a configuration option). By default it runs in the main isolate.
+- A built-in extension runs in the main isolate. Running one in its own isolate (a configuration option) is a design target, not implemented today.
 - The `workspace__shell` tool gets `host.shell` only when the profile's `shell_allowlist` is non-empty. With a non-empty list the host boundary rejects a command whose argv does not start with an allowlisted prefix; with an empty list shell is not granted at the permission check. The risk downgrade to `write` is deferred ([ADR-0030](../adr/0030-host-call-channel.md), [ADR-0039](../adr/0039-shell-allowlist-enforcement.md)).
 
 ## 11.7 Personal builds
@@ -148,7 +150,7 @@ The `minimal` build contains only chat and no extensions. The `official` build s
 
 `ExtensionContext` also exposes `workspaceRoot()` ([ADR-0035](../adr/0035-run-scoped-workspace-root-accessor.md)): it returns the current run's workspace root, or `null` outside a task run. The built-in context resolves it from the ambient `RunHostScope` (ADR-0030); the loaded context returns `null` (fail-closed). A built-in extension with a non-const constructor (for example `McpExtension`, `LspExtension`) is registered by the generated `bin/main.dart` without `const`.
 
-`alterione doctor` compares the binary's contents with its `distribution.yaml` and reports any mismatch.
+`alterione doctor` reports the distribution check as `skipped` because the binary does not carry its build-time `distribution.yaml`, so the running daemon has nothing to compare against. Comparing the binary's contents with `distribution.yaml` and reporting a mismatch is not implemented.
 
 The host-call surface (section 11.5, ADR-0030) also carries a process and network capability (ADR-0033): `process.start`/`write_stdin`/`read_stdout`/`read_stderr`/`kill` and `net.request`/`read_body`/`close`, with a minimal `env_allow` environment resolved host-side and exact `process:<id>` / `net:<host>` permissions. LSP and MCP (section 28) are built on it; a stopped extension's child processes and sockets are closed through the `close()` lifecycle.
 

@@ -13,7 +13,7 @@
 | State projection | topic snapshot and events for subscribers; queue overflow gives `resync_required` | every PR |
 | Provider conformance (fake) | scenarios 1–7 from section 12.4 | every PR |
 | Provider conformance (real `llama-server`) | actual model behavior | manual, before a release |
-| Recovery | `kill -9` during a tool call, restart, journal check | every PR (spike), on a schedule |
+| Recovery | graceful stop leaves a flushed journal and close/reopen verified; a true `kill -9`/restart is deferred (manual) | every PR |
 | Shutdown | SIGTERM during a tool call; the Windows IPC stop path (implemented, M9) | every PR |
 | Injection | `</untrusted>` in data does not escape the block; an external call after reading an untrusted source requires confirmation | every PR |
 | Taint | after reading an untrusted source, the label carries into memory writes and later calls | every PR |
@@ -21,16 +21,16 @@
 | Loops | a trigger that reacts to its own event stops at `depth` (implemented, M9) | every PR |
 | Triggers | cron/interval/Webhook config load, missed-run collapse, HMAC valid/tampered/missing, `max_per_hour`, `/v1/triggers` (implemented, M9) | every PR |
 | SSE | replay, deduplication, subscription order | every PR |
-| Personal builds | `minimal` builds; the reference extension behaves the same in `built_in` and `runtime` modes | every PR (`minimal`), on a schedule (`official`) |
+| Personal builds | `minimal` builds; the reference extension behaves the same in `built_in` and `runtime` modes | every PR (generate/validate); full compile manually, before a release (no scheduled workflow exists) |
 | Remote mode (post-MVP, ADR-0041) | TLS, fingerprint pinning, pairing rate limit, refusal to start without TLS | not scheduled (post-MVP) |
-| Leaks | 100 load and unload cycles of an extension, RSS measured | on a schedule |
-| e2e | daemon, client, and extension in `local` mode (remote is post-MVP, ADR-0041) | reduced set in PRs, full set on a schedule |
+| Leaks | 100 load and unload cycles of an extension, RSS measured | planned, not implemented |
+| e2e | daemon, client, and extension in `local` mode (remote is post-MVP, ADR-0041) | every PR: `melos run test` runs the whole `e2e` package; real servers manually, before a release (no scheduled workflow exists) |
 | LSP | fake server: protocol, cancellation, positions; real `dart language-server` on a small project | fake in PRs, real manually before a release |
 | MCP | fake stdio server: risks, schemas, `env_allow`, untrusted output, `list_changed` | every PR |
 | Task: paths | `..` and symlinks outside the workspace are rejected | every PR |
 | Task: patches | `patch` requires exactly one match; an ambiguous patch is rejected | every PR |
 | Task: commands | `shell` runs without `sh -c`; metacharacters in arguments are rejected; shell is disabled unless `shell_allowlist` is configured, and when configured only allowlisted argv prefixes run at the host boundary; the risk-downgrade remains deferred | every PR |
-| Task: pause | replaying the transcript gives the same context; `kill -9` during a task, then `resume` | every PR (spike), on a schedule |
+| Task: pause | replaying the transcript gives the same context; pause/resume; a true `kill -9` during a task, then `resume`, is deferred (manual) | every PR |
 | Task: subtasks | subtask rights do not exceed the parent's; depth is at most 2 | every PR |
 | Task: budget and approval | budget exhaustion; the approval timeout moves to `paused`, never to `allow` | every PR |
 | Documentation | `docs_check`: links resolve, forbidden terms are absent, required `AGENTS.md` files exist | every PR |

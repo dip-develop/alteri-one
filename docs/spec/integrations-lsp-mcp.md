@@ -54,7 +54,7 @@ The canonical configuration example is in `prompts-config.md` section 14.8.
 - `lsp__apply_edit` accepts only a `plan_id` returned by `lsp__rename_plan` or `lsp__code_actions`. The model cannot supply its own `WorkspaceEdit`. A plan expires if the files change after it was created (checked by hashes).
 - Edits outside the workspace roots are rejected.
 
-**Tests.** A fake LSP server covers the protocol: cancellation, positions, encodings, and crashes. The real `dart language-server` on a small project runs in e2e (on a schedule). A test covers a stale `plan_id`.
+**Tests.** A fake LSP server covers the protocol: cancellation, positions, encodings, and crashes. The real `dart language-server` on a small project runs in the e2e suite, which `melos run test` runs in full and which soft-skips when no `dart` executable is found (section 23). Confirming the real server in a release is a manual pre-release gate (policy in `e2e/AGENTS.md`), not an excluded test. A test covers a stale `plan_id`.
 
 **Configuration surface.** The `lsp.servers` block is parsed and validated by the daemon (`LspConfigLoader`, section 14.3) and delivered to the extension through `ExtensionContext.config('lsp')` (ADR-0034). Each server entry (`lsp.servers.<id>`) accepts:
 
@@ -72,11 +72,11 @@ An unknown key is rejected (fail-closed). No `${env:...}` substitution happens a
 
 Purpose: connect external MCP servers as tools. This is a bridge to the MCP ecosystem that gives external servers no trust in the core.
 
-**Implementation.** `alteri_one_ext_mcp` is built on `mcp_dart` (protocol SDK). The default protocol version is 2025-11-25. Version 2026-07-28 is available only when explicitly enabled in configuration (preview). `genkit_mcp` is not used in the MCP path: it registers MCP tools in the Genkit registry, which bypasses the extension registry and policy (ADR-0002) [VERIFY `mcp_dart` API, spike T16].
+**Implementation.** `alteri_one_ext_mcp` is built on `mcp_dart` (protocol SDK). The default profile prefers protocol version 2026-07-28 and falls back to the legacy `initialize` era (2025-11-25). The version is not configurable in the MVP: `McpServerConfig.protocolVersion` is never populated and the configuration schema rejects a protocol key (T16, closed). `genkit_mcp` is not used in the MCP path: it registers MCP tools in the Genkit registry, which bypasses the extension registry and policy (ADR-0002).
 
 **Transports.**
 - `stdio`: `command` and `args` from configuration, with the `process:` permission. The server runs under the ADR-0033 process host-call capability (`process.start`/`write_stdin`/`read_stdout`/`read_stderr`/`kill`), with a minimal `env_allow` environment resolved host-side.
-- Streamable HTTP: `url` from configuration, with the `net:` permission (exact host). HTTPS is required for non-loopback addresses; loopback (`localhost`, `*.localhost`, `::1`, `127.0.0.0/8`) may use plain HTTP. The gate is enforced host-side before the request runs (ADR-0033, section 28.1) [VERIFY `mcp_dart` rules].
+- Streamable HTTP: `url` from configuration, with the `net:` permission (exact host). HTTPS is required for non-loopback addresses; loopback (`localhost`, `*.localhost`, `::1`, `127.0.0.0/8`) may use plain HTTP. The gate is enforced host-side before the request runs (ADR-0033, section 28.1).
 
 **Used in the MVP.** `tools/list`, `tools/call`, and the notification `notifications/tools/list_changed`. Resources and prompts are not used in the MVP. MCP prompts are third-party instruction text. Resources are a candidate for a context provider after the MVP.
 
