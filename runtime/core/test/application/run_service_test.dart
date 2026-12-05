@@ -835,6 +835,42 @@ void main() {
       },
     );
 
+    test('the journalled approval deadline is the per-mode deadline', () async {
+      Future<ApprovalRecord> recordFor(RunMode mode) async {
+        // A wall-clock journal, so `deadline - requestedAt` is the configured
+        // window rather than the difference between a fixed stamp and now.
+        final journal = FakeJournal(null, DateTime.now);
+        final tool = FakeTool(fakeSpec('save', risk: Risk.write));
+        final llm = FakeLlm((call, messages) {
+          if (call == 0) return _toolTurn([_call('c1', 'ext__save')]);
+          return _finalTurn('done');
+        });
+
+        await service(
+          deps: factory(
+            llm: llm,
+            journal: journal,
+            registry: FakeRegistry((_) => ToolSet([tool])),
+            policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+            approval: FakeApprovals(false),
+          ),
+          factory: (id) => RunBloc(runId: id),
+        ).run(fakeRun(tools: {'ext__save'}, mode: mode));
+        await _settle();
+        return (await journal.approvalsForRun(RunId('run-1'))).single;
+      }
+
+      final task = await recordFor(RunMode.task);
+      final taskWindow = task.deadline.difference(task.requestedAt);
+      expect(taskWindow, greaterThan(const Duration(hours: 23)));
+      expect(taskWindow, lessThanOrEqualTo(const Duration(hours: 24)));
+
+      final chat = await recordFor(RunMode.chat);
+      final chatWindow = chat.deadline.difference(chat.requestedAt);
+      expect(chatWindow, greaterThan(const Duration(seconds: 58)));
+      expect(chatWindow, lessThanOrEqualTo(const Duration(seconds: 60)));
+    });
+
     test('mirrors approvals into ApprovalsBloc', () async {
       final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
       final llm = FakeLlm((call, messages) {
