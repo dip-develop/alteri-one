@@ -1,8 +1,8 @@
 # 29. Task mode (MVP)
 
 > Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
->
-> Status: **implemented in M6** (`docs/plan/M6.md`; ADR-0029 transcript ownership, ADR-0030 host-call channel, ADR-0031 context compaction, ADR-0032 token-usage budget). Context compaction is specified and its design verified by the Step 1 spike; the loop wiring is staged with the compaction work.
+
+Task mode owns transcripts ([ADR-0029](../adr/0029-transcript-ownership.md)), the host-call channel ([ADR-0030](../adr/0030-host-call-channel.md)), and the token-usage budget ([ADR-0032](../adr/0032-token-usage-budget.md)). Context compaction is specified in [ADR-0031](../adr/0031-context-compaction.md); its loop wiring is deferred.
 
 The purpose of this mode is to execute a task to completion. The agent explores code, changes files, runs checks, and can resume after a pause or a crash.
 
@@ -38,7 +38,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 **Commands (`workspace__shell`).**
 - The command is passed as argv, never through `sh -c`. Shell metacharacters in arguments (`;`, `&`, `|`, backtick, `$(`, `>`, `<`) are rejected.
-- The default risk is `destructive`, which means denied. Shell is disabled unless the profile configures `shell_allowlist`; when configured, only allowlisted argv prefixes run at the host boundary. A profile may define an allowlist of prefixes, for example `["dart", "analyze"]` and `["dart", "test"]`. The run scope grants `host.shell` only when the list is non-empty, so with an empty list the command is refused at the permission check. With a non-empty list, a command whose argv does not start with an allowlisted prefix (an exact, element-wise, case-sensitive match) is rejected as `invalid_request` before anything is journalled or started. A command that matches still runs with risk `destructive`; the risk-downgrade to `write` remains deferred (ADR-0030).
+- The default risk is `destructive`, which means denied. Shell is disabled unless the profile configures `shell_allowlist`; when configured, only allowlisted argv prefixes run at the host boundary. A profile may define an allowlist of prefixes, for example `["dart", "analyze"]` and `["dart", "test"]`. The run scope grants `host.shell` only when the list is non-empty, so with an empty list the command is refused at the permission check. With a non-empty list, a command whose argv does not start with an allowlisted prefix (an exact, element-wise, case-sensitive match) is rejected as `invalid_request` before anything is journalled or started. A command that matches still runs with risk `destructive`; the risk downgrade to `write` is deferred ([ADR-0030](../adr/0030-host-call-channel.md), [ADR-0039](../adr/0039-shell-allowlist-enforcement.md)).
 - The working directory is the workspace root. Execution time is limited by `timeoutMs`.
 
 ## 29.2 Checkpoints
@@ -55,7 +55,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 - States: `running`, `paused`, `waitingApproval`, `interrupted`, `completed`, `failed`, `cancelled`, `budgetExceeded` (section 8.1).
 - Pause is triggered by the owner, or by a top-level task approval timeout (section 8.8; ADR-0038). In `paused`, no new calls start. The current call finishes, or it is cancelled on timeout.
-- Resume (`resume`) rebuilds the context from the transcript in the journal, not from process memory. The task then continues from the last completed step.
+- Resume (`resume`) rebuilds the context from the transcript ([ADR-0029](../adr/0029-transcript-ownership.md)), not from process memory. The task then continues from the last completed step.
 - Determinism check: replaying the transcript produces the same context as before the pause.
 - A process crash moves the task to `interrupted`. There is no automatic resume by default. A profile may set `auto_resume: true`, but for steps with `unknownOutcome` the resume always waits for the owner's decision (section 15.3).
 
@@ -70,10 +70,10 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 ## 29.5 Budgets and loop
 
-- Default task budget: `max_steps` 200, `max_tokens` from the profile, `max_wall_time` 8 hours. A global daily spending limit applies on top (section 14).
+- The effective budget is the profile's `budget` (default `Budget.standard()`): `max_steps`, `max_tokens`, and `max_seconds` in YAML (`Budget.maxDuration` in the domain), plus `max_output_tokens`. The 200-step and 8-hour task budget is post-MVP unless the profile configures those limits. A global daily spending limit applies on top (section 14.3).
 - Exhausting a budget moves the task to `budgetExceeded`. The workspace and checkpoints remain as they are.
 - The loop is the one in section 9, with additions: before each step the state is checked for `paused` and `cancelled`, and after each step the transcript is written.
-- Context compaction (section 15.7) runs when the transcript approaches the model's window. The full transcript stays in the journal.
+- Context compaction (section 15.7) runs when the transcript approaches the model's window. The full transcript stays in the journal. The loop wiring is deferred ([ADR-0031](../adr/0031-context-compaction.md)).
 
 ## 29.6 Task tests
 

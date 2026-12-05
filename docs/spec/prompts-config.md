@@ -85,6 +85,10 @@ The `triggers/` directory is loaded by the daemon (not the profile) through the 
 
 Merge order: defaults from the package → `alterione.yaml` → `ALTERIONE_*` environment variables → CLI flags. The last layer wins.
 
+`ALTERIONE_MODE` maps to `mode`; `ALTERIONE_BIND` and `ALTERIONE_PORT` map under `api` (the bind host and the port). A variable that is not set is absent from the layer. The `--mode`, `--bind`, and `--port` flags are the CLI layer.
+
+The daemon-level `daily` block sets the global daily spending limit: `daily.max_tokens` is an integer, and a missing block or value means unlimited. A profile's `budget.max_output_tokens` caps one model reply.
+
 ### 14.3 Loading
 
 1. Read the YAML.
@@ -98,7 +102,9 @@ The `triggers/*.yaml` file (section 14.9) runs the same pipeline.
 
 Error messages never repeat substituted secret values. `alterione config check` runs steps 1–5 without starting the daemon.
 
-In M2 the loader implements steps 1–4 and 6 for the profile file itself, plus the token checks of step 5. The existence checks (providers, prompts, tools) wait for the daemon and the extension registry (M4, Q10); `Profile.validateToolRisks` rejects a risk-lowering rule as soon as the declared risks of the loaded tools are known ([ADR-0015](../adr/0015-schemantic-in-core-config-schema.md)): the daemon checks the tools present at start (built-ins). A loaded AOT module extension registers its tools only after start, so its declared risks are not validated at startup; the higher of the declared risk and the profile rule is still enforced at run time by `effectiveRisk`, so a configured rule never lowers the effective risk. `[VERIFY]` load-time revalidation is deferred to #175.
+The loader implements steps 1–4 and 6 for the profile file itself, plus the token checks of step 5. The existence checks (providers, prompts, tools) run in the daemon and the extension registry; `Profile.validateToolRisks` rejects a risk-lowering rule as soon as the declared risks of the loaded tools are known ([ADR-0015](../adr/0015-schemantic-in-core-config-schema.md)): the daemon checks the tools present at start (built-ins). A loaded AOT extension registers its tools only after start, so its declared risks are not validated at startup; the higher of the declared risk and the profile rule is still enforced at run time by `effectiveRisk`, so a configured rule never lowers the effective risk. Load-time revalidation is deferred to #175.
+
+The daemon does not parse the `models.*` block into provider options yet (post-MVP). Only the provider `base_url` is read from it, for `doctor`.
 
 ### 14.4 YAML pitfalls
 
@@ -120,7 +126,8 @@ tools: [weather__forecast, memory__recall]
 budget:
   max_steps: 12
   max_tokens: 60000
-  max_seconds: 180
+  max_seconds: 180          # maps to Budget.maxDuration
+  max_output_tokens: 2048
 risk_rules:          # decision per effective risk
   read: allow
   write: ask
@@ -129,6 +136,13 @@ risk_rules:          # decision per effective risk
 tool_risks:          # raise a tool's declared risk, never lower it
   wipe: destructive
 memory: propose      # none | read | propose | auto
+workspace:
+  root: /home/owner/project
+  allowed_paths: [src, test]
+auto_resume: false   # an interrupted task waits for the owner by default
+shell_allowlist:     # argv prefixes the host boundary may run
+  - [dart, analyze]
+  - [dart, test]
 ```
 
 ### 14.6 Secrets
@@ -156,7 +170,7 @@ mcp:
           create_issue: destructive
 ```
 
-The per-server fields (`transport`, `command`/`args` or `url`, `permissions`, `env_allow`, `tools.default_risk`/`tools.overrides`, `max_output_bytes`) are documented in section 28.3. The section 14.3 checks apply: an unknown key is rejected; `env_allow` names must be a subset of the server's `host.secret` grants; and a `tools.overrides` risk may raise but never lower `tools.default_risk`. No `${env:...}` substitution happens at parse time; `env_allow` names are resolved host-side from the secret store at spawn (section 28.1, ADR-0033).
+This is the canonical example; the per-server fields (`transport`, `command`/`args` or `url`, `permissions`, `env_allow`, `tools.default_risk`/`tools.overrides`, `max_output_bytes`) are documented in section 28.3. The section 14.3 checks apply: an unknown key is rejected; `env_allow` names must be a subset of the server's `host.secret` grants; and a `tools.overrides` risk may raise but never lower `tools.default_risk`. No `${env:...}` substitution happens at parse time; `env_allow` names are resolved host-side from the secret store at spawn (section 28.1, ADR-0033).
 
 ### 14.8 The `lsp` block (daemon configuration)
 
@@ -175,7 +189,7 @@ lsp:
       idle_shutdown: 10m
 ```
 
-The per-server fields (`command`, `languages`, `root_markers`, `permissions` including the `process:<id>` grant, `env_allow`, `start`, `idle_shutdown`) are documented in section 28.2. The section 14.3 checks apply: an unknown key is rejected (fail-closed), and `command` is required and non-empty. `env_allow` lists variable **names only**; each value is resolved host-side from `${env:...}` and gated by `host.secret:<NAME>`, so a name without a matching grant is rejected. No `${env:...}` substitution happens at parse time (section 28.1, ADR-0033).
+This is the canonical example; the per-server fields (`command`, `languages`, `root_markers`, `permissions` including the `process:<id>` grant, `env_allow`, `start`, `idle_shutdown`) are documented in section 28.2. The section 14.3 checks apply: an unknown key is rejected (fail-closed), and `command` is required and non-empty. `env_allow` lists variable **names only**; each value is resolved host-side from `${env:...}` and gated by `host.secret:<NAME>`, so a name without a matching grant is rejected. No `${env:...}` substitution happens at parse time (section 28.1, ADR-0033).
 
 ### 14.9 The `triggers/*.yaml` file
 

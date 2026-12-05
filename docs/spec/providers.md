@@ -31,7 +31,9 @@ final class LlmCapabilities(
 
 The provider registry receives providers at build time. Two providers with the same `kind` are a build error.
 
-## 12.2 Decorators
+## 12.2 Decorators (design only)
+
+The decorator chain below is a design target; none of these classes is implemented yet. The provider applies its own call timeout and performs no retry. `retry.attempts` is parsed and validated but inert.
 
 ```dart
 LlmPort wrap(LlmPort raw, ModelConfig c) => RedactingLlm(
@@ -51,17 +53,17 @@ amended by [ADR-0019](../adr/0019-llama-cpp-http-only-adapter.md)).
 
 **Implementation.** The provider is HTTP-only and has a single adapter: a custom
 HTTP client on `package:http` behind one `LlmPort`. It binds no `llama-server`
-wrapper package (`llama_pulse_core` is not a dependency) and no longer depends
-on `genkit` or `genkit_openai`: it talks to LlamaPulse's OpenAI-compatible API at
-`/v1` (default `http://127.0.0.1:8080/v1`).
+wrapper package (`llama_pulse_core` is not a dependency) and does not depend on
+`genkit` or `genkit_openai`: it talks to LlamaPulse's OpenAI-compatible API under
+`/v1`. `base_url` is required and has no default.
 
-The `genkit_openai` path was dropped (ADR-0019, superseding ADR-0018 decision
-3). Its converters `jsonDecode` the tool arguments and so rethrow the raw
-`jsonDecode` error instead of surfacing `ToolCall.malformed`, which breaks the
-conformance discriminator (section 12.4, scenario 3), and it injects a default
-`parameters` schema for a schema-less tool, contrary to Q22. The `package:http`
-client parses `choices[0].message.tool_calls[].function.arguments` itself and
-turns arguments that are not valid JSON or not a JSON object into
+The provider does not use the `genkit_openai` path (ADR-0019, superseding
+ADR-0018 decision 3). That path `jsonDecode`s the tool arguments and so rethrows
+the raw `jsonDecode` error instead of surfacing `ToolCall.malformed`, which
+breaks the conformance discriminator (section 12.4, scenario 3), and it injects
+a default `parameters` schema for a schema-less tool, contrary to Q22. The
+`package:http` client parses `choices[0].message.tool_calls[].function.arguments`
+itself and turns arguments that are not valid JSON or not a JSON object into
 `ToolCall.malformed`.
 
 **Context endpoints are served at the server root.** `health` and `props` are
@@ -86,10 +88,10 @@ models:
       parallel_tool_calls: false
 ```
 
-Normalizing `base_url` is required. `Uri.resolve('chat/completions')` against `http://host/v1` without a trailing slash produces `http://host/chat/completions` and drops `/v1`.
+Normalizing `base_url` is required. `Uri.resolve('chat/completions')` against `http://host/v1` without a trailing slash produces `http://host/chat/completions` and drops `/v1`. The daemon does not map the `models.*` block into the provider's options yet; the block is read only to surface the first `base_url` to `doctor` (post-MVP).
 
 **What `probe` checks:**
-- `GET /health` (server root): 200 when the server is ready, 503 while the model is loading. The endpoint is public and needs no key.
+- `GET /health` (server root): `200` is ready, `200` with `{"status":"loading"}` is not ready, and `503` is unavailable. The endpoint is public and needs no key.
 - `GET /props` (server root): context size and build parameters. `default_generation_settings.n_ctx` is preferred; `meta.n_ctx_train` from `GET /v1/models` is only a fallback.
 - `GET /v1/models`: the model name, and `meta.n_ctx_train` as the context fallback.
 - Native tools: a request with `tools` must produce a tool call. The model's chat template must support tools.
@@ -150,5 +152,3 @@ levels:
   evidence to record are in
   [`docs/spikes/m3-llamapulse-conformance.md`](../spikes/m3-llamapulse-conformance.md).
   Run it before a release, not in every PR.
-
-Two levels of runs: a fake HTTP server in every PR (verifies response parsing), and a real `llama-server` with a small model on a schedule and before releases (verifies real behavior).
