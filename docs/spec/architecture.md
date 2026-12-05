@@ -1,6 +1,7 @@
 # 4–6. Architecture, versions, dependencies
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 4. Dependency versions
 
@@ -39,12 +40,12 @@ All workspace members resolve together. Version conflicts appear immediately. Ke
 
 ## 5. Repository layout
 
-The monorepo is one Dart workspace (lock file generated, not committed, shared dependency resolution) plus Melos 8 (scripts, filtering, versions, publishing). Packages are grouped by purpose and by publishing rules, not by technology.
+The monorepo is one Dart workspace (shared dependency resolution) plus Melos 8 (scripts, filtering, versions, publishing). Packages are grouped by purpose and by publishing rules, not by technology.
 
-```
+```text
 alteri-one/
 ├── pubspec.yaml                 # workspace root and Melos configuration (melos:, melos.scripts)
-├── pubspec.lock                 # generated, not committed
+├── pubspec.lock                 # generated
 ├── analysis_options.yaml        # shared lint rules, included by each member
 │
 ├── packages/                    # public pub.dev libraries (semver, changelog)

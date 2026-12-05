@@ -1,6 +1,7 @@
 # 29. Task mode (MVP)
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 Task mode owns transcripts ([ADR-0029](../adr/0029-transcript-ownership.md)), the host-call channel ([ADR-0030](../adr/0030-host-call-channel.md)), and the token-usage budget ([ADR-0032](../adr/0032-token-usage-budget.md)). Context compaction is specified in [ADR-0031](../adr/0031-context-compaction.md); its loop wiring is deferred.
 
@@ -70,7 +71,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 ## 29.5 Budgets and loop
 
-- The effective budget is the profile's `budget` (default `Budget.standard()`): `max_steps`, `max_tokens`, and `max_seconds` in YAML (`Budget.maxDuration` in the domain), plus `max_output_tokens`. The 200-step and 8-hour task budget is post-MVP unless the profile configures those limits. A global daily spending limit applies on top (section 14.3).
+- The effective budget and its defaults are defined in section 8.3: `max_steps`, `max_tokens`, and `max_seconds` in YAML (`Budget.maxDuration` in the domain), plus `max_output_tokens`. The 200-step and 8-hour task budget is post-MVP unless the profile configures those limits. A global daily spending limit applies on top (section 14.3).
 - Exhausting a budget moves the task to `budgetExceeded`. The workspace and checkpoints remain as they are.
 - The loop is the one in section 9, with additions: before each step the state is checked for `paused` and `cancelled`, and after each step the transcript is written.
 - Context compaction (section 15.7) runs when the transcript approaches the model's window. The full transcript stays in the journal. The loop wiring is deferred ([ADR-0031](../adr/0031-context-compaction.md)).

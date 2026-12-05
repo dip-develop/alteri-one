@@ -1,5 +1,7 @@
 # Extension signing-key policy
 
+> Status: current
+
 This document is the public signing-key policy referenced by
 `docs/spec/security.md` (section 17.3) and `docs/spec/extensions.md`
 (section 11.4). It describes how loaded extensions are signed, where the keys

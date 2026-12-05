@@ -1,6 +1,7 @@
 # 12. LLM providers
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 12.1 Port and capabilities
 
@@ -119,7 +120,7 @@ part-2 acceptance record for the provider. The fake-server run in every PR
 (`providers/llama_cpp/test/conformance_test.dart`) is the authoritative
 conformance check (section 12.4). Confirmation against a real `llama-server` is
 a pending manual gate before release, per
-`docs/spikes/m3-llamapulse-conformance.md`; T5 (`response_format` with a JSON
+[`docs/spikes/m3-llamapulse-conformance.md`](../spikes/m3-llamapulse-conformance.md); T5 (`response_format` with a JSON
 Schema) is still open there.
 
 ## 12.4 Conformance suite

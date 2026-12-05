@@ -1,6 +1,7 @@
 # 15. Storage
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 15.1 Boxes
 
@@ -17,7 +18,7 @@
 - A normal `Box` keeps all values in memory. The journal and memory grow, so `steps` and `memory` are `LazyBox`es.
 - Values are JSON strings, not type adapters. The format is controlled by the project. Each object carries a version field `v`.
 - `steps` holds tool-invocation, model-call, and run-lifecycle records. A `kind` field (`tool`, `model`, or `lifecycle`) discriminates them; the format version `v` stays `1`. A record without `kind` predates the discriminator and is read as a tool invocation. All three kinds share the same `seq` counter.
-- A `lifecycle` record carries `runId`, `seq`, the `event` name (`runStarted`, `runFinished`, `approvalRequested`, or `approvalResolved`), `at`, and only the payload fields of that event: `profile`; `state` and `result`; `approvalId` and `tool`; `approvalId` and `granted` (section 16.4 of `api.md`, [ADR-0021](../adr/0021-run-lifecycle-journal-record.md)). `forRun` and `modelCallsForRun` filter by exact `kind`, so they skip these records.
+- A `lifecycle` record carries `runId`, `seq`, the `event` name (`runStarted`, `runFinished`, `approvalRequested`, or `approvalResolved`), `at`, and only the payload fields of that event: `profile`; `state` and `result`; `approvalId` and `tool`; `approvalId` and `granted` (section 10.4 of `contracts.md`, [ADR-0021](../adr/0021-run-lifecycle-journal-record.md)). `forRun` and `modelCallsForRun` filter by exact `kind`, so they skip these records.
 - `seq` is a shared monotonic counter for SSE. Incrementing it and writing the step happen sequentially inside one isolate.
 - `approvals` holds one `ApprovalRecord` per approval request, keyed `appr:{id}`. The record carries `id`, `runId`, the LLM `tool` name, `requestedAt`, `deadline`, the nullable `granted`, the nullable `decidedAt`, and the nullable `reason` (`granted`, `refused`, `timeout`, `cancelled`, or `channel_error`). A request is written with `granted`, `decidedAt`, and `reason` all `null`; the resolution replaces them (Q12, [ADR-0016](../adr/0016-interactive-approval-channel.md)). Until the keyring lands, the `approvals` box is plaintext (section 15.4).
 - `triggers` holds one record per schedule trigger, keyed `trig:{id}`, shaped `{v, lastFired, nextFire}` (ISO-8601 UTC strings, either nullable). The daemon owns the box and exposes it through `TriggerStorePort`; the scheduler reads a trigger's `nextFire` to decide whether it is due and writes the new `lastFired`/`nextFire` after a run, flushing before it advances so a crash cannot replay a fired slot (section 8.7; [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
@@ -40,7 +41,7 @@ On startup, the daemon:
 3. The lock file is checked before any box is opened.
 4. For every schedule trigger, a persisted `nextFire` in the past produces exactly one run at startup and then advances `nextFire` past `now`; the missed slot is not replayed (section 8.7, [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
-Reading a run back needs both record kinds: `forRun` returns tool invocations only, so a run projection merges `forRun` and `modelCallsForRun` in `seq` order to get the full timeline (section 15.1). A `model` record left `started` without a matching `finished` is not safe to retry, because the model call is not idempotent; its recovery outcome is an open question (`open-questions.md`) and is not decided here.
+Reading a run back needs both record kinds: `forRun` returns tool invocations only, so a run projection merges `forRun` and `modelCallsForRun` in `seq` order to get the full timeline (section 15.1). A `model` record left `started` without a matching `finished` is not safe to retry, because the model call is not idempotent; its recovery outcome is not decided here.
 
 Startup reload of runs is post-MVP: the MVP keeps runs in memory, so there is no `runs` box to recover from. The journal recovery above applies to the records that exist on disk.
 

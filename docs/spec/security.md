@@ -1,6 +1,7 @@
 # 17. Security
 
-> Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
+> Part of the [AlteriOne specification](index.md).
+> Status: current; reconciled with main on 2026-12-05.
 
 ## 17.1 Threat model
 
@@ -18,7 +19,7 @@
 | Escalation through subtasks | rights can only narrow when delegated (section 8.2) |
 | Hidden state observation | an extension sees only the event projection, never the bloc objects (section 8.11) |
 | External LSP and MCP servers | commands only from the owner's configuration, minimal `env_allow` environment resolved host-side, `process:` and `net:` permissions, HTTPS-or-loopback gate, untrusted output (section 28) |
-| Spawned child process or HTTP request through a host-call | `process:<id>` / `net:<host>` exact permission on every call, `processSpawn` journalled before start (invariant 5), `env_allow` resolved from the secret store so no secret enters the extension, handles closed on extension drain/kill (ADR-0033) |
+| Spawned child process or HTTP request through a host-call | `process:<id>` / `net:<host>` exact permission on every call, `processSpawn` journalled before start ([AGENTS.md invariant 5](../../AGENTS.md)), `env_allow` resolved from the secret store so no secret enters the extension, handles closed on extension drain/kill (ADR-0033) |
 
 ## 17.2 Known limits
 
