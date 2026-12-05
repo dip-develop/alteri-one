@@ -943,7 +943,11 @@ void main() {
           return _finalTurn('saved');
         });
         final run = fakeRun(tools: {'ext__save'});
-        final svc = service(
+        // The first execution gets a short window so the test pauses quickly.
+        // The resume gets a realistic window: the poll below must find the new
+        // pending request and decide it well inside the channel timeout, so it
+        // does not depend on scheduler timing.
+        final firstSvc = service(
           deps: factory(
             llm: llm,
             journal: journal,
@@ -952,14 +956,28 @@ void main() {
             policy: PolicyGate(const {Risk.write: Decision.ask}, true),
             approval: ChannelApprovalService(
               channel: FakeApprovalChannel(true, never: true),
-              timeout: const Duration(milliseconds: 200),
+              timeout: const Duration(milliseconds: 40),
+            ),
+          ),
+          factory: (id) => RunBloc(runId: id),
+        );
+        final resumeSvc = service(
+          deps: factory(
+            llm: llm,
+            journal: journal,
+            transcript: transcript,
+            registry: FakeRegistry((_) => ToolSet([tool])),
+            policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+            approval: ChannelApprovalService(
+              channel: FakeApprovalChannel(true, never: true),
+              timeout: const Duration(seconds: 5),
             ),
           ),
           factory: (id) => RunBloc(runId: id),
         );
 
         // First execution: the approval times out and the task pauses.
-        final paused = await svc.run(run, pause: PauseSignal());
+        final paused = await firstSvc.run(run, pause: PauseSignal());
         expect(paused, isA<RunPaused>());
         expect(tool.calls, 0);
         final firstId = (await journal.approvalsForRun(run.id)).single.id;
@@ -967,7 +985,7 @@ void main() {
         // Second execution (resume): a fresh approval is requested. It must not
         // collide with the first execution's id, and the sink must deliver the
         // owner's decision to the new request.
-        final resumedFuture = svc.resume(run, pause: PauseSignal());
+        final resumedFuture = resumeSvc.resume(run, pause: PauseSignal());
         String? pendingId;
         for (var i = 0; i < 400 && pendingId == null; i++) {
           final pending = approvalsBloc.state.pending;
