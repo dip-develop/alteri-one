@@ -96,6 +96,13 @@ final class RunService {
   /// Creates the bloc of one run.
   final RunBlocFactory _blocFactory;
 
+  /// Monotonic execution counter for this service, incremented by every
+  /// [run]/[resume]. It makes approval ids unique across executions: without
+  /// it a resumed run restarts the per-ask counter at zero and reuses an id the
+  /// [ApprovalDecisionSink] already saw decided, so the 24 h resolution window
+  /// would answer a fresh request with `alreadyDecided`.
+  int _execution = 0;
+
   /// Runs [run] to one of the loop outcomes
   /// (docs/spec/domain.md, section 9; docs/spec/task-mode.md, section 29.3).
   ///
@@ -125,6 +132,7 @@ final class RunService {
       journal: _deps.journal,
       publisher: _publisher,
       runId: run.id,
+      execution: ++_execution,
       queue: SerialQueue(),
       pause: pause,
     );
@@ -524,6 +532,7 @@ final class _RunApprovalBridge implements ApprovalService {
     required JournalPort journal,
     required StatePublisher publisher,
     required RunId runId,
+    required int execution,
     required SerialQueue queue,
     PauseSignal? pause,
     // ignore: prefer_initializing_formals
@@ -540,6 +549,8 @@ final class _RunApprovalBridge implements ApprovalService {
        _publisher = publisher,
        // ignore: prefer_initializing_formals
        _runId = runId,
+       // ignore: prefer_initializing_formals
+       _execution = execution,
        // ignore: prefer_initializing_formals
        _queue = queue,
        // ignore: prefer_initializing_formals
@@ -565,6 +576,9 @@ final class _RunApprovalBridge implements ApprovalService {
 
   /// The run the approval belongs to.
   final RunId _runId;
+
+  /// The execution of [_runId] this bridge serves; see [RunService._execution].
+  final int _execution;
 
   /// The per-run queue that serializes the asks.
   final SerialQueue _queue;
@@ -636,7 +650,7 @@ final class _RunApprovalBridge implements ApprovalService {
   /// The body of one serialized ask.
   Future<bool> _ask(Run run, ToolSpec tool, Map<String, Object?> input) async {
     run.cancel.throwIfCancelled();
-    final id = ApprovalId('${_runId.value}:${_counter++}');
+    final id = ApprovalId('${_runId.value}:$_execution:${_counter++}');
     final deadline = DateTime.now().toUtc().add(_timeoutFor(run.mode));
     // The request, the delegation, and the decision share one guarded region:
     // a failure in any of them must first move the bloc out of

@@ -66,6 +66,27 @@ void main() {
     );
   });
 
+  test('registering an id again clears a stale decided entry', () async {
+    unawaited(sink.register(ApprovalId('run-1:0')));
+    expect(
+      sink.decide(ApprovalId('run-1:0'), true),
+      ApprovalDecisionSinkOutcome.applied,
+    );
+    expect(
+      sink.decide(ApprovalId('run-1:0'), true),
+      ApprovalDecisionSinkOutcome.alreadyDecided,
+    );
+
+    // A reused id (a resumed run before execution ids were unique) must not be
+    // stranded by the window: registering it makes the new request decidable.
+    final reused = sink.register(ApprovalId('run-1:0'));
+    expect(
+      sink.decide(ApprovalId('run-1:0'), false),
+      ApprovalDecisionSinkOutcome.applied,
+    );
+    expect(await reused, isFalse);
+  });
+
   test('an id that was never pending is unknown', () {
     expect(
       sink.decide(ApprovalId('run-1:0'), true),

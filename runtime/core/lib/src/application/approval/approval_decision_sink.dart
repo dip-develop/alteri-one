@@ -67,7 +67,11 @@ final class ApprovalDecisionSink {
   ///
   /// The caller must [abandon] the id if it resolves the request another way,
   /// so a later [decide] is a conflict rather than a delivery to a stale ask.
+  /// A stale [_decided] entry for the same id is cleared first: a resumed run
+  /// that reuses an id must get a new decision, not the window's
+  /// [ApprovalDecisionSinkOutcome.alreadyDecided].
   Future<bool> register(ApprovalId id) {
+    _decided.remove(id);
     final completer = Completer<bool>();
     _pending[id] = completer;
     return completer.future;

@@ -280,7 +280,7 @@ void main() {
         final requested = approvals.first as ApprovalRequested;
         expect(requested.runId, 'run-1');
         expect(requested.tool, 'ext__save');
-        expect(requested.approvalId, 'run-1:0');
+        expect(requested.approvalId, 'run-1:1:0');
         final resolved = approvals.last as ApprovalResolved;
         expect(resolved.approvalId, requested.approvalId);
         expect(resolved.granted, isTrue);
@@ -415,7 +415,9 @@ void main() {
 
       expect(result, isA<RunCompleted>());
       // The request reached the journal before the owner was asked.
-      expect(journal.approvalRecords, ['approvalRequested run-1:0 ext__save']);
+      expect(journal.approvalRecords, [
+        'approvalRequested run-1:1:0 ext__save',
+      ]);
       final record = (await journal.approvalsForRun(RunId('run-1'))).single;
       expect(record.granted, isFalse);
       expect(record.reason, 'refused');
@@ -472,7 +474,9 @@ void main() {
       // The channel-backed service reports the reason, so the audit record
       // tells a timeout apart from an owner who refused.
       expect(records.single.reason, 'timeout');
-      expect(journal.approvalResolutions, ['approvalResolved run-1:0 timeout']);
+      expect(journal.approvalResolutions, [
+        'approvalResolved run-1:1:0 timeout',
+      ]);
       // A pause is not terminal: no `run.finished` is published.
       expect(runs.whereType<RunFinished>(), isEmpty);
     });
@@ -580,7 +584,9 @@ void main() {
       expect(pause.isPaused, isFalse);
       // The timed-out write never ran; the parent still finished.
       expect(tool.calls, 0);
-      expect(journal.approvalResolutions, ['approvalResolved run-1:0 timeout']);
+      expect(journal.approvalResolutions, [
+        'approvalResolved run-1:1:0 timeout',
+      ]);
     });
 
     test('a channel error is journalled with reason channel_error', () async {
@@ -670,10 +676,10 @@ void main() {
 
       // The request is now outstanding and the run is blocked on it.
       expect(channel.asks, 1);
-      expect(approvalsBloc.state.pending, contains(ApprovalId('run-1:0')));
+      expect(approvalsBloc.state.pending, contains(ApprovalId('run-1:1:0')));
 
       // Deliver the owner's answer the way the API resource does.
-      final outcome = decisionSink.decide(ApprovalId('run-1:0'), true);
+      final outcome = decisionSink.decide(ApprovalId('run-1:1:0'), true);
       expect(outcome, ApprovalDecisionSinkOutcome.applied);
 
       final result = await future;
@@ -722,6 +728,72 @@ void main() {
       expect(first.calls, 1);
       expect(second.calls, 1);
     });
+
+    test(
+      'a resumed task can decide its new approval through the sink',
+      () async {
+        final journal = FakeJournal();
+        final transcript = FakeTranscriptStore();
+        final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+        final llm = FakeLlm((call, messages) {
+          if (call <= 1) {
+            return _toolTurn([_call('c${call + 1}', 'ext__save')]);
+          }
+          return _finalTurn('saved');
+        });
+        final run = fakeRun(tools: {'ext__save'});
+        final svc = service(
+          deps: factory(
+            llm: llm,
+            journal: journal,
+            transcript: transcript,
+            registry: FakeRegistry((_) => ToolSet([tool])),
+            policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+            approval: ChannelApprovalService(
+              channel: FakeApprovalChannel(true, never: true),
+              timeout: const Duration(milliseconds: 200),
+            ),
+          ),
+          factory: (id) => RunBloc(runId: id),
+        );
+
+        // First execution: the approval times out and the task pauses.
+        final paused = await svc.run(run, pause: PauseSignal());
+        expect(paused, isA<RunPaused>());
+        expect(tool.calls, 0);
+        final firstId = (await journal.approvalsForRun(run.id)).single.id;
+
+        // Second execution (resume): a fresh approval is requested. It must not
+        // collide with the first execution's id, and the sink must deliver the
+        // owner's decision to the new request.
+        final resumedFuture = svc.resume(run, pause: PauseSignal());
+        String? pendingId;
+        for (var i = 0; i < 400 && pendingId == null; i++) {
+          final pending = approvalsBloc.state.pending;
+          if (pending.isNotEmpty) pendingId = pending.keys.first.value;
+          if (pendingId == null) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+        }
+        expect(pendingId, isNotNull);
+        expect(pendingId, isNot(firstId.value));
+
+        expect(
+          decisionSink.decide(ApprovalId(pendingId!), true),
+          ApprovalDecisionSinkOutcome.applied,
+        );
+
+        final resumed = await resumedFuture;
+        await _settle();
+        expect(resumed, isA<RunCompleted>());
+        expect(tool.calls, 1);
+
+        // Both journal records survive: the new id does not overwrite the old.
+        final all = await journal.approvalsForRun(run.id);
+        expect(all, hasLength(2));
+        expect(all.map((record) => record.id.value).toSet(), hasLength(2));
+      },
+    );
 
     test('mirrors approvals into ApprovalsBloc', () async {
       final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
