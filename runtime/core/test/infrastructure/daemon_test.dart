@@ -323,6 +323,7 @@ void main() {
         InternetAddress.loopbackIPv4,
         stopSignal.port,
       );
+      addTearDown(socket.close);
       socket.destroy();
 
       // 1. The 503 shutting_down guard is live while the stop is in progress.
