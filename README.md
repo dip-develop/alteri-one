@@ -74,7 +74,7 @@ dart run melos run test            # tests across the workspace
 dart run melos run ci              # format, analyze, arch, test
 ```
 
-`melos run ci` covers format, analyze, arch, and test; the generated-code check runs separately as `dart run tools/codegen_check/bin/codegen_check.dart`.
+`dart run melos run ci` covers format, analyze, arch, and test; the generated-code check runs separately as `dart run tools/codegen_check/bin/codegen_check.dart`.
 
 M0–M9 are complete; M10 (clients) is a placeholder scaffold and M11 (public release) is future. The runtime follows milestone by milestone (see the [roadmap](docs/spec/roadmap.md)).
 

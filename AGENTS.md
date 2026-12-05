@@ -24,15 +24,16 @@ AlteriOne is a personal universal assistant: one runtime with three modes (`chat
 
 ## Commands
 
-Before M0, `dart pub get` in the root is enough. After M0, the Melos scripts defined in the root `pubspec.yaml` (section `melos.scripts`) are available:
-- `melos run format`: formatting;
-- `melos run analyze`: analyzer with fatal infos;
-- `melos run gen`: code generation;
-- `melos run arch`: dependency rules;
-- `melos run test`: tests;
-- `melos run ci`: all of the above.
+The workspace needs Flutter 3.50.1 (Dart 3.14): `clients/app` is a Flutter member, so a standalone Dart SDK cannot resolve it. Run `flutter pub get` first, then the Melos scripts through the workspace lock via `dart run melos` (no global install).
 
-Melos is run through the workspace lock via `dart run melos` (no global install).
+- `flutter pub get`: one resolution for the whole workspace;
+- `dart run melos run format`: formatting;
+- `dart run melos run analyze`: analyzer with fatal infos;
+- `dart run melos run gen`: code generation;
+- `dart run melos run arch`: dependency rules;
+- `dart run melos run test`: tests;
+- `dart run melos run ci`: format, analyze, arch, and test.
+- `dart run tools/codegen_check/bin/codegen_check.dart`: generated-code check, separate from `ci`.
 
 ## Reading map
 
@@ -57,7 +58,7 @@ Before a task, open `docs/spec/index.md` and find the row for your task. Then re
 
 ## Definition of done
 
-- `melos run ci` is green;
+- `dart run melos run ci` is green;
 - there are tests for the new behavior, including negative ones (refusal, error, boundary);
 - `docs/spec/` is updated if the behavior is described there, and an ADR is written if a decision changed;
 - steps in `docs/plan/` are checked off.

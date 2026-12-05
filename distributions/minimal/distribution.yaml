@@ -7,7 +7,7 @@ mode: local
 
 providers:
   - package: alteri_one_provider_llama_cpp
-    version: ^0.0.1
+    version: ^0.3.0
 
 extensions: []
 
