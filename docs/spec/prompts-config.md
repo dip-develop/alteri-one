@@ -79,6 +79,8 @@ The rules are fixed:
     └── weather.yaml        # what the owner approved (a subset of the manifest)
 ```
 
+The `triggers/` directory is loaded by the daemon (not the profile) through the section 14.3 pipeline into core-owned trigger specs (section 14.9, [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
+
 ### 14.2 Layers
 
 Merge order: defaults from the package → `alterione.yaml` → `ALTERIONE_*` environment variables → CLI flags. The last layer wins.
@@ -91,6 +93,8 @@ Merge order: defaults from the package → `alterione.yaml` → `ALTERIONE_*` en
 4. Reject unknown keys. The schema does not reject them by itself, so the loader checks them: an unknown top-level key or an unknown `budget` key is rejected, and the message names the key.
 5. Semantic checks: referenced providers, prompts, and tools must exist; configuration must not lower a tool's risk. `risk_rules` keys must be a `Risk` and values a `Decision`, `tool_risks` values a `Risk`, `memory` a `MemoryRights`, and budget values must not be negative.
 6. `fromJson` into domain types.
+
+The `triggers/*.yaml` file (section 14.9) runs the same pipeline.
 
 Error messages never repeat substituted secret values. `alterione config check` runs steps 1–5 without starting the daemon.
 
@@ -172,3 +176,18 @@ lsp:
 ```
 
 The per-server fields (`command`, `languages`, `root_markers`, `permissions` including the `process:<id>` grant, `env_allow`, `start`, `idle_shutdown`) are documented in section 28.2. The section 14.3 checks apply: an unknown key is rejected (fail-closed), and `command` is required and non-empty. `env_allow` lists variable **names only**; each value is resolved host-side from `${env:...}` and gated by `host.secret:<NAME>`, so a name without a matching grant is rejected. No `${env:...}` substitution happens at parse time (section 28.1, ADR-0033).
+
+### 14.9 The `triggers/*.yaml` file
+
+Each file in `~/.config/alterione/triggers/` (section 14.1) is a mapping with a `triggers` list; the daemon loads the directory (not the profile) and each entry sets:
+
+| Field | Meaning |
+|---|---|
+| `id` | stable trigger id, the key of the `trig:{id}` persistence entry |
+| `profile` | the profile the trigger starts a run in |
+| `cron` **or** `interval` **or** `webhook` | exactly one schedule source |
+| `mode` | the run mode (`chat`/`task`/`resident`); defaults to `resident` for a triggered run |
+| `max_per_hour` | per-trigger rate limit (section 8.7) |
+| `enabled` | enable/disable flag (default `true`); `PATCH /v1/triggers/{id}` toggles it |
+
+A `webhook` entry carries a `secret` reference (`${env:NAME}`), resolved host-side; a `cron`/`interval` entry carries the schedule expression. The loader runs the section 14.3 pipeline — substitute `${env:NAME}`, validate, reject unknown keys (fail-closed), reject a missing/invalid `cron` or a `webhook` without a secret, and reject an entry with zero or more than one schedule source. An absent `triggers/` directory registers no triggers. The schema, loader, and persistence are [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md); the triggered-run mode is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md).

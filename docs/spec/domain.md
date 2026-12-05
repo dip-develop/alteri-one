@@ -214,6 +214,8 @@ Implementation note: this sketch lists the ports and their central methods, not 
 - A rate limit is set per trigger (for example, `max_per_hour`).
 - The time zone is the system time zone. Runs missed while the daemon was down produce a single run at startup. Webhooks verify an HMAC signature.
 
+**Implemented (M9).** A run-produced event goes out at `depth + 1` with the same `chainId`; an event at or over the depth limit is rejected and its rejection is recorded in `TriggersState.rejections` (Q24) and logged; a per-trigger `max_per_hour` drops the excess; a run missed while the daemon was down collapses to exactly one run at startup (the missed slot is not replayed); a webhook verifies an HMAC-SHA256 signature over the raw body. The configuration surface, persistence, missed-run collapse, and webhook HMAC are [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md); the triggered-run mode is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md).
+
 ### 8.8 Context and channels
 
 - `ContextFragment(source, text, untrusted)`. Context providers return fragments before a run starts.
@@ -252,6 +254,8 @@ Rules:
 7. `bloc_signals` is not used.
 8. `RunService` drives `ApprovalsBloc`: it adds an `ApprovalRequestedEvent` before it asks the channel and an `ApprovalDecidedEvent` after, and it writes the request to the journal before the prompt and the decision, with its reason, after the answer (section 15.2). The bloc is a projection, not the source of truth; the `approvals` box is.
 9. Approvals of one run are serialized through a per-run `SerialQueue`: a turn's tool calls run with `Future.wait`, so two `ask` calls can overlap, and the second request is journalled, published, and asked only after the first one is resolved (Q17). `RunBloc` therefore never holds two pending approvals.
+
+**Implemented (M9).** `SchedulerBloc` (`droppable`) evaluates due cron/interval triggers on a tick, starts a run through `TriggerRunStarterPort`, and skips a tick while the previous one is still running; `TriggersCubit` holds the enabled flags, the last-firing time, and the rejection list, and enforces the depth limit and `max_per_hour`. Both are driven by the daemon over `TriggerStorePort` and hold no policy and no `dart:io` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md), [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
 
 ### 8.11 State observation by extensions
 

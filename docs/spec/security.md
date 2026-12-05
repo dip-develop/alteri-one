@@ -12,7 +12,7 @@
 | Another local user or a browser page | loopback binding, token file `0600`, `Host` check, `SameSite=Strict` cookie |
 | Secret leakage into logs or context | `${env:}` only, `RedactingLlm`, errors without response bodies, secrets never enter the prompt |
 | Memory poisoning | `untrusted` flag on entries; untrusted entries appear only as untrusted fragments |
-| Loops and runaway cost | `chainId`, `depth`, per-trigger rate limits, budgets, a daily spending limit |
+| Loops and runaway cost | `chainId`, `depth`, per-trigger rate limits, budgets, a daily spending limit; a webhook verifies an HMAC-SHA256 signature over the raw body before it starts a run (implemented, M9) |
 | Tampered packages or binaries | lock file verification, signed releases, checksums |
 | Remote access to a server | TLS, certificate fingerprint pinning in clients, pairing rate limits, authentication log, refusal to start without TLS (section 18.6) |
 | Escalation through subtasks | rights can only narrow when delegated (section 8.2) |
