@@ -1,18 +1,19 @@
 # M6 Step 1: T18 context-compaction spike
 
 Status: **verified (this container, 2026-11-28).** Records the design for
-context compaction (docs/spec/storage.md, section 15.7) before it is wired into
-the loop in M6 Step 13. The spike is the gate for T18 in
-docs/spec/open-questions.md (section 25.2) and the first acceptance criterion of
-docs/plan/M6.md.
+context compaction (docs/spec/storage.md, section 15.7); the compaction-loop
+wiring is staged/postponed (`docs/plan/M6.md`, Postponed), so this spike and
+ADR-0031 are the design record, not a shipped loop change. The spike is the gate
+for T18 in docs/spec/open-questions.md (section 25.2) and the first acceptance
+criterion of docs/plan/M6.md.
 
 ## Why
 
 A long `task` run eventually exceeds the model's context window. The transcript
 in the journal stays complete (section 15.6); the model context receives a
-summary of the older turns plus the most recent turns (section 15.7). Before the
-compaction is wired into the agent loop (Step 13), three properties must be
-proven and the design recorded:
+summary of the older turns plus the most recent turns (section 15.7). Before
+the compaction is wired into the agent loop (still staged), three properties
+must be proven and the design recorded:
 
 1. the summary is produced through the same `LlmPort` seam the loop uses;
 2. the summary preserves the stated goals and open items;

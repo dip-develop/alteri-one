@@ -22,12 +22,13 @@ final class ToolSpec(
   /// Declared risk. Configuration may raise it, never lower it.
   final Risk risk,
 
-  /// Execution timeout in milliseconds. TODO(m1): pin the default in the
-  /// configuration defaults (section 14); 30 s is the interim value.
+  /// Execution timeout in milliseconds. [defaultTimeoutMs] is the decided
+  /// default (30 s); [ToolSpec.defaults] applies it and a spec may override it.
   final int timeoutMs,
 
   /// Tool output is truncated to this many bytes before entering the model
-  /// context. TODO(m1): pin the default; 16 KiB is the interim value.
+  /// context. [defaultMaxOutputBytes] is the decided default (16 KiB);
+  /// [ToolSpec.defaults] applies it and a spec may override it.
   final int maxOutputBytes,
 
   /// Whether the output must be treated as untrusted data. Default `true`;

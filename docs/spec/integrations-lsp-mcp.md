@@ -20,7 +20,7 @@ Purpose: in `task` mode the agent gets precise navigation and diagnostics from a
 
 **Protocol.** JSON-RPC 2.0 over stdio with a `Content-Length` header. The target specification version is LSP 3.18. Batch requests are not used because the specification does not support them. The client is written in-house, with no external dependency (ADR-0004).
 
-**Servers.** For Dart, the server is `dart language-server`. The command runs the Dart SDK analyzer, which speaks LSP over stdin and stdout by default. Other languages are configured the same way, for example `typescript-language-server --stdio`. Each server is verified separately [VERIFY].
+**Servers.** For Dart, the server is `dart language-server`. The command runs the Dart SDK analyzer, which speaks LSP over stdin and stdout by default. Other languages are configured the same way, for example `typescript-language-server --stdio`. Dart is verified in the M7 spike ([docs/spikes/m7-lsp.md](../spikes/m7-lsp.md)); other servers are configuration examples verified separately.
 
 ```yaml
 lsp:
@@ -36,7 +36,7 @@ lsp:
 
 **Lifecycle.**
 1. Start on the first request in a workspace. Send `initialize` with `rootUri` set to the workspace root, then `initialized`.
-2. Capability negotiation. The client declares only the capabilities it uses. Position encoding is negotiated: UTF-8 is preferred if the server supports it, otherwise UTF-16, the LSP default [VERIFY].
+2. Capability negotiation. The client declares only the capabilities it uses. Position encoding is negotiated: UTF-8 is preferred if the server supports it, otherwise UTF-16, the LSP default (verified against `dart language-server` in [docs/spikes/m7-lsp.md](../spikes/m7-lsp.md)).
 3. Document synchronization. `didOpen` on first access, `didChange` with the full text after each agent write, and `didClose` when the run ends. The source of truth is the disk. The LSP's copy lives no longer than the run.
 4. Diagnostics. `textDocument/publishDiagnostics` is cached. If the server supports pull diagnostics (`textDocument/diagnostic`), the client uses them. The diagnostics tool waits for current results up to a timeout.
 5. Shutdown. `shutdown`, then `exit`. When the daemon stops, all servers are shut down this way.

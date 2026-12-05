@@ -39,17 +39,21 @@ JSON Schema (T5) nor the complete flag list (T6) could be verified. Mitigation:
 `doctor` blocks work until the server is configured; use the flags documented in
 `docs/spec/providers.md`. Re-run when a `llama-server` build is available.
 
-### dart language-server (T17) — not yet run
-The `dart language-server` subcommand is available on SDK 3.13.5, so T17 can
-proceed in M7. Mitigation on failure: fall back to `publishDiagnostics` and
-UTF-16 position encoding.
+### dart language-server (T17) — resolved (M7)
+The `dart language-server` subcommand was available on SDK 3.13.5; the M7 spike
+(`docs/spikes/m7-lsp.md`) drove it over stdio and verified pull diagnostics and
+position encodings. T17 resolved in M7; the fallback (publishDiagnostics and
+UTF-16 position encoding) was not needed.
 
-### mcp_dart (T16) — not yet run
-`mcp_dart` is not cached but version 2.4.3 is available on pub.dev; T16 can
-proceed in M8. Cached fallback: `dart_mcp` 0.5.2. Revisit ADR-0002 after the
-spike.
+### mcp_dart (T16) — resolved (M8)
+`mcp_dart` was not cached in M0 but version 2.4.3 is available on pub.dev; the
+M8 spike (`docs/spikes/m8-mcp.md`) verified the client API, HTTP address rules,
+and protocol version 2026-07-28. T16 resolved in M8; ADR-0002 was revisited
+(no `dart_mcp` fallback needed).
 
-### keyring libraries (T19) — not yet run
+### keyring libraries (T19) — resolved (M5)
 `keyring_core` / `keyring_native` 1.0.0 are available on pub.dev, but the Rust
-toolchain and Secret Service are absent on this host, so the spike could not run.
-Mitigation: fall back to systemd credentials or a 0600 file. T19 remains open.
+toolchain and Secret Service are absent on this host, so the OS keyring spike
+could not run. M5 ships the `0600` key file as the signing-key store
+(ADR-0026, `docs/security/signing.md`); the OS keyring stays recorded as
+deferred. T19 resolved in M5.

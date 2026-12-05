@@ -69,4 +69,4 @@ T1 is closed (ADR-0007). T14 is closed: the `RunBloc` suite in `alteri_one_core`
 
 ## 25.4 Measurements
 
-Target metrics from section 2.8 are postponed to M4 (issue #49).
+Target metrics from section 2.8 were measured and recorded under M4 (issue #49, closed); see [M4.md](../plan/M4.md) and [`tools/metrics/README.md`](../../tools/metrics/README.md). The report files (`report.md`, `report.json`) are generated, not committed: regenerate them with `dart run tools/metrics/bin/metrics.dart`.
