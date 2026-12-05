@@ -6,9 +6,11 @@
 /// section 15.1).
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:alteri_one_core/alteri_one_core.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -40,6 +42,49 @@ void main() {
 
     test('read returns null for an unknown trigger', () async {
       expect(await store.read('missing'), isNull);
+    });
+
+    test('a record without v is read as version 1', () async {
+      final box = await Hive.openBox<String>('triggers');
+      await box.put(
+        'trig:legacy',
+        jsonEncode({
+          'nextFire': DateTime.utc(2026, 3, 11, 9).toIso8601String(),
+        }),
+      );
+
+      final record = await store.read('legacy');
+
+      expect(record, isNotNull);
+      expect(record!.lastFired, isNull);
+      expect(record.nextFire, DateTime.utc(2026, 3, 11, 9));
+    });
+
+    test('a record with an explicit null v is read as version 1', () async {
+      final box = await Hive.openBox<String>('triggers');
+      await box.put(
+        'trig:nullv',
+        jsonEncode({
+          'v': null,
+          'lastFired': DateTime.utc(2026, 3, 10, 9).toIso8601String(),
+          'nextFire': DateTime.utc(2026, 3, 11, 9).toIso8601String(),
+        }),
+      );
+
+      final record = await store.read('nullv');
+
+      expect(record, isNotNull);
+      expect(record!.lastFired, DateTime.utc(2026, 3, 10, 9));
+      expect(record.nextFire, DateTime.utc(2026, 3, 11, 9));
+    });
+
+    test('a record with an unsupported version still throws', () async {
+      final box = await Hive.openBox<String>('triggers');
+      await box.put('trig:future', jsonEncode({'v': 2}));
+      await box.put('trig:string', jsonEncode({'v': '1'}));
+
+      await expectLater(store.read('future'), throwsA(isA<StateError>()));
+      await expectLater(store.read('string'), throwsA(isA<StateError>()));
     });
 
     test('a written record survives close and reopen (flush)', () async {

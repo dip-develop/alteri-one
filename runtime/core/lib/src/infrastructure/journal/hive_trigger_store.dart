@@ -75,9 +75,11 @@ final class HiveTriggerStore implements TriggerStorePort {
   }
 
   static TriggerFireRecord _decode(Map<String, dynamic> json) {
-    // A record written by a newer schema must not be read as if it were v1.
-    if (json['v'] != 1) {
-      throw StateError('unsupported trigger record version ${json['v']}');
+    // A record written before the version field existed (or with an explicit
+    // null `v`) is v1; any other value is a schema this code cannot read.
+    final v = json['v'] ?? 1;
+    if (v != 1) {
+      throw StateError('unsupported trigger record version $v');
     }
     final lastFired = json['lastFired'] as String?;
     final nextFire = json['nextFire'] as String?;

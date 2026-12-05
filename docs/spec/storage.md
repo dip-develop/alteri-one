@@ -79,4 +79,4 @@ The design and the T18 resolution (goals and open items preserved, with a determ
 
 Each object carries a version field `v`. The schema version is stored in `meta.schema`. When the format changes, a migration rewrites the data before any box is opened. Migrations are tested on saved samples from previous versions.
 
-The `triggers` box carries `v` in each `{v, lastFired, nextFire}` record; a format change is migrated before the box opens, the same rule as every other box. A record without `v` predates the field and is read as version `1` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
+The `triggers` box carries `v` in each `{v, lastFired, nextFire}` record; a format change is migrated before the box opens, the same rule as every other box. A record without `v`, or with `v: null`, predates the field and is read as version `1` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
