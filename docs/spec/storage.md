@@ -2,26 +2,27 @@
 
 > Part of the AlteriOne specification, version 1.3. Reading map: `docs/spec/index.md`.
 
-### 15.1 Boxes
+## 15.1 Boxes
 
 | Box | Type | Key | Value |
 |---|---|---|---|
-| `runs` | `Box<String>` | `run:{id}` | run JSON |
+| `runs` | `Box<String>` | `run:{id}` | run JSON (post-MVP; runs are in memory today) |
 | `steps` | `LazyBox<String>` | `{runId}:{seq:012}` | journal step JSON, append-only |
 | `memory` | `LazyBox<String>` | `mem:{id}` | memory entry JSON |
 | `approvals` | `Box<String>` | `appr:{id}` | approval request JSON |
 | `triggers` | `Box<String>` | `trig:{id}` | trigger last-fire/next-fire JSON (`v`, `lastFired`, `nextFire`) |
 | `meta` | `Box<String>` | `seq`, `schema` | counters and format version |
 
+- The MVP implementation opens the `steps`, `meta`, and `approvals` boxes (and the `transcripts` and `checkpoints` boxes of section 15.6). It keeps runs in memory: there is no `runs` box and no startup reload of runs. The `memory` box belongs to the `memory_hive` backend.
 - A normal `Box` keeps all values in memory. The journal and memory grow, so `steps` and `memory` are `LazyBox`es.
 - Values are JSON strings, not type adapters. The format is controlled by the project. Each object carries a version field `v`.
 - `steps` holds tool-invocation, model-call, and run-lifecycle records. A `kind` field (`tool`, `model`, or `lifecycle`) discriminates them; the format version `v` stays `1`. A record without `kind` predates the discriminator and is read as a tool invocation. All three kinds share the same `seq` counter.
 - A `lifecycle` record carries `runId`, `seq`, the `event` name (`runStarted`, `runFinished`, `approvalRequested`, or `approvalResolved`), `at`, and only the payload fields of that event: `profile`; `state` and `result`; `approvalId` and `tool`; `approvalId` and `granted` (section 16.4 of `api.md`, [ADR-0021](../adr/0021-run-lifecycle-journal-record.md)). `forRun` and `modelCallsForRun` filter by exact `kind`, so they skip these records.
 - `seq` is a shared monotonic counter for SSE. Incrementing it and writing the step happen sequentially inside one isolate.
-- `approvals` holds one `ApprovalRecord` per approval request, keyed `appr:{id}`. The record carries `id`, `runId`, the LLM `tool` name, `requestedAt`, `deadline`, the nullable `granted`, the nullable `decidedAt`, and the nullable `reason` (`granted`, `refused`, `timeout`, `cancelled`, or `channel_error`). A request is written with `granted`, `decidedAt`, and `reason` all `null`; the resolution replaces them (Q12, [ADR-0016](../adr/0016-interactive-approval-channel.md)). Encryption of this box is deferred with the keyring (section 15.4).
+- `approvals` holds one `ApprovalRecord` per approval request, keyed `appr:{id}`. The record carries `id`, `runId`, the LLM `tool` name, `requestedAt`, `deadline`, the nullable `granted`, the nullable `decidedAt`, and the nullable `reason` (`granted`, `refused`, `timeout`, `cancelled`, or `channel_error`). A request is written with `granted`, `decidedAt`, and `reason` all `null`; the resolution replaces them (Q12, [ADR-0016](../adr/0016-interactive-approval-channel.md)). Until the keyring lands, the `approvals` box is plaintext (section 15.4).
 - `triggers` holds one record per schedule trigger, keyed `trig:{id}`, shaped `{v, lastFired, nextFire}` (ISO-8601 UTC strings, either nullable). The daemon owns the box and exposes it through `TriggerStorePort`; the scheduler reads a trigger's `nextFire` to decide whether it is due and writes the new `lastFired`/`nextFire` after a run, flushing before it advances so a crash cannot replay a fired slot (section 8.7; [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
-### 15.2 Write semantics [VERIFY, spike T7]
+## 15.2 Write semantics [VERIFY, spike T7]
 
 - Hive documentation: the future of a write completes when the change is written to the backend. If the write fails, the change is reverted. `flush()` writes pending changes to disk.
 - Whether `flush` performs an fsync is not documented. It is checked by a `kill -9` test in spike T7.
@@ -31,7 +32,7 @@
 - Run-lifecycle events follow the same protocol: `runStarted`, `runFinished`, `approvalRequested`, and `approvalResolved` write and flush a `kind: lifecycle` record, and only then does `RunService` publish the event with the `seq` that record received. A lifecycle write that fails publishes the event with `seq: null` rather than replacing the run outcome ([ADR-0021](../adr/0021-run-lifecycle-journal-record.md)).
 - There are no transactions across boxes. The guarantees are the monotonic `seq` and recovery from states (below).
 
-### 15.3 Recovery after a crash
+## 15.3 Recovery after a crash
 
 On startup, the daemon:
 1. Moves runs in `running` and `waitingApproval` to `interrupted` through the `crash` event.
@@ -39,44 +40,46 @@ On startup, the daemon:
 3. The lock file is checked before any box is opened.
 4. For every schedule trigger, a persisted `nextFire` in the past produces exactly one run at startup and then advances `nextFire` past `now`; the missed slot is not replayed (section 8.7, [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
-Reading a run back needs both record kinds: `forRun` returns tool invocations only, so a run projection merges `forRun` and `modelCallsForRun` in `seq` order to get the full timeline (section 15.1). A `model` record left `started` without a matching `finished` is not safe to retry, because the model call is not idempotent; its recovery outcome is open question Q14 and is not decided here.
+Reading a run back needs both record kinds: `forRun` returns tool invocations only, so a run projection merges `forRun` and `modelCallsForRun` in `seq` order to get the full timeline (section 15.1). A `model` record left `started` without a matching `finished` is not safe to retry, because the model call is not idempotent; its recovery outcome is an open question (`open-questions.md`) and is not decided here.
+
+Startup reload of runs is post-MVP: the MVP keeps runs in memory, so there is no `runs` box to recover from. The journal recovery above applies to the records that exist on disk.
 
 Test: `kill -9` in the middle of a tool call, restart, and verify the state transitions in the journal.
 
-### 15.4 Encryption
+## 15.4 Encryption
 
-- Hive supports AES encryption for boxes. The key is 32 bytes. M5 ships the `memory_hive` backend over an encrypted Hive CE `LazyBox`: the 32-byte AES key and the data directory are supplied by the host/secret store, and the backend's default key provider is fail-closed, so a backend used without a configured key refuses to open rather than persisting unencrypted memory (ADR-0028). The key never appears in YAML or in the repository. The OS keyring is deferred (T19); the `0600` file the signing key uses (ADR-0026) is the current fallback for key material on POSIX.
-- Encryption is enabled by default for `memory` and `approvals`.
+- Hive supports AES encryption for boxes. The key is 32 bytes. The `memory_hive` backend runs over an encrypted Hive CE `LazyBox`: the 32-byte AES key and the data directory are supplied by the host/secret store, and the backend's default key provider is fail-closed, so a backend used without a configured key refuses to open rather than persisting unencrypted memory ([ADR-0028](../adr/0028-memory-backend-registry.md)). The key never appears in YAML or in the repository. The OS keyring is deferred (T19); the `0600` file the signing key uses ([ADR-0026](../adr/0026-ed25519-signing-key-storage-canonical-json.md)) is the current fallback for key material on POSIX.
+- Memory is the only encrypted box. The `approvals` box is plaintext until the keyring lands; the JSON values of the other boxes are plaintext.
 - The decision must be made before the first personal memory entry is written. Enabling encryption later requires migrating existing data.
 
-### 15.5 Backups
+## 15.5 Backups
 
-Copy the data directory while the daemon is stopped. Export of memory to Markdown and JSON is available through the API and the CLI.
+Copy the data directory while the daemon is stopped. Export of memory to Markdown and JSON is post-MVP; the CLI does not expose it yet.
 
-### 15.6 Transcripts, artifacts, and checkpoints (MVP)
+## 15.6 Transcripts, artifacts, and checkpoints (MVP)
 
 | Store | Type | Key | Content |
 |---|---|---|---|
-| `transcripts` | `LazyBox<String>` | `{runId}:{seq:012}` | model messages, assistant turns, tool results. Results larger than 64 KB are stored as artifacts, and the record holds a reference |
+| `transcripts` | `LazyBox<String>` | `{runId}:{seq:012}` | model messages, assistant turns, tool results |
 | `checkpoints` | `Box<String>` | `cp:{runId}:{cpId}` | checkpoint metadata: files, hashes, position in the transcript |
 | `artifacts` | directory, not Hive | `{sha256}` | contents of files and large results, addressed by hash |
 
 Rules:
 - Artifacts are immutable and addressed by hash. Identical content is stored once.
-- Garbage collection: an artifact is deleted when no saved run references it. Deleting a run deletes its artifacts unless other runs use them.
-- The artifact quota is set in configuration (default 2 GB). When it is exceeded, new checkpoints fail with an error. Old data is never deleted silently.
-- Files larger than the threshold (default 10 MB) are not copied. The checkpoint records only the hash and the marker "not restorable". The owner can see that restore is impossible for such a file.
+- Implemented: the store, the `TranscriptRecorder` write protocol, and the oversize-file rule are specified in [ADR-0029](../adr/0029-transcript-ownership.md).
+- The artifact quota is 2 GB and the oversize threshold is 10 MB; both are constants today. Reading them from configuration is post-MVP.
+- When the quota is exceeded, new checkpoints fail with an error. Old data is never deleted silently.
+- Files larger than the threshold are not copied. The checkpoint records only the hash and the marker "not restorable". The owner can see that restore is impossible for such a file.
+- Post-MVP: offloading a tool result larger than 64 KB to an artifact, and garbage collection of artifacts that no saved run references.
 
-Implemented in M6: the store, the `TranscriptRecorder` write protocol, the quota and the oversize rules are specified in [ADR-0029](../adr/0029-transcript-ownership.md).
-
-### 15.7 Context compaction
+## 15.7 Context compaction
 
 Long tasks eventually exceed the model's context window. The transcript in the journal stays complete. The model context receives a summary of older turns plus the most recent turns. The summary is produced by the same LLM provider in a separate call. Its result is written to the journal as an event that references the range of messages it summarizes. If that range contained untrusted labels, the summary carries the same labels. Summary quality is verified by the conformance suite (section 12.4) and by task tests.
 
-The design and the T18 resolution (goals and open items preserved, with a deterministic extractive fallback) are recorded in [ADR-0031](../adr/0031-context-compaction.md) and verified by the M6 Step 1 spike (`docs/spikes/m6-context-compaction.md`).
+The design and the T18 resolution (goals and open items preserved, with a deterministic extractive fallback) are recorded in [ADR-0031](../adr/0031-context-compaction.md). The loop wiring is deferred with the compaction work (section 29.5).
 
-### 15.8 Format migrations
+## 15.8 Format migrations
 
-Each object carries a version field `v`. The schema version is stored in `meta.schema`. When the format changes, a migration rewrites the data before any box is opened. Migrations are tested on saved samples from previous versions.
+Each object carries a version field `v`. The schema version is stored in `meta.schema`. When the format changes, a migration rewrites the data before any box is opened. Migrations are tested on saved samples from previous versions. Running the `meta.schema` migrations is post-MVP; the MVP opens the boxes without a migration step.
 
-The `triggers` box carries `v` in each `{v, lastFired, nextFire}` record; a format change is migrated before the box opens, the same rule as every other box. A record without `v`, or with `v: null`, predates the field and is read as version `1` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
+The `triggers` box carries `v` in each `{v, lastFired, nextFire}` record; a format change is migrated before the box opens, the same rule as every other box. A record without `v`, or with `v: null`, predates the field and is read as version `1` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)). That version rule is implemented.
