@@ -286,6 +286,75 @@ void main() {
     });
   });
 
+  group('graceful shutdown via the IPC stop endpoint (M9 Step 8)', () {
+    test('the six-step sequence is observed on the IpcStopSignal path', () async {
+      // A tool that parks until the shutdown timeout abandons it, so the run is
+      // mid-call when the IPC endpoint fires. The short timeout keeps the test
+      // deterministic without a real 30 s sleep.
+      final tool = _BlockingTool(fakeSpec('echo'), Completer<void>());
+      final stopSignal = await IpcStopSignal.bind();
+      final daemon = Daemon(
+        paths: paths(),
+        config: config(),
+        serverInfo: ServerInfo(sdk: '3.14.0', capabilities: const ['sse']),
+        shutdownTimeout: const Duration(milliseconds: 50),
+      );
+      await daemon.start(
+        llm: _llmRequestingTool('ext__echo'),
+        toolRegistry: _OneToolRegistry(tool),
+        stopSignal: stopSignal,
+      );
+      // Keep a handle on the extensions bloc so its close (step 5) is observable.
+      final extensions = getIt<ExtensionsBloc>();
+
+      final runs = <AgentEvent>[];
+      getIt<StatePublisher>().subscribe(StateTopic.runs).listen(runs.add);
+
+      final view = await daemon.runs.createRun(
+        const RunCreateRequest(profile: 'assistant', input: 'hi'),
+      );
+      // Let the run reach the parked tool call.
+      await tool.entered.future;
+      expect(daemon.isAcceptingRuns, isTrue);
+
+      // Fire the IPC stop endpoint the way the Windows logon-task stop helper
+      // does: a single loopback connection (no SIGTERM involved).
+      final socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        stopSignal.port,
+      );
+      addTearDown(socket.close);
+      socket.destroy();
+
+      // 1. The 503 shutting_down guard is live while the stop is in progress.
+      final stopping = daemon.stopped.timeout(const Duration(seconds: 2));
+      final guarded = await _awaitShutdownGuard(daemon.port);
+      expect(guarded.status, 503);
+      expect(guarded.body, ApiErrorCode.shuttingDown);
+
+      await stopping;
+
+      // 2 + 3. The tool never finished, so the timeout abandoned it and the
+      // unfinished run is marked interrupted (RunFinished interrupted).
+      final finished = runs.whereType<RunFinished>().toList();
+      expect(finished, isNotEmpty);
+      expect(finished.last.state, RunState.interrupted.name);
+      expect(finished.where((e) => e.state == RunState.failed.name), isEmpty);
+      expect(view.id, startsWith('run-'));
+
+      // 4. server.shutdown was published.
+      expect(runs.whereType<ServerShutdown>(), isNotEmpty);
+
+      // 5. Extensions were unloaded (the bloc is closed).
+      expect(extensions.isClosed, isTrue);
+
+      // 6. Hive was flushed/closed and the instance lock released: a new daemon
+      // can acquire it.
+      expect(getIt.isRegistered<HiveJournal>(), isFalse);
+      expect(InstanceLock.acquire(paths().data), isA<LockAcquired>());
+    });
+  });
+
   group('approvals through the API (M9 Step 7)', () {
     test('a run blocked in waitingApproval resumes when decided over HTTP', () async {
       // A write-risk tool and a profile that answers `ask`, so the run blocks
@@ -424,6 +493,26 @@ Future<String> _awaitPendingApproval(int port, String token) async {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
   throw StateError('no pending approval appeared');
+}
+
+/// Polls the daemon's `POST /v1/runs` until the shutdown guard answers, and
+/// returns the first `503 shutting_down` response.
+///
+/// The guard flips synchronously inside [Daemon.stop], but the stop is driven
+/// from the IPC endpoint's event loop, so the request may race the flip.
+Future<({int status, String body})> _awaitShutdownGuard(int port) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (DateTime.now().isBefore(deadline)) {
+    final response = await _request(
+      port,
+      'POST',
+      'v1/runs',
+      body: const {'profile': 'assistant', 'input': 'hi'},
+    );
+    if (response.status == 503) return response;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  throw StateError('the shutdown guard never answered 503');
 }
 
 /// A [ToolPort] whose [call] completes only when [gate] does.
