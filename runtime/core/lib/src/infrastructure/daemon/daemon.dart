@@ -307,9 +307,7 @@ final class Daemon {
     // bloc holds no policy and no `dart:io`, it calls this narrow port. The
     // adapter publishes `trigger.fired` after the run is created so a client
     // watching `StateTopic.triggers` sees the fire (Step 6).
-    await registerTriggerRunStarter(
-      _TriggerRunStarter(registry, publisher, _config.triggers),
-    );
+    await registerTriggerRunStarter(_TriggerRunStarter(registry, publisher));
     final scheduler = getIt<SchedulerBloc>();
     scheduler.useTriggers(_config.triggers);
     // The webhook receiver admits events through the same cubit (Step 5): it
@@ -644,22 +642,22 @@ final class _TokenMapResolver implements TokenResolver {
 /// The real [TriggerRunStarterPort] over [RunRegistry]
 /// (docs/plan/M9.md Step 3).
 ///
-/// The scheduler calls this to start a triggered run; the adapter builds a
-/// [RunCreateRequest] in the trigger's mode so the registry stays the single
-/// place a run is created (docs/spikes/m9-triggers-services.md, decision 3).
-/// After the run is created it publishes [TriggerFired] on
-/// [StateTopic.triggers], carrying the new run id, so a subscriber sees the
-/// fire (M9 Step 6). [specs] maps a run back to the trigger that started it by
-/// matching the profile and input the scheduler passed; the id is used only for
-/// the event's `trigger_id`.
+/// The scheduler and the webhook cubit call this to start a triggered run; the
+/// adapter builds a [RunCreateRequest] in the trigger's mode so the registry
+/// stays the single place a run is created (docs/spikes/m9-triggers-services.md,
+/// decision 3). After the run is created it publishes [TriggerFired] on
+/// [StateTopic.triggers] with the [triggerId] the caller passed, carrying the
+/// new run id, so a subscriber sees the fire (M9 Step 6). The starter publishes
+/// exactly once per fire: the scheduler passes `spec.id`, the webhook passes the
+/// resolved trigger id.
 final class _TriggerRunStarter implements TriggerRunStarterPort {
-  new(this._registry, this._publisher, this._specs);
+  new(this._registry, this._publisher);
   final RunRegistry _registry;
   final StatePublisher _publisher;
-  final List<TriggerSpec> _specs;
 
   @override
   Future<void> start({
+    required String triggerId,
     required String profile,
     required String input,
     required RunMode mode,
@@ -667,30 +665,14 @@ final class _TriggerRunStarter implements TriggerRunStarterPort {
     final view = await _registry.createRun(
       RunCreateRequest(profile: profile, input: input, mode: mode),
     );
-    final triggerId = _triggerIdFor(profile, input);
-    if (triggerId != null) {
-      _publisher.publish(
-        StateTopic.triggers,
-        TriggerFired(
-          at: DateTime.now().toUtc(),
-          triggerId: triggerId,
-          runId: view.id,
-        ),
-      );
-    }
-  }
-
-  /// The id of the schedule trigger this run belongs to, matched by the
-  /// profile and the scheduler's input string, or `null` when none matches
-  /// (for example a webhook fire, which publishes its own event).
-  String? _triggerIdFor(String profile, String input) {
-    for (final spec in _specs) {
-      if (spec.profile == profile &&
-          input == 'Scheduled run for trigger "${spec.id}"') {
-        return spec.id;
-      }
-    }
-    return null;
+    _publisher.publish(
+      StateTopic.triggers,
+      TriggerFired(
+        at: DateTime.now().toUtc(),
+        triggerId: triggerId,
+        runId: view.id,
+      ),
+    );
   }
 }
 
@@ -753,12 +735,17 @@ final class _WebhookResource implements WebhookResourcePort {
 ///
 /// [listTriggers] reports each loaded spec's profile and the cubit's runtime
 /// status (`enabled`, `lastFired`), joined with the persisted `nextFire` from
-/// the store. The `enabled` flag the cubit holds is authoritative: the daemon
-/// registers every loaded trigger and seeds the cubit's flag from the spec at
-/// startup, so a `PATCH` flips the same flag the webhook/scheduler gates read.
-/// [setTriggerEnabled] flips the flag through the cubit (which publishes
-/// [TriggerStateChanged] on [StateTopic.triggers]) and returns the new view, or
-/// [TriggerNotFound] when the id is not a loaded trigger.
+/// the store. Two flags gate a trigger, and both must be true for it to fire:
+/// the spec's config `enabled` is the source of truth (the scheduler skips a
+/// spec whose `enabled` is false, and the webhook refuses one), and the cubit's
+/// runtime `enabled` flag is an additional gate the daemon seeds from the spec
+/// at startup and a `PATCH` toggles. Because the scheduler and webhook still
+/// read `spec.enabled` directly, a `PATCH {enabled:true}` cannot re-enable a
+/// trigger the configuration disabled: the runtime flag flips, but the spec
+/// keeps the trigger off. [setTriggerEnabled] flips the runtime flag through the
+/// cubit (which publishes [TriggerStateChanged] on [StateTopic.triggers]) and
+/// returns the new view, or [TriggerNotFound] when the id is not a loaded
+/// trigger.
 final class _TriggersResource implements TriggerResourcePort {
   new(this._cubit, this._specs, this._store, this._publisher);
   final TriggersCubit _cubit;

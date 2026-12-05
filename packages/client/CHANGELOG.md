@@ -6,6 +6,11 @@ All notable changes are documented here. The format follows
 
 ## Unreleased
 
+- Add `listTriggers()`, `setTriggerEnabled(id, enabled)`, and the `TriggerView`
+  wire model for the M9 trigger resources (`GET /v1/triggers` and
+  `PATCH /v1/triggers/{id}`), so a client can list the loaded triggers with
+  their enabled/last-fired/next-fire state and enable or disable one. (M9
+  Step 6, #158.)
 - Add `getCheckpoints()` and `restoreCheckpoint()` for the M6 task-mode run
   resources (`GET /v1/runs/{id}/checkpoints` and
   `POST /v1/runs/{id}/checkpoints/{cid}:restore`), with the `CheckpointView`

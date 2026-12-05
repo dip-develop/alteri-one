@@ -353,6 +353,7 @@ void main() {
     });
 
     test('disable PATCHes the trigger', () async {
+      final StringBuffer out = StringBuffer();
       final MockClient client = MockClient((http.Request request) async {
         if (request.method == 'PATCH' &&
             request.url.path == '/v1/triggers/daily') {
@@ -368,10 +369,14 @@ void main() {
         return http.Response('unexpected', 500);
       });
 
-      final int code = await _cli(client)
-          .run(<String>['triggers', 'disable', 'daily']);
+      final int code = await _cli(
+        client,
+        out: out,
+      ).run(<String>['triggers', 'disable', 'daily']);
 
       expect(code, ExitCode.success);
+      expect(out.toString(), contains('daily'));
+      expect(out.toString(), contains('disabled'));
     });
 
     test('enable without an id is a usage error (exit 2)', () async {

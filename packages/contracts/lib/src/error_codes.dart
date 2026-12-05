@@ -9,6 +9,9 @@ abstract final class ApiErrorCode {
   /// Run not found (404).
   static const runNotFound = 'run_not_found';
 
+  /// Trigger not found (404).
+  static const triggerNotFound = 'trigger_not_found';
+
   /// A decision has already been made (409).
   static const approvalConflict = 'approval_conflict';
 

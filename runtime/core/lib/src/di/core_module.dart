@@ -337,6 +337,7 @@ final class _FailClosedTriggerRunStarter implements TriggerRunStarterPort {
 
   @override
   Future<void> start({
+    required String triggerId,
     required String profile,
     required String input,
     required RunMode mode,

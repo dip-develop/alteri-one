@@ -763,7 +763,7 @@ final class HttpApi {
     );
     return switch (result) {
       TriggerActionApplied(:final view) => _json(200, view.toJson()),
-      TriggerNotFound() => _text(404, 'not_found'),
+      TriggerNotFound() => _text(404, ApiErrorCode.triggerNotFound),
     };
   }
 

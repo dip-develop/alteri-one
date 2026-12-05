@@ -11,15 +11,22 @@ import 'package:test/test.dart';
 
 /// A [TriggerRunStarterPort] that records each start.
 final class _RecordingStarter implements TriggerRunStarterPort {
-  final List<({String profile, String input, RunMode mode})> starts = [];
+  final List<({String triggerId, String profile, String input, RunMode mode})>
+  starts = [];
 
   @override
   Future<void> start({
+    required String triggerId,
     required String profile,
     required String input,
     required RunMode mode,
   }) async {
-    starts.add((profile: profile, input: input, mode: mode));
+    starts.add((
+      triggerId: triggerId,
+      profile: profile,
+      input: input,
+      mode: mode,
+    ));
   }
 }
 

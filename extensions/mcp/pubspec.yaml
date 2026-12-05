@@ -14,7 +14,7 @@ topics:
   - llm
 resolution: workspace
 dependencies:
-  alteri_one_contracts: ^0.6.0
+  alteri_one_contracts: ^0.7.0
   alteri_one_sdk: ^0.7.0
   mcp_dart: ^2.4.4
 dev_dependencies:

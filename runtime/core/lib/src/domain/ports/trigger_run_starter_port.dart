@@ -11,8 +11,10 @@ import '../run.dart';
 /// never depends on the registry or the HTTP layer directly
 /// (runtime/core/AGENTS.md).
 abstract interface class TriggerRunStarterPort {
-  /// Starts a run in [mode] for [profile] with [input].
+  /// Starts a run in [mode] for [profile] with [input], on behalf of the
+  /// trigger identified by [triggerId].
   Future<void> start({
+    required String triggerId,
     required String profile,
     required String input,
     required RunMode mode,
