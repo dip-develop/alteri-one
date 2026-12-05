@@ -701,6 +701,9 @@ void main() {
         memory: _FakeMemory(),
         journal: _FakeJournal(),
         shell: shell,
+        shellAllowlist: const [
+          ['echo'],
+        ],
       );
 
       final result = await api.shellRun(const ['echo', 'hi']);
@@ -722,6 +725,9 @@ void main() {
         memory: _FakeMemory(),
         journal: _FakeJournal(),
         shell: shell,
+        shellAllowlist: const [
+          ['echo'],
+        ],
       );
 
       await expectLater(
@@ -833,15 +839,25 @@ void main() {
       expect(shell.calls, isEmpty);
     });
 
-    test('an empty shell allowlist leaves the gate off', () async {
+    test('an empty shell allowlist rejects every command before any effect', () async {
       final shell = RecordingHostShell();
-      final api = _shellApi(journal: _FakeJournal(), shell: shell);
+      final journal = _FakeJournal();
+      final api = _shellApi(
+        journal: journal,
+        shell: shell,
+        hostEffects: HostEffectJournal(journal, RunId('run-1')),
+      );
 
-      await api.shellRun(const ['anything', 'goes']);
-
-      expect(shell.calls, [
-        ['anything', 'goes'],
-      ]);
+      // Fail-closed even though the direct caller granted `host.shell`: the
+      // daemon grants it only for a non-empty allowlist, but the host API does
+      // not rely on that (defense in depth).
+      await expectLater(
+        api.shellRun(const ['anything', 'goes']),
+        throwsA(isA<ShellRejectedException>()),
+      );
+      expect(shell.calls, isEmpty, reason: 'the effect must not run');
+      expect(journal.hostEffects, isEmpty, reason: 'no effect is journalled');
+      expect(journal.hostCallDenials, isEmpty);
     });
 
     test(

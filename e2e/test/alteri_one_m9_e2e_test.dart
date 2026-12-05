@@ -41,6 +41,10 @@ import 'package:test/test.dart';
 /// not-yet-listed trigger on a loaded host.
 const _pollTimeout = Duration(seconds: 60);
 
+/// Framework budget for one test, above [_pollTimeout] so a poll can expire on
+/// its own and report which state it expected before `package:test` kills it.
+const _testTimeout = Duration(seconds: 120);
+
 /// The webhook secret the test signs with, resolved from the environment.
 const String _webhookSecret = 'm9-e2e-top-secret';
 
@@ -183,7 +187,7 @@ void main() {
         final after = await rig.client.listRuns();
         expect(after, hasLength(1), reason: 'a duplicate run was created');
       },
-      timeout: const Timeout(_pollTimeout),
+      timeout: const Timeout(_testTimeout),
     );
 
     test(
@@ -238,7 +242,7 @@ void main() {
         final finished = await _awaitFinished(rig.client, runs.single.id);
         expect(finished.state, 'completed');
       },
-      timeout: const Timeout(_pollTimeout),
+      timeout: const Timeout(_testTimeout),
     );
 
     test('an approval decided through the API resumes a blocked run', () async {
@@ -282,7 +286,7 @@ void main() {
         reason: 'the approved tool did not run exactly once',
       );
       expect(llm.toolResult, isNotNull);
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
   });
 }
 

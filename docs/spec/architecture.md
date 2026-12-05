@@ -91,7 +91,7 @@ alteri-one/
 │
 └── docs/
     ├── adr/                     architecture decision records
-    ├── security/                signing policy (`signing.md`)
+    ├── security/                signing (`signing.md`), threat model (`threat-model.md`), key rotation (`key-rotation.md`)
     ├── plan/                    milestone work plans
     └── spec/                    specification by topic
 ```

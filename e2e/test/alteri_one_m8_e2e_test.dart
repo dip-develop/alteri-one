@@ -43,6 +43,10 @@ import 'package:test/test.dart';
 /// few-second budget can observe a still-`queued` run on a loaded host.
 const _pollTimeout = Duration(seconds: 60);
 
+/// Framework budget for one test, above [_pollTimeout] so a poll can expire on
+/// its own and report which state it expected before `package:test` kills it.
+const _testTimeout = Duration(seconds: 120);
+
 /// The input the scripted model sends to the MCP tool on the first turn.
 final Map<String, Object?> _echoInput = {'message': 'hi'};
 
@@ -153,7 +157,7 @@ void main() {
         isNotNull,
         reason: 'echo tool disappeared after list_changed',
       );
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
 
     test('a denied MCP tool does not run and leaves no taint', () async {
       final rig = await _start(denyExternal: true);
@@ -177,7 +181,7 @@ void main() {
         isFalse,
         reason: 'denied MCP tool tainted the run',
       );
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
   });
 }
 

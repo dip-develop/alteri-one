@@ -91,7 +91,7 @@ These targets were measured in M4. Event delivery latency and tool-call overhead
 
 ### 2.10 MVP scope
 
-The MVP boundaries and the milestone list are in [section 24](roadmap.md). Public release (M11) is outside the MVP. See `docs/adr/0001-mvp-scope.md`.
+The MVP boundaries are in [section 24.1](roadmap.md); the milestone list is in section 24.2. Public release (M11) is outside the MVP. See `docs/adr/0001-mvp-scope.md`.
 
 ## 3. Principles
 

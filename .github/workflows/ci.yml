@@ -65,7 +65,7 @@ jobs:
         run: flutter pub get
 
       - name: Documentation integrity
-        # Local link targets, forbidden terms, and required files, in every phase.
+        # Local link targets, anchors, forbidden terms, and required files, in every phase.
         run: dart run tools/docs_check/bin/docs_check.dart
 
       - name: Governance documents present
@@ -78,18 +78,19 @@ jobs:
           done
           echo "governance documents present"
 
-      - name: Markdown is English-only
+      - name: Documentation and comments are English-only
         # A stray Cyrillic string means content was pasted in without translation,
-        # which silently breaks the English-only documentation contract.
+        # which silently breaks the English-only contract for docs and code.
         run: |
           set -euo pipefail
           # C.UTF-8 is required: in the POSIX locale git grep treats the pattern as
           # bytes and reports false positives on any non-ASCII text, such as em dashes.
           export LC_ALL=C.UTF-8
           status=0
-          git grep -nP '\p{Cyrillic}' -- '*.md' || status=$?
+          # -I skips binary files such as icons; LICENSE is legal text and is excluded.
+          git grep -I -nP '\p{Cyrillic}' -- . ':(exclude)LICENSE' || status=$?
           if [ "$status" -eq 0 ]; then
-            echo "::error::Cyrillic text found. Markdown is English-only."
+            echo "::error::Cyrillic text found. Documentation and comments are English-only."
             exit 1
           fi
           if [ "$status" -gt 1 ]; then

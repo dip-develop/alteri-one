@@ -87,8 +87,8 @@ by the sink's 24-hour resolution window.
 - A subtask timeout is only a denial; the parent keeps its own approval state,
   so its later approvals still prompt. This is a deliberate limitation of the
   MVP subtask contract, not a pause.
-- Approval ids carry an execution index, so the journal and the decision sink
-  keep old and new executions apart even when a run id is resumed.
+- Approval ids carry a random execution token, so the journal and the decision
+  sink keep old and new executions apart even when a run id is resumed.
 - `docs/spec/domain.md` sections 8.8 and 8.10, `docs/spec/task-mode.md` sections
   29 and 29.3, and `docs/spec/storage.md` section 15.1 describe the timeout
   reasons and the pause behavior. ADR-0016's decision text is unchanged; its

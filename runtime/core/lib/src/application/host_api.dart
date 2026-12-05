@@ -141,7 +141,9 @@ final class InvalidRequestException implements Exception {
 }
 
 /// Thrown when a `shell` host-call is rejected before it runs: the argv is not
-/// a bare argument vector or contains a shell metacharacter (ADR-0030).
+/// a bare argument vector or contains a shell metacharacter (ADR-0030), the
+/// allowlist is empty so shell is disabled, or the argv matches no allowlisted
+/// prefix (ADR-0039, ADR-0042).
 ///
 /// The transport maps this to a `host.error` frame with code `invalid_request`.
 final class ShellRejectedException implements Exception {
@@ -291,17 +293,16 @@ final class HostApi implements HostCallPort {
   /// Runs `shell` commands (ADR-0030). Defaults to fail-closed.
   final HostShell shell;
 
-  /// The argv prefixes [shellRun] may run when non-empty (section 29.1).
+  /// The argv prefixes [shellRun] may run (section 29.1).
   ///
-  /// An empty list disables the gate, so every permitted argv runs (the
-  /// pre-allowlist behavior). That is allow-any for a direct caller that builds
-  /// this type itself; production relies on the daemon run scope granting
-  /// `host.shell` only when the profile's allowlist is non-empty (ADR-0039), so
-  /// an empty list still leaves shell disabled end to end. A non-empty list
-  /// admits a command only when some entry is an exact, element-wise prefix of
-  /// its argv. The gate is enforced before any journal record or process start;
-  /// a rejected command never reaches the effect. Risk-downgrade stays deferred:
-  /// a permitted command is still journalled as [Risk.destructive] (ADR-0030).
+  /// An empty list is fail-closed: shell is disabled, so a direct caller that
+  /// builds this type itself cannot run anything. Production also grants
+  /// `host.shell` only for a non-empty profile allowlist (ADR-0039), so this
+  /// check is defense in depth (ADR-0039, ADR-0042). A non-empty list admits a command only when
+  /// some entry is an exact, element-wise prefix of its argv. The gate is
+  /// enforced before any journal record or process start; a rejected command
+  /// never reaches the effect. Risk-downgrade stays deferred: a permitted
+  /// command is still journalled as [Risk.destructive] (ADR-0030).
   final List<List<String>> shellAllowlist;
 
   /// Starts and drives child processes for `process.*` (ADR-0033). Defaults to
@@ -428,9 +429,9 @@ final class HostApi implements HostCallPort {
   /// Requires `host.shell`. The command is always destructive: it is journalled
   /// as a [Risk.destructive] host effect before it runs and takes no checkpoint
   /// (risk-downgrade is deferred, ADR-0030). The argv must be a bare argument
-  /// vector with no shell metacharacters, and, when [shellAllowlist] is
-  /// non-empty, must match one of its prefixes; a violation throws
-  /// [ShellRejectedException] before the effect.
+  /// vector with no shell metacharacters and must match one of the
+  /// [shellAllowlist] prefixes; an empty list disables shell. A violation
+  /// throws [ShellRejectedException] before the effect.
   Future<Map<String, Object?>> shellRun(List<String> argv) async {
     const permission = 'host.shell';
     await _authorize('shell', permission);
@@ -909,12 +910,18 @@ final class HostApi implements HostCallPort {
     }
   }
 
-  /// Rejects an argv that matches no [shellAllowlist] prefix, when the list is
-  /// non-empty. Each entry is an exact, case-sensitive, element-wise prefix:
-  /// `["dart","test"]` admits `dart test -r expanded` but not `dart testx` or
-  /// `dart run test`.
+  /// Rejects an argv when [shellAllowlist] is empty or matches no prefix.
+  ///
+  /// Shell is disabled without an allowlist, so this check is fail-closed even
+  /// for a direct caller that bypasses the daemon's grant. Each entry is an
+  /// exact, case-sensitive, element-wise prefix: `["dart","test"]` admits
+  /// `dart test -r expanded` but not `dart testx` or `dart run test`.
   void _checkAllowlist(List<String> argv) {
-    if (shellAllowlist.isEmpty) return;
+    if (shellAllowlist.isEmpty) {
+      throw const ShellRejectedException(
+        'shell is disabled: shell_allowlist is empty',
+      );
+    }
     final allowed = shellAllowlist.any((prefix) {
       if (prefix.length > argv.length) return false;
       for (var i = 0; i < prefix.length; i++) {

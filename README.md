@@ -8,7 +8,7 @@
 
 AlteriOne covers the three kinds of work that products usually split apart — answering questions in a dialog, executing tasks to completion, and working in the background by reacting to events — as **one runtime** with one journal, one memory, one permission model, and one set of extensions. It has a single owner and no multi-user mode. Written in Dart, buildable as a native binary.
 
-> **Status: pre-alpha.** The specification is complete (`docs/spec/`, version 1.3). M0–M9 are implemented; release gates remain (manual real-server and non-Linux checks); M10 (clients) is a placeholder scaffold; M11 (public release) is future. APIs are not stable; do not depend on published packages until `1.0.0`.
+> **Status: pre-alpha.** The specification is complete (`docs/spec/`, version 1.4). M0–M9 are implemented; release gates remain (manual real-server and non-Linux checks); M10 (clients) is a placeholder scaffold; M11 (public release) is future. APIs are not stable; do not depend on published packages until `1.0.0`.
 
 ## Why AlteriOne
 

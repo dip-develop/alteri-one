@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
@@ -117,11 +118,11 @@ final class RunService {
     List<Message>? initialMessages,
   }) async {
     final bloc = _blocFactory(run.id);
-    // A token unique to this execution, stable for its lifetime. A wall-clock
-    // token (not a per-service counter) stays different after a daemon restart,
-    // so a resumed run's approvals cannot collide with a pre-restart id in the
-    // journal or the decision sink.
-    final execution = DateTime.now().microsecondsSinceEpoch.toString();
+    // A cryptographically random token unique to this execution and stable for
+    // its lifetime. A random token (not a per-service counter) stays different
+    // and unguessable after a daemon restart, so a resumed run's approvals
+    // cannot collide with a pre-restart id in the journal or the decision sink.
+    final execution = _newExecutionToken();
     final approvals = _RunApprovalBridge(
       inner: _deps.approvals,
       bloc: bloc,
@@ -143,7 +144,7 @@ final class RunService {
     final deps = _deps.forRun(
       run.id,
       approvals: approvals,
-      registry: _registryFor(run, approvals, ledger),
+      registry: _registryFor(run, approvals, ledger, pause),
       budget: ledger,
       pause: pause,
     );
@@ -431,6 +432,24 @@ final class RunService {
 
   static RunBloc _newRunBloc(RunId runId) => RunBloc(runId: runId);
 
+  /// Cryptographically random source for the per-execution token.
+  static final Random _tokenRandom = Random.secure();
+
+  /// Returns a new execution token.
+  ///
+  /// The approval id is `runId:token:counter`, so the token must be stable for
+  /// one execution but differ from every other execution, including after a
+  /// restart. A secure random token is both; a wall-clock stamp is guessable and
+  /// a per-service counter restarts at zero.
+  static String _newExecutionToken() {
+    final high = _tokenRandom
+        .nextInt(1 << 32)
+        .toRadixString(16)
+        .padLeft(8, '0');
+    final low = _tokenRandom.nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
+    return '$high$low';
+  }
+
   /// The tool registry for [run]: the base registry, plus the built-in
   /// `task__spawn` slice for a `task` run (docs/spec/task-mode.md, section
   /// 29.4). A chat or resident run gets the base registry unchanged, so the
@@ -438,17 +457,21 @@ final class RunService {
   ///
   /// [ledger] is the run's shared budget pool; the same instance is given to
   /// the agent loop, so a subtask reservation is visible to both.
+  ///
+  /// [pause] is the parent run's pause signal, threaded into the subtask
+  /// runner so pausing the parent also stops a running subtask (section 29.3).
   ToolRegistry _registryFor(
     Run run,
     ApprovalService approvals,
     BudgetLedger? ledger,
+    PauseSignal? pause,
   ) {
     if (run.mode != RunMode.task) return _deps.registry;
     return CompositeToolRegistry([
       _deps.registry,
       SubtaskToolRegistry(
         parent: run,
-        runner: _subtaskRunner(approvals),
+        runner: _subtaskRunner(approvals, pause),
         approvals: approvals,
         ledger: ledger!,
       ),
@@ -459,7 +482,12 @@ final class RunService {
   /// child run with the parent's approval channel, so a subtask's approval
   /// request reaches the owner through the parent (section 29.4). The child
   /// gets its own `task__spawn` slice, so nesting works up to the depth cap.
-  SubtaskRunner _subtaskRunner(ApprovalService approvals) {
+  ///
+  /// [pause] is the owning run's pause signal. A subtask shares it, so a pause
+  /// requested while the subtask runs is observed at the subtask's next step
+  /// boundary; the subtask then returns a paused outcome, and the parent pauses
+  /// at its own next boundary (section 29.3).
+  SubtaskRunner _subtaskRunner(ApprovalService approvals, PauseSignal? pause) {
     return (SubtaskRequest request, Run child) async {
       // The child's own ledger, shared by its `task__spawn` slice and its loop,
       // so a nested subtask reservation lowers the child's remaining budget too
@@ -469,7 +497,7 @@ final class RunService {
         _deps.registry,
         SubtaskToolRegistry(
           parent: child,
-          runner: _subtaskRunner(approvals),
+          runner: _subtaskRunner(approvals, pause),
           approvals: approvals,
           ledger: ledger,
         ),
@@ -479,6 +507,7 @@ final class RunService {
         approvals: approvals,
         registry: registry,
         budget: ledger,
+        pause: pause,
       );
       final RunResult result = await runAgent(child, deps);
       return switch (result) {
@@ -487,8 +516,9 @@ final class RunService {
           Set.of(child.taints),
           true,
         ),
-        // A subtask runs without a pause signal, so it never pauses; the case
-        // is here only to keep the switch exhaustive.
+        // A subtask shares the parent's pause signal, so it can pause at its
+        // own step boundary; it reports the goal as not reached and the parent
+        // pauses at its next boundary.
         RunBudgetExceeded() ||
         RunPaused() => SubtaskOutcome('', Set.of(child.taints), false),
       };
@@ -777,9 +807,10 @@ final class _RunApprovalBridge implements ApprovalService {
   ///
   /// Only the top-level task run latches this state. A chat or resident
   /// timeout is a refusal of that ask that lets the run continue, so a later
-  /// approval in the same execution still prompts normally. A subtask runs with
-  /// its own run id and has no pause signal, so its timeout denies that ask
-  /// without touching the parent's timeout or pause state
+  /// approval in the same execution still prompts normally. A subtask receives
+  /// the parent's pause signal, but a subtask carries its own run id, so the
+  /// `run.id != _runId` guard stops its timeout from latching the parent's
+  /// timeout or requesting the parent's pause; it only denies that one ask
   /// (docs/spec/domain.md, section 8.8).
   void _timeout(Run run) {
     if (run.mode != RunMode.task || run.id != _runId) return;

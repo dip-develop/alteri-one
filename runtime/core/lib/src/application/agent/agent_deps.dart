@@ -78,12 +78,14 @@ final class AgentDeps(
   DailySpendLedger? daily,
 
   /// The owner's pause signal for this run (docs/spec/task-mode.md,
-  /// section 29.3), or `null` for a run that cannot be paused (a chat run, a
-  /// subtask, or a test).
+  /// section 29.3), or `null` for a run that cannot be paused (an unpausable
+  /// chat run or a test).
   ///
-  /// The loop reads [PauseSignal.isPaused] at the top of every step and
-  /// returns a paused outcome when it is set, so the run stops before the next
-  /// model call. The registry owns the signal and flips it from `pauseRun`.
+  /// A subtask receives its parent's signal, so pausing the parent also stops
+  /// the subtask at its next step boundary. The loop reads
+  /// [PauseSignal.isPaused] at the top of every step and returns a paused
+  /// outcome when it is set, so the run stops before the next model call. The
+  /// registry owns the signal and flips it from `pauseRun`.
   PauseSignal? pause,
 }) {
   /// The run's mutable budget pool, or `null` when it spawns no subtask.
@@ -195,8 +197,8 @@ final class AgentDepsFactory {
   ///
   /// [pause] is the owner's pause signal for this run; the run service passes
   /// the registry's signal for a pausable run, so `pauseRun` can stop the loop
-  /// at the next step boundary (section 29.3). When it is `null` the run
-  /// cannot be paused.
+  /// at the next step boundary (section 29.3). A subtask is given its parent's
+  /// signal for the same reason. When it is `null` the run cannot be paused.
   AgentDeps forRun(
     RunId runId, {
     ApprovalService? approvals,

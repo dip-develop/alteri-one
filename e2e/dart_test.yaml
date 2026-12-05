@@ -1,0 +1,4 @@
+# The e2e package starts real language-server and MCP subprocesses. Running the
+# files in parallel makes daemon startup and polling contend for CPU, which
+# surfaces as poll timeouts rather than real failures, so serialize them.
+concurrency: 1

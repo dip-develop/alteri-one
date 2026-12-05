@@ -14,7 +14,7 @@ LSP and MCP are part of the MVP. Each is implemented as an extension: `extension
 - Server output is always untrusted (`untrustedOutput: true`) and is truncated to `maxOutputBytes`.
 - Crash handling: restart with backoff. After three consecutive crashes the server moves to `stopped`, its tools leave the registry snapshot, and an event is published on the `extensions` topic. Three is lower than the five-crash threshold for a generic extension because an external server is restarted by the host and is more failure-prone; a generic extension keeps the higher threshold.
 - The extension host applies a 10-second handshake timeout and a 5-second unload drain (section 11.3).
-- Tool names follow the canonical rule in section 11.5 (`{extId}__{name}`, characters `[a-z0-9_]`, up to 48 characters); the MCP-specific normalization is in section 28.3.
+- Tool names follow the canonical rule in [section 11.5](extensions.md); the MCP-specific normalization is in section 28.3.
 
 ## 28.2 LSP: code navigation and diagnostics
 

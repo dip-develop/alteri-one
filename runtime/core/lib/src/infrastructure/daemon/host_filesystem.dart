@@ -505,8 +505,8 @@ final class DaemonHostApiFactory implements HostApiFactory {
   /// The run the host-calls belong to, or `null` when they are not journalled.
   final RunId? runId;
 
-  /// The argv prefixes `shellRun` may run when non-empty (section 29.1). An
-  /// empty list disables the gate.
+  /// The argv prefixes `shellRun` may run (section 29.1). An empty list
+  /// disables shell: the host rejects every command.
   final List<List<String>> shellAllowlist;
 
   @override

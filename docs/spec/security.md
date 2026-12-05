@@ -30,4 +30,4 @@
 
 ## 17.3 Vulnerability disclosure
 
-`SECURITY.md` describes a private reporting channel. Vulnerability reports never go to public issues. The threat model is section 17.1 of this document; the signing-key policy is [`docs/security/signing.md`](../security/signing.md) (Ed25519 over canonical JSON, `0600` key file with the OS keyring deferred, ADR-0026).
+`SECURITY.md` describes a private reporting channel. Vulnerability reports never go to public issues. The threat model is section 17.1 of this document, expanded in [`docs/security/threat-model.md`](../security/threat-model.md); the signing-key policy is [`docs/security/signing.md`](../security/signing.md) (Ed25519 over canonical JSON, `0600` key file with the OS keyring deferred, ADR-0026), with the rotation and revocation procedure in [`docs/security/key-rotation.md`](../security/key-rotation.md).

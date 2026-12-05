@@ -49,6 +49,10 @@ import 'package:test/test.dart';
 /// so a few-second budget can observe a still-`queued` run on a loaded host.
 const _pollTimeout = Duration(seconds: 60);
 
+/// Framework budget for one test, above [_pollTimeout] so a poll can expire on
+/// its own and report which state it expected before `package:test` kills it.
+const _testTimeout = Duration(seconds: 120);
+
 /// The input the scripted model sends to `lsp__hover` on the first turn.
 ///
 /// [mainPath] is the absolute path of the project file; the host confines
@@ -243,7 +247,7 @@ void main() {
       final payload = lines.sublist(1, lines.length - 1).join('\n');
       final report = jsonDecode(payload) as Map<String, Object?>;
       expect(report['diagnostics'], isA<List<Object?>>());
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
 
     test('the fake host rejects an edit outside the workspace root', () async {
       final edit = {
@@ -316,7 +320,7 @@ void main() {
       expect(rig.llm.applyError, 'denied');
       // The file is unchanged: the deliberate error is still present.
       expect(File(rig.mainPath).readAsStringSync(), contains('var x = ;'));
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
   });
 }
 
