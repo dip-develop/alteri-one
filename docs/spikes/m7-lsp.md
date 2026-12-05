@@ -131,8 +131,10 @@ stands. The spike confirms its premises: the wire protocol is small
 set of methods plus three push notifications, and the whole client is testable
 against a fake server. The transport facts (UTF-16, push diagnostics, tolerate
 `Content-Type` and unknown notifications) are bounded and do not change the
-estimate. ADR-0004 is to be **superseded by ADR-0034** in Step 10, which records
-this T17 outcome; no change to the in-house decision is needed now.
+estimate. Step 10 filed ADR-0033 (process host-call capability) and ADR-0034
+(extension configuration delivery); neither supersedes ADR-0004. The in-house
+LSP client is not a separate filed ADR — this spike is its record — and ADR-0004
+is revisited by the T17 outcome, not superseded.
 
 ## What this does not do
 
@@ -147,5 +149,6 @@ public `packages/` API change), the JSON-RPC client (Step 3), or the lifecycle
 - Spec: `docs/spec/integrations-lsp-mcp.md`, section 28.2
 - Open check: `docs/spec/open-questions.md`, T17
 - Plan: `docs/plan/M7.md`, Step 1
-- ADRs (Step 10): ADR-0033 (process host-call capability), ADR-0034 (in-house
-  LSP client, supersedes ADR-0004)
+- ADRs (Step 10): ADR-0033 (process host-call capability), ADR-0034 (extension
+  configuration delivery); the in-house LSP client is not a separate filed ADR
+  (ADR-0004 stands, revisited by this spike)

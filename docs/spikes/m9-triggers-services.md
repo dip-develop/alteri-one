@@ -6,8 +6,8 @@ production code lands (Steps 2–9): the trigger persistence seam, the webhook
 HMAC scheme, and the triggered-run mode, plus the `service install` platform
 matrix and the T20 status. The spike is the gate for T20 and the trigger open
 checks in `docs/spec/open-questions.md`, and the first acceptance criterion of
-`docs/plan/M9.md`. It is the design record the formal ADRs (ADR-0036, and
-ADR-0037 if needed) are filed from in Step 10/11.
+`docs/plan/M9.md`. It is the design record ADR-0036 and ADR-0037 were filed
+from (both Accepted).
 
 ## Why
 
@@ -196,7 +196,7 @@ configuration schema/loader (Step 2), `SchedulerBloc`/`TriggersCubit` and the
 does not touch `PolicyGate`, taint labels, or any `.g.dart` file. The `crypto`
 dev-dependency added to `runtime/core/pubspec.yaml` is for the spike; Step 5
 promotes it to a regular dependency. The formal ADRs (ADR-0036, ADR-0037) are
-filed in Step 10/11.
+filed and Accepted.
 
 ## Artifacts
 
@@ -206,6 +206,6 @@ filed in Step 10/11.
   `docs/spec/prompts-config.md` §14.1/§14.3, `docs/spec/storage.md` §15.1/§15.3
 - Open checks: `docs/spec/open-questions.md`, T20 and the trigger open checks
 - Plan: `docs/plan/M9.md`, Step 1
-- ADRs (Step 10/11): ADR-0036 (trigger configuration surface + persistence +
-  missed-run-at-startup + webhook HMAC), ADR-0037 (triggered/`resident` run
-  creation and `service install` across platforms, if needed)
+- ADRs: ADR-0036 (trigger configuration surface + persistence +
+  missed-run-at-startup + webhook HMAC) and ADR-0037 (triggered/`resident` run
+  creation and `service install` across platforms), both filed and Accepted
