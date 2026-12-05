@@ -13,7 +13,7 @@ The purpose of this mode is to execute a task to completion. The agent explores 
 | Pause and resume | no | yes | no |
 | Subtasks | no | yes, depth up to 2 | no |
 | Default budget | small | large | small |
-| Approval when the owner does not answer | waits in the dialog | `paused` after the timeout | refused |
+| Approval when the owner does not answer | refused after 60 s; the run continues | `paused` after the 24 h timeout | refused after 60 s; the run continues |
 
 The approval timeout for an interactive task is 24 hours. When it expires, the task moves to `paused`. An approval is never granted because of a timeout.
 
