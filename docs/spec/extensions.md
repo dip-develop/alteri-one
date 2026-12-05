@@ -31,7 +31,7 @@ discovered → verified → spawned → active → draining → stopped
 - **Unload.** Remove the routes from the new snapshot. Wait for in-flight calls up to 5 seconds. Then kill the isolate.
 - **Update.** AOT modules are not patched in place. A new version is a new file. Load v2 next to v1, switch the routes, and drain v1.
 - **Name conflict.** Two extensions declaring the same tool name: loading the second one is rejected.
-- **Restart.** After a crash, restart with backoff. After five consecutive crashes the extension moves to `stopped`, and an event is sent to the API. LSP and MCP servers stop after three consecutive crashes (section 28.1).
+- **Restart.** After a crash, restart with backoff. After five consecutive crashes the extension moves to `stopped`, and an event is sent to the API. LSP and MCP servers stop after three consecutive crashes (section 28.1): external servers are restarted by the host and are more failure-prone, so they get the lower threshold, while a generic extension keeps the higher one.
 
 ## 11.4 Trust and permissions
 

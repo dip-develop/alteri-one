@@ -1,6 +1,6 @@
 # 0005. Owner decisions on open questions
 
-- Status: Accepted; refined by 0016 and 0028 (keyring deferred; approvals box plaintext until the keyring lands)
+- Status: Accepted; refined by 0016 and 0028 (keyring deferred; approvals box plaintext until the keyring lands); item 12 is superseded by 0006
 - Date: 2026-10-17
 
 ## Context

@@ -204,7 +204,7 @@ This sketch lists the ports and their central methods, not every method of each 
 - `MemoryEntry` is a short fact, not a transcript. Fields: `id`, `text`, `source` (`user` or `agent`), `createdAt`, `runId`, `tags`, `untrusted`.
 - The agent works with memory according to its `MemoryRights`: `read`, `propose`, or `auto`. The default is `propose`: the agent proposes an entry and the owner confirms it through a channel or the CLI. `auto` is enabled explicitly in a profile and is never granted to extensions without the owner's permission.
 - If a run read untrusted content, its memory writes are marked `untrusted: true`. When recalled, such entries enter the context as untrusted fragments.
-- The owner can view, search, edit, and delete entries through the CLI and the API.
+- Memory CLI and HTTP routes are post-MVP; the MVP backend is used by the run loop.
 - Search in the MVP matches tokens and ranks results. Vector search comes after the MVP, through the `/v1/embeddings` endpoint of the local server, if it supports it.
 - Encryption at rest applies to memory only (section 15.4). The `memory_hive` backend refuses to open without a configured key.
 - Retention is explicit deletion. Importance and a TTL based on it are post-MVP/not implemented: the 90-day TTL for low-importance entries and the no-TTL rule for owner-confirmed entries are not wired (owner decision, [ADR-0006](../adr/0006-owner-decisions-part2.md)).

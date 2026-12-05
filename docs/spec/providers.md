@@ -99,8 +99,8 @@ Normalizing `base_url` is required. `Uri.resolve('chat/completions')` against `h
 **`llama-server` flags (checked at startup):**
 - `--jinja` is enabled by default in current builds; `--no-jinja` disables it. Without Jinja templates, tool calls do not work [VERIFY on your build].
 - `--api-key` or the `LLAMA_API_KEY` environment variable. If a key is configured, it is taken from `api_key`.
-- **The server's own tools must be disabled.** The flags `--tools` and `--agent` give the server built-in tools (files, shell). MCP servers started by `llama-server` run with the server's privileges. Either one allows the server to act outside `PolicyGate`. `alterione doctor` queries `GET /tools` and refuses to work if the list is not empty. The complete list of flags is taken from `llama-server --help` for your build [VERIFY].
-- `GET /tools` is upstream-unstable: the endpoint and its schema change across `llama-server` builds. `alterione doctor` therefore cannot rely on it to enumerate the server's built-in tools and tolerates a 404 with a warning instead of failing (Q20 resolved, ADR-0018).
+- **The server's own tools must be disabled.** The flags `--tools` and `--agent` give the server built-in tools (files, shell). MCP servers started by `llama-server` run with the server's privileges. Either one allows the server to act outside `PolicyGate`. The complete list of flags is taken from `llama-server --help` for your build [VERIFY].
+- `alterione doctor` queries `GET /tools`, tolerates a 404 with a warning because the endpoint is upstream-unstable, and fails the tools check if the list is non-empty (Q20 resolved, ADR-0018).
 - The server's web UI is not needed by the daemon. Disable it with the flag shown in `--help` [VERIFY].
 
 **Structured output.** For models without native tools, `response_format` with a JSON Schema is used. `llama-server` accepts the schema in the OpenAI format `response_format.json_schema.schema`. Do not send `json_schema` and `grammar` in one request: the server returns an error for that combination (a known issue in the tracker) [VERIFY on your build].

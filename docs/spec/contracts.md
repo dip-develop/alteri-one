@@ -115,6 +115,7 @@ version: 1.2.0
 contract: 2.0.0          # alteri_one_contracts version the extension was built against
 sdk: 3.14.0              # exact Dart SDK version used to build the snapshot
 target: linux-x64
+observes: [runs]           # StateTopic names the extension observes; additive, also accepted inside `provides` (ADR-0027)
 provides:
   tools: [forecast]
   triggers: [daily_digest]
