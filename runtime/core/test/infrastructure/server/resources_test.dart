@@ -786,6 +786,27 @@ void main() {
       expect(await response.readAsString(), ApiErrorCode.invalidRequest);
     });
 
+    test('a rejected load surfaces its reason', () async {
+      final api = newApi(
+        extensions: FakeExtensionResource(
+          const [],
+          const ExtensionActionRejected(
+            message: 'profile lowers tool risk "weather.wipe"',
+          ),
+        ),
+      );
+
+      final response = await api.handler(
+        req('POST', 'v1/extensions/weather:load', token: 'full'),
+      );
+
+      expect(response.statusCode, 400);
+      expect(
+        await response.readAsString(),
+        'profile lowers tool risk "weather.wipe"',
+      );
+    });
+
     test('an unknown action is 404', () async {
       final api = newApi(extensions: FakeExtensionResource());
 

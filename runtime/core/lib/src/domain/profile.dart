@@ -83,8 +83,6 @@ final class Profile {
        riskRules = Map.unmodifiable(riskRules),
        toolRisks = Map.unmodifiable(toolRisks);
 
-  // The daemon calls this at startup, once the tool registry is populated, so a
-  // risk-lowering rule is rejected before the daemon serves (Daemon.start).
   /// Rejects [toolRisks] that try to lower a tool's declared risk.
   ///
   /// [declaredRisks] maps the canonical tool name to the risk the tool

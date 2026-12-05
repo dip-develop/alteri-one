@@ -12,6 +12,7 @@ import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:yaml/yaml.dart';
 
 import '../../application/agent/checkpoint_recorder.dart';
+import '../../application/agent/extension_tool_registry.dart';
 import '../../application/agent/run_result.dart';
 import '../../application/agent/tool_set.dart';
 import '../../application/approval/approval_channel.dart';
@@ -279,7 +280,7 @@ final class Daemon {
     // tools declare. The profile was registered before the registry was
     // populated, so this is the first point the declared risks are known. A
     // rejected start must not leave the instance lock held or a half-registered
-    // profile in the container, so mirror the stop() teardown before rethrowing.
+    // profile in the container, so tear down the same resources stop() does.
     final declaredRisks = <String, Risk>{
       for (final spec in getIt<ToolRegistry>().snapshot(_profile!.id).specs)
         spec.name: spec.risk,
@@ -287,19 +288,33 @@ final class Daemon {
     try {
       _profile!.validateToolRisks(declaredRisks);
     } on ConfigurationException {
-      _lock?.release();
-      _lock = null;
-      // Close the Hive boxes opened above so a retry can reopen the same home
-      // (the same teardown order stop() uses).
-      if (getIt.isRegistered<HiveJournal>()) {
-        await getIt<HiveJournal>().close();
+      // Close in stop()'s order (extensions, then Hive) before releasing the
+      // lock, so a retry can reopen the same home. The lock release and the
+      // container reset sit in `finally`: a throwing close must neither mask
+      // the configuration error nor leave the container half-reset.
+      try {
+        if (getIt.isRegistered<ExtensionsBloc>()) {
+          await getIt<ExtensionsBloc>().close();
+        }
+        if (getIt.isRegistered<HiveJournal>()) {
+          await getIt<HiveJournal>().close();
+        }
+        if (getIt.isRegistered<HiveTriggerStore>()) {
+          await getIt<HiveTriggerStore>().close();
+        }
+      } finally {
+        _lock?.release();
+        _lock = null;
+        await getIt.reset();
       }
-      if (getIt.isRegistered<HiveTriggerStore>()) {
-        await getIt<HiveTriggerStore>().close();
-      }
-      await getIt.reset();
       rethrow;
     }
+    // The snapshot above only covers the tools present at startup; an AOT
+    // extension loads later and registers more tools. Validate the profile
+    // overrides again when an extension registers, before the bloc admits it
+    // (section 14.3), so a rule that lowers an extension tool's risk rejects
+    // the load instead of taking effect.
+    getIt<ExtensionsBloc>().useLoadValidator((_) => _validateLoadedToolRisks());
     // Install the host-call factory before any extension is loaded, so a loaded
     // extension's transport gets a per-extension HostApi attached at register
     // time (ADR-0030). Null leaves every host-call fail-closed (forbidden).
@@ -460,6 +475,28 @@ final class Daemon {
         const <String>{},
       ),
     );
+  }
+
+  /// Re-checks the profile's `tool_risks` against every tool now available,
+  /// including the ones a just-registered extension contributes
+  /// (docs/spec/prompts-config.md, section 14.3).
+  ///
+  /// Throws [ConfigurationException] when a rule lowers a declared risk. The
+  /// [ExtensionsBloc] calls this before it admits a loaded extension, so the
+  /// rejected extension is never served.
+  void _validateLoadedToolRisks() {
+    final declaredRisks = <String, Risk>{
+      for (final spec in getIt<ToolRegistry>().snapshot(_profile!.id).specs)
+        spec.name: spec.risk,
+      // The production composition root installs the built-in-only registry, so
+      // read the loaded extensions' tools from the bloc itself; a duplicate key
+      // (when the default composite registry is in use) is harmless.
+      for (final spec in ExtensionToolRegistry(
+        getIt<ExtensionsBloc>(),
+      ).snapshot(_profile!.id).specs)
+        spec.name: spec.risk,
+    };
+    _profile!.validateToolRisks(declaredRisks);
   }
 
   /// Registers the built-in memory backend handles the generated entry
@@ -884,12 +921,11 @@ final class _ApprovalsResource implements ApprovalResourcePort {
 /// (docs/spec/api.md, section 16.3; M5 Step 16).
 ///
 /// [listExtensions] reads the registry. [loadExtension] resolves the module at
-/// `<data>/extensions/<id>.aot`, rejects a duplicate id, and adds a
-/// [ExtensionLoadRequestedEvent] so the bloc spawns, verifies, and registers it;
-/// [unloadExtension] adds an [ExtensionUnloadRequestedEvent] so the bloc drains
-/// it to `stopped`. The action is applied to the bloc asynchronously, so the
-/// returned view reflects the intended state; a concurrent `GET /v1/extensions`
-/// reports the settled state.
+/// `<data>/extensions/<id>.aot`, rejects a duplicate id, and awaits the bloc's
+/// load: a spawn, manifest, or profile-risk rejection returns
+/// [ExtensionActionRejected] with the reason, so a failed load is never reported
+/// as `loaded`. [unloadExtension] adds an [ExtensionUnloadRequestedEvent] so the
+/// bloc drains it to `stopped`.
 final class _ExtensionsResource implements ExtensionResourcePort {
   new(this._bloc, this._paths);
   final ExtensionsBloc _bloc;
@@ -910,7 +946,10 @@ final class _ExtensionsResource implements ExtensionResourcePort {
     if (!module.existsSync()) {
       return const ExtensionUnavailable();
     }
-    _bloc.add(ExtensionLoadRequestedEvent(extensionId: id, uri: module.uri));
+    final rejection = await _bloc.load(id, module.uri);
+    if (rejection != null) {
+      return ExtensionActionRejected(message: rejection);
+    }
     return ExtensionActionApplied(ExtensionView(id: id, state: 'loaded'));
   }
 

@@ -202,6 +202,86 @@ void main() {
     );
   });
 
+  group('ExtensionsBloc load risk validation (section 14.3)', () {
+    String? rejection;
+
+    Profile profile(Map<String, Risk> toolRisks) => Profile(
+      'assistant',
+      'local',
+      'assistant',
+      const [],
+      Budget.standard(),
+      const {},
+      toolRisks,
+    );
+
+    /// Installs a validator that derives the declared risks from the bloc's
+    /// loaded tools, the same source the daemon reads.
+    void validateAgainst(ExtensionsBloc bloc, Profile assistant) {
+      bloc.useLoadValidator((_) {
+        final declared = <String, Risk>{
+          for (final spec in ExtensionToolRegistry(
+            bloc,
+          ).snapshot('assistant').specs)
+            spec.name: spec.risk,
+        };
+        assistant.validateToolRisks(declared);
+      });
+    }
+
+    setUp(() => rejection = null);
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'rejects a load whose tool risk the profile would lower',
+      build: () {
+        final loaded = _loaded('weather', tools: const ['wipe']);
+        final bloc = ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: loaded),
+        );
+        // An extension tool declares `external`; the profile lowers it to
+        // `read`, which the load must reject.
+        validateAgainst(bloc, profile({'weather.wipe': Risk.read}));
+        addTearDown(() {
+          expect(loaded.killCount, 1);
+        });
+        return bloc;
+      },
+      act: (bloc) async {
+        rejection = await bloc.load('weather', Uri.parse(_weatherUri));
+      },
+      verify: (bloc) {
+        expect(rejection, contains('lower than its declared risk'));
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.crashed);
+        // No partially-loaded extension: the registry and the served tools are
+        // exactly as before the attempt.
+        expect(bloc.loaded, isEmpty);
+        expect(
+          ExtensionToolRegistry(bloc).snapshot('assistant').specs,
+          isEmpty,
+        );
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'admits a load whose configured risk is not lower',
+      build: () {
+        final loaded = _loaded('weather', tools: const ['wipe']);
+        final bloc = ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: loaded),
+        );
+        validateAgainst(bloc, profile({'weather.wipe': Risk.destructive}));
+        return bloc;
+      },
+      act: (bloc) async {
+        rejection = await bloc.load('weather', Uri.parse(_weatherUri));
+      },
+      verify: (bloc) {
+        expect(rejection, isNull);
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.loaded);
+      },
+    );
+  });
+
   group('ExtensionsBloc config blocks (M8 Step 4)', () {
     FakeExtensionTransport? captured;
 
