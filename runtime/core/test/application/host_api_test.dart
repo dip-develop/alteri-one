@@ -385,6 +385,26 @@ _build({
   );
 }
 
+/// Builds a `host.shell`-granted [HostApi] over [shell], so a test can prove
+/// whether an argv reached the effect.
+HostApi _shellApi({
+  required _FakeJournal journal,
+  required RecordingHostShell shell,
+  List<List<String>> shellAllowlist = const [],
+  HostEffectJournal? hostEffects,
+}) => HostApi(
+  permissions: EffectivePermissions(const {'host.shell'}),
+  extensionId: 'workspace',
+  secrets: _FakeSecretStore(const {}),
+  files: _FakeFileSystem(),
+  net: _FakeNet(''),
+  memory: _FakeMemory(),
+  journal: journal,
+  shell: shell,
+  shellAllowlist: shellAllowlist,
+  hostEffects: hostEffects,
+);
+
 void main() {
   test(
     'secret is allowed with host.secret:<name> and reaches the store',
@@ -710,6 +730,137 @@ void main() {
       );
       expect(shell.calls, isEmpty, reason: 'the effect must not run');
     });
+
+    test('a shell allowlist admits an exact prefix with extra args', () async {
+      final shell = RecordingHostShell();
+      final journal = _FakeJournal();
+      final api = _shellApi(
+        journal: journal,
+        shell: shell,
+        shellAllowlist: const [
+          ['dart', 'test'],
+        ],
+        hostEffects: HostEffectJournal(journal, RunId('run-1')),
+      );
+
+      final result = await api.shellRun(const [
+        'dart',
+        'test',
+        '-r',
+        'expanded',
+      ]);
+
+      expect(result['exitCode'], 0);
+      expect(shell.calls, [
+        ['dart', 'test', '-r', 'expanded'],
+      ]);
+      expect(journal.hostEffects.single.op, HostEffectOp.shell);
+      expect(journal.hostEffects.single.risk, Risk.destructive);
+    });
+
+    test(
+      'a shell allowlist rejects a command not in it with no journal or start',
+      () async {
+        final shell = RecordingHostShell();
+        final journal = _FakeJournal();
+        final api = _shellApi(
+          journal: journal,
+          shell: shell,
+          shellAllowlist: const [
+            ['dart', 'test'],
+          ],
+          hostEffects: HostEffectJournal(journal, RunId('run-1')),
+        );
+
+        await expectLater(
+          api.shellRun(const ['rm', '-rf', '/data']),
+          throwsA(isA<ShellRejectedException>()),
+        );
+        expect(shell.calls, isEmpty, reason: 'the effect must not run');
+        expect(journal.hostEffects, isEmpty, reason: 'no effect is journalled');
+        expect(journal.hostCallDenials, isEmpty);
+      },
+    );
+
+    test('a shell allowlist rejects a prefix-boundary mismatch', () async {
+      final shell = RecordingHostShell();
+      final api = _shellApi(
+        journal: _FakeJournal(),
+        shell: shell,
+        shellAllowlist: const [
+          ['dart', 'test'],
+        ],
+      );
+
+      await expectLater(
+        api.shellRun(const ['dart', 'testx']),
+        throwsA(isA<ShellRejectedException>()),
+      );
+      expect(shell.calls, isEmpty);
+    });
+
+    test('a shell allowlist matches case-sensitively', () async {
+      final shell = RecordingHostShell();
+      final api = _shellApi(
+        journal: _FakeJournal(),
+        shell: shell,
+        shellAllowlist: const [
+          ['Dart', 'test'],
+        ],
+      );
+
+      await expectLater(
+        api.shellRun(const ['dart', 'test']),
+        throwsA(isA<ShellRejectedException>()),
+      );
+      expect(shell.calls, isEmpty);
+    });
+
+    test('an empty shell allowlist leaves the gate off', () async {
+      final shell = RecordingHostShell();
+      final api = _shellApi(journal: _FakeJournal(), shell: shell);
+
+      await api.shellRun(const ['anything', 'goes']);
+
+      expect(shell.calls, [
+        ['anything', 'goes'],
+      ]);
+    });
+
+    test(
+      'DaemonHostApiFactory wires shellAllowlist into the built HostApi',
+      () async {
+        final shell = RecordingHostShell();
+        final factory = DaemonHostApiFactory(
+          root: Directory.systemTemp.path,
+          secrets: _FakeSecretStore(const {}),
+          net: _FakeNet(''),
+          memory: _FakeMemory(),
+          journal: _FakeJournal(),
+          shell: shell,
+          shellAllowlist: const [
+            ['dart', 'test'],
+          ],
+        );
+        final api = factory.build(
+          'workspace',
+          EffectiveApproval(
+            EffectivePermissions(const {'host.shell'}),
+            const <String>{},
+            const <String>{},
+          ),
+        );
+
+        await api.shellRun(const ['dart', 'test', '-r', 'expanded']);
+        await expectLater(
+          api.shellRun(const ['rm', '-rf', 'x']),
+          throwsA(isA<ShellRejectedException>()),
+        );
+        expect(shell.calls, [
+          ['dart', 'test', '-r', 'expanded'],
+        ]);
+      },
+    );
 
     test('dispatch maps an unknown op to InvalidRequestException', () async {
       final h = _build();

@@ -28,7 +28,7 @@
 | MCP | fake stdio server: risks, schemas, `env_allow`, untrusted output, `list_changed` | every PR |
 | Task: paths | `..` and symlinks outside the workspace are rejected | every PR |
 | Task: patches | `patch` requires exactly one match; an ambiguous patch is rejected | every PR |
-| Task: commands | `shell` runs without `sh -c`; metacharacters in arguments are rejected; only the allowlist runs | every PR |
+| Task: commands | `shell` runs without `sh -c`; metacharacters in arguments are rejected; when configured, the allowlist is enforced at the host boundary; the risk-downgrade remains deferred | every PR |
 | Task: pause | replaying the transcript gives the same context; `kill -9` during a task, then `resume` | every PR (spike), on a schedule |
 | Task: subtasks | subtask rights do not exceed the parent's; depth is at most 2 | every PR |
 | Task: budget and approval | budget exhaustion; the approval timeout moves to `paused`, never to `allow` | every PR |

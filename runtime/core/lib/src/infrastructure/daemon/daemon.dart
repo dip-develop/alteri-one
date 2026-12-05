@@ -458,6 +458,8 @@ final class Daemon {
     if (_profile?.taskConfig?.workspace == null) return null;
     final journal = getIt<JournalPort>();
     final transcript = getIt<TranscriptPort>();
+    final shellAllowlist =
+        _profile?.taskConfig?.shellAllowlist ?? const <List<String>>[];
     return (RunId runId, String root) => RunHostScope(
       runId: runId,
       root: root,
@@ -469,6 +471,7 @@ final class Daemon {
         journal: journal,
         transcript: transcript,
         runId: runId,
+        shellAllowlist: shellAllowlist,
       ),
       extensionId: 'workspace',
       approval: EffectiveApproval(
