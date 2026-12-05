@@ -24,6 +24,10 @@ import 'package:test/test.dart';
 /// not-yet-delivered event on a loaded host.
 const _pollTimeout = Duration(seconds: 60);
 
+/// Framework budget for one test, above [_pollTimeout] so a poll can expire on
+/// its own and report which state it expected before `package:test` kills it.
+const _testTimeout = Duration(seconds: 120);
+
 /// A [LlmPort] that answers every turn with [reply] and requests no tools, so a
 /// run reaches [RunCompleted] without a real model.
 final class _FakeLlm implements LlmPort {
@@ -134,7 +138,7 @@ void main() {
       // The REST view agrees with the streamed terminal event.
       final view = await _awaitRun(rig.client, runId, 'completed');
       expect(view.result, 'done');
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
 
     test('SSE replay resumes from since with no gap and no duplicate', () async {
       // Two completed runs journal their lifecycle records. The journal `seq`
@@ -179,7 +183,7 @@ void main() {
       // reconnect lost nothing and repeated nothing.
       final combined = <int>[...headSeqs, ...tailSeqs];
       expect(_strictlyIncreasing(combined), isTrue);
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
 
     test('API behavior matches the unit-level server', () async {
       final info = await rig.client.getInfo();

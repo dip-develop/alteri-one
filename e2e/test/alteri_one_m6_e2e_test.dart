@@ -40,6 +40,10 @@ import 'package:test/test.dart';
 /// loaded host.
 const _pollTimeout = Duration(seconds: 60);
 
+/// Framework budget for one test, above [_pollTimeout] so a poll can expire on
+/// its own and report which state it expected before `package:test` kills it.
+const _testTimeout = Duration(seconds: 120);
+
 /// The bug the run patches: `add` subtracts instead of adding, so the project's
 /// test fails until the single `a - b` fragment is replaced with `a + b`.
 const _buggyMain = 'int add(int a, int b) => a - b;\n';
@@ -158,7 +162,7 @@ void main() {
       expect(completed.changedFiles, contains(rig.mainPath));
       // The file was edited through the single-match patch.
       expect(File(rig.mainPath).readAsStringSync(), contains('a + b'));
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
 
     // A true `kill -9` of an abrupt process death is deferred: this harness runs
     // the daemon in-process with a scripted fake [LlmPort], and a real
@@ -197,7 +201,7 @@ void main() {
 
       // The workspace file still holds the patched content.
       expect(File(rig.mainPath).readAsStringSync(), contains('a + b'));
-    }, timeout: const Timeout(_pollTimeout));
+    }, timeout: const Timeout(_testTimeout));
   });
 }
 
