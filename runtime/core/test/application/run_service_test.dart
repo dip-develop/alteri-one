@@ -422,7 +422,7 @@ void main() {
       expect(record.decidedAt, isNotNull);
     });
 
-    test('a timeout is journalled with reason timeout', () async {
+    test('a task approval timeout pauses the run and is journalled', () async {
       final journal = FakeJournal();
       final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
       final llm = FakeLlm((call, messages) {
@@ -431,7 +431,9 @@ void main() {
         }
         return _finalTurn('nothing saved');
       });
-      // The channel-backed service refuses when no answer arrives in time.
+      late RunBloc bloc;
+      final pause = PauseSignal();
+      // The channel-backed service times out when no answer arrives.
       final serviceWithChannel = RunService(
         deps: factory(
           llm: llm,
@@ -446,22 +448,138 @@ void main() {
         publisher: publisher,
         approvalsBloc: approvalsBloc,
         decisionSink: decisionSink,
+        blocFactory: (id) => bloc = RunBloc(runId: id),
       );
 
       final result = await serviceWithChannel.run(
         fakeRun(tools: {'ext__save'}),
+        pause: pause,
       );
       await _settle();
 
-      expect(result, isA<RunCompleted>());
-      final record = (await journal.approvalsForRun(RunId('run-1'))).single;
-      // A refusal with no answer: the run continues, the tool never ran.
-      expect(record.granted, isFalse);
+      // The timeout is a refusal of the step and a pause of the run: the loop
+      // stops at the next step boundary instead of continuing without the
+      // approved write (docs/spec/domain.md, section 8.8).
+      expect(result, isA<RunPaused>());
+      expect(bloc.state.runState, RunState.paused);
+      expect(pause.isPaused, isTrue);
+      final records = await journal.approvalsForRun(RunId('run-1'));
+      expect(records, hasLength(1));
+      // A refusal with no answer: the tool never ran.
+      expect(records.single.granted, isFalse);
       expect(tool.calls, 0);
       expect(journal.approvalResolutions, hasLength(1));
       // The channel-backed service reports the reason, so the audit record
       // tells a timeout apart from an owner who refused.
-      expect(record.reason, 'timeout');
+      expect(records.single.reason, 'timeout');
+      expect(journal.approvalResolutions, ['approvalResolved run-1:0 timeout']);
+      // A pause is not terminal: no `run.finished` is published.
+      expect(runs.whereType<RunFinished>(), isEmpty);
+    });
+
+    test(
+      'a chat approval timeout is a refusal and the run continues',
+      () async {
+        final journal = FakeJournal();
+        final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+        final llm = FakeLlm((call, messages) {
+          if (call == 0) {
+            return _toolTurn([_call('c1', 'ext__save')]);
+          }
+          return _finalTurn('nothing saved');
+        });
+        late RunBloc bloc;
+        // The registry hands every run a pause signal; a chat timeout must not
+        // use it (docs/spec/domain.md, section 8.8).
+        final pause = PauseSignal();
+
+        final result =
+            await service(
+              deps: factory(
+                llm: llm,
+                journal: journal,
+                registry: FakeRegistry((_) => ToolSet([tool])),
+                policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+                approval: ChannelApprovalService(
+                  channel: FakeApprovalChannel(true, never: true),
+                  timeout: const Duration(milliseconds: 20),
+                ),
+              ),
+              factory: (id) => bloc = RunBloc(runId: id),
+            ).run(
+              fakeRun(mode: RunMode.chat, tools: {'ext__save'}),
+              pause: pause,
+            );
+        await _settle();
+
+        expect(result, isA<RunCompleted>());
+        expect(bloc.state.runState, RunState.completed);
+        expect(pause.isPaused, isFalse);
+        expect(tool.calls, 0);
+        final record = (await journal.approvalsForRun(RunId('run-1'))).single;
+        expect(record.granted, isFalse);
+        expect(record.reason, 'timeout');
+      },
+    );
+
+    test('a subtask approval timeout does not pause the parent', () async {
+      final journal = FakeJournal();
+      final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) {
+          return _toolTurn([
+            ToolCall.valid(
+              id: 'p0',
+              name: 'task__spawn',
+              input: const {
+                'goal': 'sub',
+                'tools': ['ext__save'],
+              },
+            ),
+          ]);
+        }
+        // The subtask asks for the write, is refused on timeout, and finishes.
+        if (call == 1) return _toolTurn([_call('c1', 'ext__save')]);
+        if (call == 2) return _finalTurn('sub done');
+        return _finalTurn('parent done');
+      });
+      late RunBloc bloc;
+      final pause = PauseSignal();
+
+      final result =
+          await service(
+            deps: factory(
+              llm: llm,
+              journal: journal,
+              registry: FakeRegistry((_) => ToolSet([tool])),
+              policy: PolicyGate(const {
+                Risk.read: Decision.allow,
+                Risk.write: Decision.ask,
+              }, true),
+              approval: ChannelApprovalService(
+                channel: FakeApprovalChannel(true, never: true),
+                timeout: const Duration(milliseconds: 20),
+              ),
+            ),
+            factory: (id) => bloc = RunBloc(runId: id),
+          ).run(
+            fakeRun(
+              tools: {'ext__save', 'task__spawn'},
+              // The default subtask share is 50 steps, so the parent must have more
+              // to keep stepping after the reservation.
+              budget: Budget(200, 60_000, const Duration(hours: 8), 2_048),
+            ),
+            pause: pause,
+          );
+      await _settle();
+
+      // A subtask has no pause signal of its own: its timeout is a refusal that
+      // lets the parent continue, never a request for the parent's signal.
+      expect(result, isA<RunCompleted>());
+      expect(bloc.state.runState, RunState.completed);
+      expect(pause.isPaused, isFalse);
+      // The timed-out write never ran; the parent still finished.
+      expect(tool.calls, 0);
       expect(journal.approvalResolutions, ['approvalResolved run-1:0 timeout']);
     });
 

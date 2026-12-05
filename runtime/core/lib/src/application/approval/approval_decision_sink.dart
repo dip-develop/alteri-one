@@ -35,17 +35,19 @@ enum ApprovalDecisionSinkOutcome {
 /// [abandon]s when the inner channel resolved the request first.
 ///
 /// The sink is a daemon-lifetime singleton, so the set of decided ids is
-/// bounded: an id is remembered only for [resolutionWindow] (the approval
-/// timeout by default). An id decided within the window is a conflict; once it
-/// ages out it is treated as [ApprovalDecisionSinkOutcome.unknown]. Expired
-/// entries are pruned on every [decide] and [abandon].
+/// bounded: an id is remembered only for [resolutionWindow] (the task approval
+/// timeout by default, so a duplicate decision stays a conflict for as long as
+/// a task approval can be pending). An id decided within the window is a
+/// conflict; once it ages out it is treated as
+/// [ApprovalDecisionSinkOutcome.unknown]. Expired entries are pruned on every
+/// [decide] and [abandon].
 final class ApprovalDecisionSink {
   /// Creates the sink.
   ///
   /// [resolutionWindow] bounds how long a decided id is remembered;
   /// [clock] is injectable for tests.
   new({
-    this.resolutionWindow = defaultApprovalTimeout,
+    this.resolutionWindow = taskApprovalTimeout,
     DateTime Function()? clock,
     // ignore: prefer_initializing_formals
   }) : _clock = clock ?? _utcNow;

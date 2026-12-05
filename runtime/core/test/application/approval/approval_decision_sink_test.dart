@@ -72,4 +72,25 @@ void main() {
       ApprovalDecisionSinkOutcome.unknown,
     );
   });
+
+  test('the default window is the task approval timeout', () {
+    var later = now;
+    final defaultSink = ApprovalDecisionSink(clock: () => later);
+    unawaited(defaultSink.register(ApprovalId('run-1:0')));
+    defaultSink.decide(ApprovalId('run-1:0'), true);
+
+    // A duplicate decision after the old 60-second window is still a conflict,
+    // so a client that retries a task decision gets `alreadyDecided`/409.
+    later = now.add(const Duration(seconds: 61));
+    expect(
+      defaultSink.decide(ApprovalId('run-1:0'), false),
+      ApprovalDecisionSinkOutcome.alreadyDecided,
+    );
+
+    later = now.add(const Duration(hours: 24, seconds: 1));
+    expect(
+      defaultSink.decide(ApprovalId('run-1:0'), false),
+      ApprovalDecisionSinkOutcome.unknown,
+    );
+  });
 }
