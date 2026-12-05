@@ -1,6 +1,6 @@
 # 0014. Dart SDK minimum floor (3.14) and Flutter CI pin
 
-- Status: Accepted; CI/README moved to Flutter 3.50.1 (patch); SDK floor unchanged
+- Status: Accepted; supersedes in part 0008 (Dart floor); CI/README moved to Flutter 3.50.1 (patch); SDK floor unchanged
 - Date: 2026-11-18
 
 ## Context

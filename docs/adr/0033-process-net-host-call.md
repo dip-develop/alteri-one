@@ -1,6 +1,6 @@
 # 0033. Process and network host-call capability, `processSpawn` journaling, and the `close()` lifecycle
 
-- Status: Accepted
+- Status: Accepted; refines 0002 (the mcp_dart choice stands)
 - Date: 2026-12-01
 
 ## Context

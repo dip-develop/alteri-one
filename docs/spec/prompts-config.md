@@ -101,7 +101,7 @@ The daemon-level `daily` block sets the global daily spending limit: `daily.max_
 
 The `triggers/*.yaml` file (section 14.9) runs the same pipeline.
 
-Error messages never repeat substituted secret values. `alterione config check` runs steps 1–5 without starting the daemon.
+Error messages never repeat substituted secret values. `alterione config check` (post-MVP, not implemented) runs steps 1–5 without starting the daemon.
 
 The loader implements steps 1–4 and 6 for the profile file itself, plus the token checks of step 5. The existence checks (providers, prompts, tools) run in the daemon and the extension registry; `Profile.validateToolRisks` rejects a risk-lowering rule as soon as the declared risks of the loaded tools are known ([ADR-0015](../adr/0015-schemantic-in-core-config-schema.md)): the daemon checks the tools present at start (built-ins). A loaded AOT extension registers its tools only after start, so its declared risks are not validated at startup; the higher of the declared risk and the profile rule is still enforced at run time by `effectiveRisk`, so a configured rule never lowers the effective risk. Load-time revalidation is deferred to #175.
 

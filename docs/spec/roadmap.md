@@ -11,7 +11,7 @@ Outside the MVP: public release (website, release pipeline, signing, public docu
 
 ## 24.2 Milestones
 
-Each milestone ends with a green `melos run ci`, updated documents (if decisions changed), and checked steps in `docs/plan/<milestone>.md`.
+Each milestone ends with a green `dart run melos run ci`, updated documents (if decisions changed), and checked steps in `docs/plan/<milestone>.md`.
 
 | Milestone | Scope | In MVP |
 |---|---|---|
@@ -19,7 +19,7 @@ Each milestone ends with a green `melos run ci`, updated documents (if decisions
 | M1 | Contracts: `alteri_one_contracts`, `alteri_one_provider_api`, `alteri_one_sdk`, `alteri_one_client`, state projection types, golden tests | yes |
 | M2 | Domain and loop: `transition`, `PolicyGate` with taints and rights, journal, `RunBloc`, loop with a fake `LlmPort`, `chat` mode | yes |
 | M3 | llama.cpp provider: an HTTP-only OpenAI-compatible client against LlamaPulse's `/v1` (ADR-0019), with probe and conformance. Adapter decision recorded as an ADR | yes |
-| M4 | Local mode: shelf, token, pairing, SSE with replay, CLI `status`, `run`, `chat`, `watch`, `doctor`. Daemon on macOS and Linux, and on Windows as a logon task (ADR-0009). Target metrics measured (section 2.8) | yes |
+| M4 | Local mode: shelf, token, pairing, SSE with replay, CLI `status`, `run`, `chat`, `watch`, `doctor`. Daemon on macOS and Linux, and on Windows as a logon task (ADR-0009). Target metrics measured (section 2.8): cold start and idle memory are not measured in the JIT baseline; AOT targets remain open | yes |
 | M4b | Remote mode: TLS, certificate fingerprint pinning, pairing rate limit, CLI contexts. Post-MVP (ADR-0041) | no |
 | M5 | Extensions: built-in mode, `alterione build` with `minimal` and `official`, loaded AOT extensions with signatures, the reference extension in both modes, `memory_hive` memory backend, `skill.load` skills, state observation (section 8.11) | yes |
 | M6 | `task` mode: workspace, `workspace` extension, checkpoints, pause and resume, subtasks, budgets, transcripts, context compaction (design/spike complete; wiring deferred, ADR-0031; sections 15.6, 15.7, 29) | yes |
@@ -28,7 +28,7 @@ Each milestone ends with a green `melos run ci`, updated documents (if decisions
 | M9 | Triggers and services: `SchedulerBloc`, webhook, approvals through the API, graceful shutdown, `service install` | yes |
 | M10 | Clients: Flutter desktop (macOS, Linux, Windows), then web, then mobile. Layers from section 20 | yes |
 | M11 | Public release: website on Jaspr, release pipeline, signing, documentation, threat model | no |
-| After MVP | vector memory search, extension catalog, MCP resources as context, a Windows service, `bloc_signals` if a concrete need appears | no |
+| After MVP | vector memory search, extension catalog, MCP resources as context, a Windows service; `bloc_signals` is not used and not planned (domain.md) | no |
 
 ## 24.3 Order within the MVP
 

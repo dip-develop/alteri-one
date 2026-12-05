@@ -9,7 +9,7 @@ Added during the M0 scaffold (2026-10-17); Q7–Q18 added during M2 (2026-11-08,
 
 | ID | Question | Conservative choice taken |
 |---|---|---|
-| Q1 | schemantic line: the spec pins 0.2.x ("do not use 1.0.0-rc.1 until verified"), but `genkit 1.0.0` declares `schemantic: ^1.0.0`, so 0.2.x cannot coexist with genkit in one workspace, and schemantic 1.0.0 is now a stable release. Confirm the move to the 1.0.0 line and update section 4. | pinned `schemantic: ^1.0.0` everywhere |
+| Q1 | ~~schemantic line: the spec pinned 0.2.x ("do not use 1.0.0-rc.1 until verified"), but `genkit 1.0.0` declares `schemantic: ^1.0.0`, so 0.2.x could not coexist with genkit in one workspace, and schemantic 1.0.0 is now a stable release.~~ Resolved 2026-12-05: the workspace pins `schemantic: ^1.0.0` everywhere and section 4 records it; the historical 0.2.x text is superseded. | pinned `schemantic: ^1.0.0` everywhere |
 | Q2 | ~~Melos line: the spec pins Melos 7 everywhere; Melos 8.x is the current pub.dev release. Migrate to 8 and update sections 4 and 5.2? [VERIFY T12 closed] covers script syntax on 7.x.~~ Resolved 2026-10-20: migrated to Melos 8.9.0; sections 4 and 5.2 updated. | pinned `melos: ^8.9.0` (resolves 8.9.0) |
 | Q3 | `tools/docs_check` is required by `docs/spec/index.md` ("Rules for maintaining documents") but is missing from the repository layout in `docs/spec/architecture.md`, section 5. Add it to section 5? | scaffolded `tools/docs_check` |
 | Q4 | ~~Repository URL: the spec gives the repository name `alteri-one` but not the GitHub owner.~~ Resolved 2026-10-17: the owner is `dip-develop`; all pubspecs and docs use `https://github.com/dip-develop/alteri-one`. | resolved |

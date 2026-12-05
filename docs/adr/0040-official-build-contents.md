@@ -9,7 +9,7 @@ ADR-0025 fixed the contents of the two personal builds while M5 shipped them: `m
 
 ## Decision
 
-`official` ships the built-in extensions `alteri_one_ext_workspace`, `alteri_one_ext_memory_hive`, `alteri_one_ext_weather`, `alteri_one_ext_mcp`, and `alteri_one_ext_lsp`. `minimal` stays chat-only with no extensions. This supersedes ADR-0025's build-contents clause; its code-generation and subprocess decisions stand. Distribution version ranges remain `^0.0.1` placeholders until M11 sets the release ranges.
+`official` ships the built-in extensions `alteri_one_ext_workspace`, `alteri_one_ext_memory_hive`, `alteri_one_ext_weather`, `alteri_one_ext_mcp`, and `alteri_one_ext_lsp`. `minimal` stays chat-only with no extensions. This supersedes ADR-0025's build-contents clause; its code-generation and subprocess decisions stand. Distribution version ranges track the current package versions; M11 still owns release versioning.
 
 ## Alternatives
 
@@ -21,4 +21,4 @@ ADR-0025 fixed the contents of the two personal builds while M5 shipped them: `m
 
 - `distributions/official/distribution.yaml` is the source of truth for the shipped set, and the build smoke test compiles both distributions.
 - Every listed extension must keep a `register` entry point and remain compatible with the core.
-- Version ranges are placeholders until M11; changing them is not a decision change.
+- Distribution version ranges track the current package versions; M11 owns release versioning, and moving the ranges with the packages is not a decision change.
