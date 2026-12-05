@@ -38,7 +38,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 **Commands (`workspace__shell`).**
 - The command is passed as argv, never through `sh -c`. Shell metacharacters in arguments (`;`, `&`, `|`, backtick, `$(`, `>`, `<`) are rejected.
-- The default risk is `destructive`, which means denied. A profile may define an allowlist of prefixes, for example `["dart", "analyze"]` and `["dart", "test"]`. When the allowlist is non-empty it is enforced at the host boundary: a command whose argv does not start with an allowlisted prefix (an exact, element-wise, case-sensitive match) is rejected as `invalid_request` before anything is journalled or started. A command that matches still runs with risk `destructive`; the risk-downgrade to `write` remains deferred (ADR-0030).
+- The default risk is `destructive`, which means denied. Shell is disabled unless the profile configures `shell_allowlist`; when configured, only allowlisted argv prefixes run at the host boundary. A profile may define an allowlist of prefixes, for example `["dart", "analyze"]` and `["dart", "test"]`. The run scope grants `host.shell` only when the list is non-empty, so with an empty list the command is refused at the permission check. With a non-empty list, a command whose argv does not start with an allowlisted prefix (an exact, element-wise, case-sensitive match) is rejected as `invalid_request` before anything is journalled or started. A command that matches still runs with risk `destructive`; the risk-downgrade to `write` remains deferred (ADR-0030).
 - The working directory is the workspace root. Execution time is limited by `timeoutMs`.
 
 ## 29.2 Checkpoints

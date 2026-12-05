@@ -799,6 +799,23 @@ void main() {
       expect(shell.calls, isEmpty);
     });
 
+    test('a shell allowlist rejects a prefix longer than the argv', () async {
+      final shell = RecordingHostShell();
+      final api = _shellApi(
+        journal: _FakeJournal(),
+        shell: shell,
+        shellAllowlist: const [
+          ['dart', 'test', '-r'],
+        ],
+      );
+
+      await expectLater(
+        api.shellRun(const ['dart', 'test']),
+        throwsA(isA<ShellRejectedException>()),
+      );
+      expect(shell.calls, isEmpty);
+    });
+
     test('a shell allowlist matches case-sensitively', () async {
       final shell = RecordingHostShell();
       final api = _shellApi(

@@ -450,7 +450,10 @@ final class Daemon {
   /// makes host-calls in the MVP) and grants it `host.fs:<root>` over the run's
   /// workspace, so a `task` run's `workspace__write`/`patch` reach the real
   /// [DaemonHostApiFactory] and take a [StoreCheckpointRecorder] checkpoint
-  /// before the file changes (docs/spec/task-mode.md, section 29.2). The
+  /// before the file changes (docs/spec/task-mode.md, section 29.2). It also
+  /// grants `host.shell` when the profile configures a non-empty
+  /// `shell_allowlist`; with no allowlist shell stays forbidden, so only
+  /// allowlisted argv prefixes can run at the host boundary (section 29.1). The
   /// secrets, net, and memory seams are fail-closed: the workspace file
   /// operations do not use them. A profile without a `workspace` block leaves
   /// the builder `null`, so a chat run's built-in host stays fail-closed.
@@ -474,10 +477,9 @@ final class Daemon {
         shellAllowlist: shellAllowlist,
       ),
       extensionId: 'workspace',
-      approval: EffectiveApproval(
-        EffectivePermissions({'host.fs:$root'}),
-        const <String>{},
-        const <String>{},
+      approval: workspaceHostApproval(
+        root: root,
+        shellAllowlist: shellAllowlist,
       ),
     );
   }
