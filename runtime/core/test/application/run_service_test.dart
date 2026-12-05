@@ -63,9 +63,11 @@ void main() {
     late List<AgentEvent> runs;
     late List<AgentEvent> approvals;
     late ApprovalsBloc approvalsBloc;
+    late ApprovalDecisionSink decisionSink;
 
     setUp(() {
       approvalsBloc = ApprovalsBloc();
+      decisionSink = ApprovalDecisionSink();
       publisher = StatePublisher.withLimits(capacity: 64);
       runs = <AgentEvent>[];
       approvals = <AgentEvent>[];
@@ -81,6 +83,7 @@ void main() {
       deps: deps,
       publisher: publisher,
       approvalsBloc: approvalsBloc,
+      decisionSink: decisionSink,
       blocFactory: factory,
     );
 
@@ -442,6 +445,7 @@ void main() {
         ),
         publisher: publisher,
         approvalsBloc: approvalsBloc,
+        decisionSink: decisionSink,
       );
 
       final result = await serviceWithChannel.run(
@@ -519,6 +523,52 @@ void main() {
       expect(record.granted, isFalse);
       expect(record.reason, 'refused');
       expect(tool.calls, 0);
+    });
+
+    test('a decision through the sink grants the tool while the channel waits', () async {
+      final journal = FakeJournal();
+      final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) {
+          return _toolTurn([_call('c1', 'ext__save')]);
+        }
+        return _finalTurn('saved');
+      });
+      // The interactive channel never answers, so only the sink can resume the
+      // run: this is the path the HTTP `POST /v1/approvals/{id}` route drives.
+      final channel = FakeApprovalChannel(true, never: true);
+
+      final future = service(
+        deps: factory(
+          llm: llm,
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+          approval: ChannelApprovalService(channel: channel),
+        ),
+        factory: (id) => RunBloc(runId: id),
+      ).run(fakeRun(tools: {'ext__save'}));
+      await _settle();
+
+      // The request is now outstanding and the run is blocked on it.
+      expect(channel.asks, 1);
+      expect(approvalsBloc.state.pending, contains(ApprovalId('run-1:0')));
+
+      // Deliver the owner's answer the way the API resource does.
+      final outcome = decisionSink.decide(ApprovalId('run-1:0'), true);
+      expect(outcome, ApprovalDecisionSinkOutcome.applied);
+
+      final result = await future;
+      await _settle();
+
+      expect(result, isA<RunCompleted>());
+      // The tool the owner approved actually ran.
+      expect(tool.calls, 1);
+      final record = (await journal.approvalsForRun(RunId('run-1'))).single;
+      expect(record.granted, isTrue);
+      expect(record.reason, 'granted');
+      // The bloc projection was cleared by the decision.
+      expect(approvalsBloc.state.pending, isEmpty);
     });
 
     test('serializes two approvals of one turn', () async {

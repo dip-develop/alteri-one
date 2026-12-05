@@ -20,6 +20,8 @@ import 'package:alteri_one_core/src/application/agent/context_builder.dart'
 import 'package:alteri_one_core/src/application/agent/daily_spend_ledger.dart'
     as _i239;
 import 'package:alteri_one_core/src/application/agent/tool_set.dart' as _i454;
+import 'package:alteri_one_core/src/application/approval/approval_decision_sink.dart'
+    as _i195;
 import 'package:alteri_one_core/src/application/approvals_bloc.dart' as _i511;
 import 'package:alteri_one_core/src/application/channels_cubit.dart' as _i456;
 import 'package:alteri_one_core/src/application/extensions_bloc.dart' as _i603;
@@ -84,6 +86,9 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i324.TriggerRunStarterPort>(
       () => coreModule.triggerRunStarter(),
     );
+    gh.lazySingleton<_i195.ApprovalDecisionSink>(
+      () => coreModule.approvalDecisionSink(),
+    );
     gh.lazySingleton<_i221.SchedulerBloc>(
       () => _i221.SchedulerBloc(
         store: gh<_i358.TriggerStorePort>(),
@@ -133,6 +138,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i982.AgentDepsFactory>(),
         gh<_i869.StatePublisher>(),
         gh<_i511.ApprovalsBloc>(),
+        gh<_i195.ApprovalDecisionSink>(),
       ),
     );
     return this;

@@ -20,6 +20,7 @@ import 'agent/composite_tool_registry.dart';
 import 'agent/run_result.dart';
 import 'agent/subtask_spawn_tool.dart';
 import 'agent/tool_set.dart';
+import 'approval/approval_decision_sink.dart';
 import 'approval/approval_outcome.dart';
 import 'approval/channel_approval_service.dart';
 import 'approval/serial_queue.dart';
@@ -63,6 +64,7 @@ final class RunService {
     required AgentDepsFactory deps,
     required StatePublisher publisher,
     required ApprovalsBloc approvalsBloc,
+    required ApprovalDecisionSink decisionSink,
     RunBlocFactory? blocFactory,
     // ignore: prefer_initializing_formals
   }) : _deps = deps,
@@ -70,6 +72,8 @@ final class RunService {
        _publisher = publisher,
        // ignore: prefer_initializing_formals
        _approvalsBloc = approvalsBloc,
+       // ignore: prefer_initializing_formals
+       _decisionSink = decisionSink,
        _blocFactory = blocFactory ?? _newRunBloc;
 
   /// Hands out the agent-loop collaborators for one run.
@@ -84,6 +88,10 @@ final class RunService {
   /// Long-lived and therefore registered in the container; closing it at
   /// daemon shutdown is M4, so nothing here closes it.
   final ApprovalsBloc _approvalsBloc;
+
+  /// The shared sink the HTTP resource delivers API decisions through
+  /// (docs/plan/M9.md Step 7).
+  final ApprovalDecisionSink _decisionSink;
 
   /// Creates the bloc of one run.
   final RunBlocFactory _blocFactory;
@@ -111,6 +119,7 @@ final class RunService {
       inner: _deps.approvals,
       bloc: bloc,
       approvalsBloc: _approvalsBloc,
+      decisionSink: _decisionSink,
       journal: _deps.journal,
       publisher: _publisher,
       runId: run.id,
@@ -505,6 +514,7 @@ final class _RunApprovalBridge implements ApprovalService {
     required ApprovalService inner,
     required RunBloc bloc,
     required ApprovalsBloc approvalsBloc,
+    required ApprovalDecisionSink decisionSink,
     required JournalPort journal,
     required StatePublisher publisher,
     required RunId runId,
@@ -515,6 +525,8 @@ final class _RunApprovalBridge implements ApprovalService {
        _bloc = bloc,
        // ignore: prefer_initializing_formals
        _approvalsBloc = approvalsBloc,
+       // ignore: prefer_initializing_formals
+       _decisionSink = decisionSink,
        // ignore: prefer_initializing_formals
        _journal = journal,
        // ignore: prefer_initializing_formals
@@ -532,6 +544,9 @@ final class _RunApprovalBridge implements ApprovalService {
 
   /// The bloc that mirrors the pending approval to clients.
   final ApprovalsBloc _approvalsBloc;
+
+  /// The shared sink the HTTP resource delivers decisions through.
+  final ApprovalDecisionSink _decisionSink;
 
   /// The journal the request and the decision are written to.
   final JournalPort _journal;
@@ -574,6 +589,7 @@ final class _RunApprovalBridge implements ApprovalService {
     final ApprovalId? id = _pending;
     if (id == null) return false;
     _pending = null;
+    _decisionSink.abandon(id);
     _bloc.add(const RunApprovalDeniedEvent());
     _approvalsBloc.add(ApprovalDecidedEvent(id, granted: false));
     await _journalApprovalResolved(id, false, 'cancelled');
@@ -621,6 +637,9 @@ final class _RunApprovalBridge implements ApprovalService {
       );
 
       _pending = id;
+      // Register before the request is published, so an API decision that
+      // arrives the moment the approval is listed is delivered, not lost.
+      final sinkDecision = _decisionSink.register(id);
       _bloc.add(RunRequestApprovalEvent(id));
       _approvalsBloc.add(
         ApprovalRequestedEvent(
@@ -642,7 +661,7 @@ final class _RunApprovalBridge implements ApprovalService {
       );
       final outcome = await _askWithCancellation(
         run,
-        () => _decide(run, tool, input),
+        () => _decide(run, tool, input, id, sinkDecision),
       );
       // The answer arrived, but a cancel may have won the race while it was in
       // flight. A grant journalled for a run that is already cancelled would
@@ -673,6 +692,7 @@ final class _RunApprovalBridge implements ApprovalService {
       // then rethrow unchanged. A cancellation rethrows
       // [RunCancelledException] so the run stops instead of continuing.
       if (_takePending()) {
+        _decisionSink.abandon(id);
         _bloc.add(const RunApprovalDeniedEvent());
         _approvalsBloc.add(ApprovalDecidedEvent(id, granted: false));
         final resolvedSeq = await _journalApprovalResolved(
@@ -706,19 +726,58 @@ final class _RunApprovalBridge implements ApprovalService {
   /// thrown error is never turned into an outcome: it leaves [ask] and reaches
   /// the `catch` below, which resolves the request as `cancelled` or
   /// `channel_error`.
+  ///
+  /// The inner service and the [ApprovalDecisionSink] race: whichever answers
+  /// first wins. An API decision ([sinkDecision]) completes the ask without the
+  /// interactive channel, so a run in `waitingApproval` resumes; the abandoned
+  /// inner future keeps running and its eventual answer is dropped, exactly as
+  /// a timeout abandons a blocking channel read. When the inner service wins,
+  /// the sink registration is [ApprovalDecisionSink.abandon]ed so a later API
+  /// decision is a conflict, not a delivery to a resolved approval.
   Future<ApprovalOutcome> _decide(
     Run run,
     ToolSpec tool,
     Map<String, Object?> input,
+    ApprovalId id,
+    Future<bool> sinkDecision,
   ) {
     final inner = _inner;
-    if (inner is ReasonedApprovalService) return inner.decide(run, tool, input);
-    return inner
-        .ask(run, tool, input)
-        .then(
-          (bool granted) =>
-              granted ? ApprovalOutcome.granted : ApprovalOutcome.refused,
-        );
+    final Future<ApprovalOutcome> innerOutcome =
+        inner is ReasonedApprovalService
+        ? inner.decide(run, tool, input)
+        : inner
+              .ask(run, tool, input)
+              .then(
+                (bool granted) =>
+                    granted ? ApprovalOutcome.granted : ApprovalOutcome.refused,
+              );
+    final completer = Completer<ApprovalOutcome>();
+    void complete(ApprovalOutcome outcome) {
+      if (!completer.isCompleted) completer.complete(outcome);
+    }
+
+    unawaited(
+      innerOutcome.then(
+        (outcome) {
+          _decisionSink.abandon(id);
+          complete(outcome);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          _decisionSink.abandon(id);
+          if (!completer.isCompleted) {
+            completer.completeError(error, stackTrace);
+          }
+        },
+      ),
+    );
+    unawaited(
+      sinkDecision.then(
+        (bool granted) => complete(
+          granted ? ApprovalOutcome.granted : ApprovalOutcome.refused,
+        ),
+      ),
+    );
+    return completer.future;
   }
 
   /// Writes the decision and returns the `seq` of its lifecycle record, but

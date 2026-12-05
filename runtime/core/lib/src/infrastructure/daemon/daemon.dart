@@ -15,6 +15,7 @@ import '../../application/agent/checkpoint_recorder.dart';
 import '../../application/agent/run_result.dart';
 import '../../application/agent/tool_set.dart';
 import '../../application/approval/approval_channel.dart';
+import '../../application/approval/approval_decision_sink.dart';
 import '../../application/approvals_bloc.dart';
 import '../../application/config/configuration_exception.dart';
 import '../../application/config/lsp_config_loader.dart';
@@ -340,7 +341,10 @@ final class Daemon {
       pairing: pairing ?? PairingService(),
       tokenResolver: tokenResolver,
       runs: registry,
-      approvals: _ApprovalsResource(approvalsBloc),
+      approvals: _ApprovalsResource(
+        approvalsBloc,
+        getIt<ApprovalDecisionSink>(),
+      ),
       extensions: _ExtensionsResource(getIt<ExtensionsBloc>(), _paths),
       triggers: _TriggersResource(
         triggersCubit,
@@ -810,12 +814,15 @@ final class _TriggersResource implements TriggerResourcePort {
 /// (docs/spec/api.md, section 16.3).
 ///
 /// `pendingApprovals` reads the bloc's current pending map;
-/// `decideApproval` records the decision as an [ApprovalDecidedEvent] (the
-/// first decision wins because the bloc ignores a decision for an id that is
-/// no longer pending) and reports a conflict when the id was not pending.
+/// `decideApproval` delivers the decision through the shared
+/// [ApprovalDecisionSink] so a run blocked in `waitingApproval` resumes, and
+/// mirrors it into the bloc for clients. The first decision wins because the
+/// sink reports [ApprovalDecisionSinkOutcome.alreadyDecided] for a second
+/// answer, which the route maps to a `409`.
 final class _ApprovalsResource implements ApprovalResourcePort {
-  new(this._bloc);
+  new(this._bloc, this._sink);
   final ApprovalsBloc _bloc;
+  final ApprovalDecisionSink _sink;
 
   @override
   Future<List<ApprovalRequestView>> pendingApprovals() async => [
@@ -834,11 +841,17 @@ final class _ApprovalsResource implements ApprovalResourcePort {
     bool approved,
   ) async {
     final approvalId = ApprovalId(id);
-    if (!_bloc.state.pending.containsKey(approvalId)) {
-      return const ApprovalNotFound();
+    switch (_sink.decide(approvalId, approved)) {
+      case ApprovalDecisionSinkOutcome.applied:
+        _bloc.add(ApprovalDecidedEvent(approvalId, granted: approved));
+        return ApprovalDecided(
+          ApprovalDecisionView(id: id, approved: approved),
+        );
+      case ApprovalDecisionSinkOutcome.alreadyDecided:
+        return const ApprovalConflict();
+      case ApprovalDecisionSinkOutcome.unknown:
+        return const ApprovalNotFound();
     }
-    _bloc.add(ApprovalDecidedEvent(approvalId, granted: approved));
-    return ApprovalDecided(ApprovalDecisionView(id: id, approved: approved));
   }
 }
 
