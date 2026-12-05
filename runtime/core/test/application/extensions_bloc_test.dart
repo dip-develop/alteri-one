@@ -343,6 +343,246 @@ void main() {
     );
   });
 
+  group('ExtensionsBloc tool-risk admission (#175)', () {
+    FakeLoadedExtension? admitted;
+    FakeLoadedExtension? rejected;
+    int? killCountAfterAct;
+    _AdmissionProbe? probe;
+    FakeExtensionTransport? transportUsed;
+    FakeHostApiFactory? apiFactory;
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'rejects a load whose profile rule lowers a declared tool risk',
+      build: () {
+        final loaded = _loaded('weather', tools: const ['forecast']);
+        rejected = loaded;
+        final transport = FakeExtensionTransport(loaded: loaded);
+        transportUsed = transport;
+        apiFactory = FakeHostApiFactory();
+        final publisher = StatePublisher.withLimits(capacity: 64);
+        published = <AgentEvent>[];
+        final subscription = publisher
+            .subscribe(StateTopic.extensions)
+            .listen(published.add);
+        addTearDown(subscription.cancel);
+        return ExtensionsBloc(
+          transport: transport,
+          publisher: publisher,
+          hostApiFactory: apiFactory,
+          profileReader: () =>
+              _profile(toolRisks: const {'weather.forecast': Risk.read}),
+          // A short backoff so "past the backoff" is a short wait.
+          restartBackoff: const Duration(milliseconds: 20),
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await _settle(
+          () => bloc.state.registry['weather'] == ExtensionLifecycle.crashed,
+        );
+        // Past the restart backoff: a rejected load that had started a restart
+        // loop would have spawned again by now.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        probe = _probe(bloc);
+        killCountAfterAct = rejected!.killCount;
+      },
+      verify: (bloc) {
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.crashed);
+        expect(probe!.loadedCount, 0);
+        expect(probe!.extensionMissing, isTrue);
+        expect(probe!.approvalMissing, isTrue);
+        expect(probe!.specCount, 0);
+        expect(killCountAfterAct, 1);
+        // The check ran before `_register`: no host API was built or attached.
+        expect(apiFactory!.buildCount, 0);
+        expect(rejected!.attachedHostApi, isNull);
+        // No restart loop: the rejected module was spawned exactly once.
+        expect(transportUsed!.spawnCalls, hasLength(1));
+        expect(
+          published.where(
+            (event) =>
+                event is ExtensionStateChanged && event.state == 'loaded',
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'admits an equal risk rule',
+      build: () {
+        final loaded = _loaded('weather', tools: const ['forecast']);
+        admitted = loaded;
+        return ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: loaded),
+          profileReader: () =>
+              _profile(toolRisks: const {'weather.forecast': Risk.external}),
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await _waitLoaded(bloc, 'weather');
+        probe = _probe(bloc);
+        killCountAfterAct = admitted!.killCount;
+      },
+      verify: (bloc) {
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.loaded);
+        expect(probe!.loadedCount, 1);
+        expect(killCountAfterAct, 0);
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'admits a raised risk rule',
+      build: () {
+        final loaded = _loaded('weather', tools: const ['forecast']);
+        admitted = loaded;
+        return ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: loaded),
+          profileReader: () =>
+              _profile(toolRisks: const {'weather.forecast': Risk.destructive}),
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await _waitLoaded(bloc, 'weather');
+        probe = _probe(bloc);
+        killCountAfterAct = admitted!.killCount;
+      },
+      verify: (bloc) {
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.loaded);
+        expect(probe!.loadedCount, 1);
+        expect(killCountAfterAct, 0);
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'admits a rule naming a tool the extension does not provide',
+      build: () {
+        final loaded = _loaded('weather', tools: const ['forecast']);
+        admitted = loaded;
+        return ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: loaded),
+          profileReader: () =>
+              _profile(toolRisks: const {'other.x': Risk.read}),
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await _waitLoaded(bloc, 'weather');
+        probe = _probe(bloc);
+        killCountAfterAct = admitted!.killCount;
+      },
+      verify: (bloc) {
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.loaded);
+        expect(probe!.loadedCount, 1);
+        expect(killCountAfterAct, 0);
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'admits the load when no profile is installed',
+      build: () {
+        final loaded = _loaded('weather', tools: const ['forecast']);
+        admitted = loaded;
+        return ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: loaded),
+          profileReader: () => null,
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await _waitLoaded(bloc, 'weather');
+        probe = _probe(bloc);
+        killCountAfterAct = admitted!.killCount;
+      },
+      verify: (bloc) {
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.loaded);
+        expect(probe!.loadedCount, 1);
+        expect(killCountAfterAct, 0);
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      're-checks the profile on crash-restart and rejects a lowering restart',
+      build: () {
+        final controller = StreamController<AgentEvent>.broadcast();
+        crashController = controller;
+        addTearDown(controller.close);
+        final loaded = _loaded(
+          'weather',
+          tools: const ['forecast'],
+          events: controller.stream,
+        );
+        admitted = loaded;
+        var reads = 0;
+        apiFactory = FakeHostApiFactory();
+        return ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: loaded),
+          hostApiFactory: apiFactory,
+          profileReader: () {
+            reads++;
+            // The first load is admitted; the restart sees a lowering rule.
+            return reads == 1
+                ? _profile()
+                : _profile(toolRisks: const {'weather.forecast': Risk.read});
+          },
+          maxConsecutiveCrashes: 2,
+          restartBackoff: const Duration(milliseconds: 5),
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await _waitLoaded(bloc, 'weather');
+        crashController!.add(_crash('weather'));
+        await _settle(
+          () => bloc.state.registry['weather'] == ExtensionLifecycle.stopped,
+        );
+        probe = _probe(bloc);
+        killCountAfterAct = admitted!.killCount;
+      },
+      verify: (bloc) {
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.stopped);
+        expect(probe!.loadedCount, 0);
+        // Killed once on the crash, again when the restart is rejected.
+        expect(killCountAfterAct, 2);
+        // The admitted load built one host API; the rejected restart built none.
+        expect(apiFactory!.buildCount, 1);
+        expect(admitted!.attachedHostApi, isNotNull);
+      },
+    );
+  });
+
   group('ExtensionsBloc publisher (M8 Step 10)', () {
     blocTest<ExtensionsBloc, ExtensionsState>(
       'removes a crashed extension and publishes an extensions event',
@@ -406,6 +646,39 @@ AgentEvent _crash(String id) => ExtensionStateChanged(
   state: 'crashed',
 );
 
+/// Captures the live bloc state before `blocTest` closes it, since `verify`
+/// runs after `close()` has drained `_loaded`.
+final class _AdmissionProbe {
+  const new({
+    required this.loadedCount,
+    required this.extensionMissing,
+    required this.approvalMissing,
+    required this.specCount,
+  });
+
+  final int loadedCount;
+  final bool extensionMissing;
+  final bool approvalMissing;
+  final int specCount;
+}
+
+_AdmissionProbe _probe(ExtensionsBloc bloc) => _AdmissionProbe(
+  loadedCount: bloc.loaded.length,
+  extensionMissing: bloc.extension('weather') == null,
+  approvalMissing: bloc.approvalFor('weather') == null,
+  specCount: ExtensionToolRegistry(bloc).snapshot('assistant').specs.length,
+);
+
+Profile _profile({Map<String, Risk> toolRisks = const {}}) => Profile(
+  'assistant',
+  'local',
+  'chat',
+  const [],
+  Budget.standard(),
+  const {},
+  toolRisks,
+);
+
 /// An [ApprovalReader] returning a fixed [EffectiveApproval].
 final class _FakeApprovalReader implements ApprovalReader {
   new(this._approval);
@@ -423,4 +696,13 @@ Future<void> _waitLoaded(ExtensionsBloc bloc, String id) async {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
   fail('$id did not reach loaded');
+}
+
+/// Polls [done] until it holds, or fails after a short timeout.
+Future<void> _settle(bool Function() done) async {
+  for (var i = 0; i < 200; i++) {
+    if (done()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  fail('ExtensionsBloc did not settle');
 }

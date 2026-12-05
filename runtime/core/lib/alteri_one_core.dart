@@ -67,6 +67,7 @@ export 'src/domain/budget.dart';
 export 'src/domain/cancel_token.dart';
 export 'src/domain/checkpoint.dart';
 export 'src/domain/context.dart';
+export 'src/domain/extension_tool_risk.dart';
 export 'src/domain/host_effect.dart';
 export 'src/domain/ids.dart';
 export 'src/domain/invocation.dart';

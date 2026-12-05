@@ -58,6 +58,7 @@ GET    /v1/events?since=              SSE
 - A run-mutating request while the daemon is shutting down is `503` (`shutting_down`).
 - Budget exhaustion is a run state, not an HTTP status: an exhausted run moves to `budgetExceeded` and is reported through `GET /v1/runs/{id}`. It is never a `429`.
 - `GET /v1/triggers` (scope `read`) and `PATCH /v1/triggers/{id}` (scope `admin`) expose the loaded triggers. A run blocked in `waitingApproval` is decided by `POST /v1/approvals/{id}`; the decision reaches the live approval channel and the run resumes.
+- `POST /v1/extensions/{id}:load` returns `200` with the intended state; the action is applied to the registry asynchronously. A load rejected by risk admission ([section 11.3](extensions.md)) settles as `crashed` in `GET /v1/extensions` and serves no tools.
 - Post-MVP and not implemented: `GET /v1/memory?q=`, `POST /v1/memory`, `PATCH /v1/memory/{id}`, `DELETE /v1/memory/{id}`, and `GET /v1/runs/{id}/invocations/{seq}/io`. Tool input and output are not available over the API.
 
 ## 16.4 SSE

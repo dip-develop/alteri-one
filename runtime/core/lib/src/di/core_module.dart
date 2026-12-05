@@ -120,15 +120,21 @@ abstract class CoreModule {
   /// the default is fail-closed (default deny) until the composition root
   /// installs a `dart:io`-backed [ApprovalLoader]. [publisher] carries each
   /// lifecycle transition to the `extensions` topic (M8 Step 10).
+  ///
+  /// [config] is read through a closure, not captured, so the bloc can be built
+  /// before or after `registerProfile`; a lowering `tool_risks` rule rejects a
+  /// loaded extension at spawn time (section 14.3).
   @lazySingleton
   ExtensionsBloc extensionsBloc(
     ExtensionTransport transport,
     ApprovalReader approvals,
     StatePublisher publisher,
+    RuntimeConfig config,
   ) => ExtensionsBloc(
     transport: transport,
     approvals: approvals,
     publisher: publisher,
+    profileReader: () => config.profile,
   );
 
   /// Reads the owner approval of a loaded extension from `extensions/<id>.yaml`
