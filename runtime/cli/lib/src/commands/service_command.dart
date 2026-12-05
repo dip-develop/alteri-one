@@ -7,8 +7,9 @@
 ///
 /// The command is a pure generator: it writes the platform unit file and builds
 /// the enable/disable command line, then runs that line through an injected
-/// [runner]. It never imports the core and never runs as root. Linux uses a
-/// systemd user unit (`systemctl --user`), macOS a launchd LaunchAgent
+/// [runner]. It never imports the core. A local Linux install is a systemd user
+/// unit (`systemctl --user`); a remote install is a system unit under
+/// `/etc/systemd/system` and requires root. macOS uses a launchd LaunchAgent
 /// (`launchctl`), and Windows the Task Scheduler logon task (`schtasks`).
 library;
 
@@ -99,6 +100,10 @@ const String defaultServeCommand = 'alterione serve';
 /// The file name of the systemd unit under the user unit directory.
 const String systemdUnitFileName = 'alterione.service';
 
+/// The default absolute system unit directory for a remote (system-scope)
+/// install. A test points [ServiceCommand.systemdSystemDir] at a temp dir.
+const String defaultSystemdSystemDir = '/etc/systemd/system';
+
 /// The file name of the launchd LaunchAgent under `~/Library/LaunchAgents`.
 const String launchdPlistFileName = 'com.alterione.daemon.plist';
 
@@ -121,15 +126,17 @@ Windows logon task (manual gate, T20):
   5. Stop without SIGTERM: the daemon listens on a local IPC endpoint
      (section 18.7); connect to it to trigger the graceful shutdown.
 
-Linux (systemd user unit):
+Linux (systemd):
   1. Run `alterione service install`. It writes
      ~/.config/systemd/user/alterione.service and runs
      `systemctl --user enable`. It never runs as root.
   2. `alterione service status` queries the unit; `alterione service uninstall`
      disables it and removes the file.
-  3. In remote mode the unit adds `User=alterione` and
-     `WantedBy=multi-user.target` (section 18.6); the dedicated user is created
-     by the owner, not by this command.
+  3. In remote mode the unit is a system unit at
+     /etc/systemd/system/alterione.service with `User=alterione` and
+     `WantedBy=multi-user.target` (section 18.6); it is enabled with
+     `systemctl enable` (no --user) and requires root. The dedicated user is
+     created by the owner, not by this command.
 
 macOS (launchd LaunchAgent):
   1. Run `alterione service install`. It writes
@@ -143,8 +150,8 @@ macOS (launchd LaunchAgent):
 ///
 /// The command only writes the platform unit file and builds the enable/disable
 /// command line, then runs it through the injected [runner]; it never imports
-/// the core and never runs as root. On an unsupported platform it reports and
-/// exits successfully instead of crashing.
+/// the core. A remote install is a system unit and requires root. On an
+/// unsupported platform it reports and exits successfully instead of crashing.
 final class ServiceCommand extends Command {
   /// Creates the service command.
   const new({
@@ -156,11 +163,11 @@ final class ServiceCommand extends Command {
     required this.platform,
     required this.runner,
     this.home,
-    this.configDir,
-    this.dataDir,
     this.mode = 'local',
     this.taskName = defaultTaskName,
     this.serveCommand = defaultServeCommand,
+    this.systemdSystemDir = defaultSystemdSystemDir,
+    this.isRoot,
     super.jsonOutput,
   });
 
@@ -178,17 +185,9 @@ final class ServiceCommand extends Command {
   /// process home when `null`.
   final String? home;
 
-  /// The resolved configuration directory (`~/.config/alterione`). Used only
-  /// for diagnostics; the unit references the XDG paths directly.
-  final String? configDir;
-
-  /// The resolved data directory (`~/.local/share/alterione`). Used only for
-  /// diagnostics; the unit references the XDG paths directly.
-  final String? dataDir;
-
   /// The deployment mode: `local` (default) or `remote`
   /// (docs/spec/deployment.md, section 18.6). Remote selects the system unit
-  /// (`User=alterione`, `WantedBy=multi-user.target`).
+  /// (`User=alterione`, `WantedBy=multi-user.target`) and requires root.
   final String mode;
 
   /// The Task Scheduler task name (Windows).
@@ -197,7 +196,21 @@ final class ServiceCommand extends Command {
   /// The command line the service runs.
   final String serveCommand;
 
+  /// The absolute system unit directory a remote install writes to. Defaults
+  /// to [defaultSystemdSystemDir]; a test points it at a temporary directory.
+  final String systemdSystemDir;
+
+  /// Whether the process runs as root. When `null` it is derived from the
+  /// process environment. A remote install requires root.
+  final bool? isRoot;
+
   bool get _remote => mode == 'remote';
+
+  bool get _root {
+    final bool? injected = isRoot;
+    if (injected != null) return injected;
+    return Platform.environment['USER'] == 'root';
+  }
 
   String get _homeDir {
     final String? h = home;
@@ -229,19 +242,21 @@ final class ServiceCommand extends Command {
     final String unitPath = _join(_systemdUnitDir(), systemdUnitFileName);
     switch (action) {
       case ServiceAction.install:
+        if (_remote && !_root) return _reportRemoteNeedsRoot();
         final bool written = _write(unitPath, _systemdUnit());
         if (!written) return ExitCode.failure;
         final result = await runner.run(<String>[
           'systemctl',
-          '--user',
+          if (!_remote) '--user',
           'enable',
           unitPath,
         ]);
         return _reportUnit(result, unitPath);
       case ServiceAction.uninstall:
+        if (_remote && !_root) return _reportRemoteNeedsRoot();
         final result = await runner.run(<String>[
           'systemctl',
-          '--user',
+          if (!_remote) '--user',
           'disable',
           systemdUnitFileName,
         ]);
@@ -280,7 +295,7 @@ final class ServiceCommand extends Command {
   }
 
   String _systemdUnitDir() =>
-      _join(_homeDir, _remote ? 'etc/systemd/system' : '.config/systemd/user');
+      _remote ? systemdSystemDir : _join(_homeDir, '.config/systemd/user');
 
   String _launchdAgentDir() => _join(_homeDir, 'Library/LaunchAgents');
 
@@ -295,6 +310,9 @@ final class ServiceCommand extends Command {
         '\n'
         '[Service]\n'
         '$userLine'
+        // The unit runs the bare serve command (`alterione serve`), which
+        // resolves through PATH; pass a full path to avoid PATH dependence
+        // (matches the Windows "on PATH" note).
         'ExecStart=$serveCommand\n'
         'Restart=on-failure\n'
         'RestartSec=3\n'
@@ -421,6 +439,24 @@ final class ServiceCommand extends Command {
       io.out.writeln('service: not installed ($path)');
     }
     return ExitCode.success;
+  }
+
+  int _reportRemoteNeedsRoot() {
+    if (jsonOutput) {
+      io.out.writeln(
+        jsonEncode(<String, Object?>{
+          'action': action.name,
+          'platform': platform.name,
+          'mode': mode,
+          'error': 'remote install requires root',
+        }),
+      );
+    } else {
+      io.err.writeln(
+        'service: remote ${action.name} requires root; run as root or via sudo',
+      );
+    }
+    return ExitCode.failure;
   }
 
   int _reportUnit(CommandResult result, String path) {

@@ -6,7 +6,8 @@
 /// Parses the command line with `package:args`, builds the matching command,
 /// and returns its exit code (docs/spec/clients-cli.md, section 19). The entry
 /// point (`runtime/bin`) reads the token file and the base URL and passes them
-/// in; this library never reads files and never starts a daemon.
+/// in; this library never reads the token/config files and never starts a
+/// daemon.
 library;
 
 import 'dart:io';
@@ -52,8 +53,6 @@ final class AlteriOneCli {
     this.stdin,
     ClientBuilder? clientBuilder,
     this.serviceHome,
-    this.serviceConfigDir,
-    this.serviceDataDir,
     this.serviceMode = 'local',
     this.servicePlatform,
     this.serviceRunner,
@@ -80,12 +79,6 @@ final class AlteriOneCli {
   /// composition root passes the resolved home; `null` falls back to the
   /// process environment inside [ServiceCommand].
   final String? serviceHome;
-
-  /// The resolved configuration directory, for `service` diagnostics.
-  final String? serviceConfigDir;
-
-  /// The resolved data directory, for `service` diagnostics.
-  final String? serviceDataDir;
 
   /// The deployment mode the `service` command generates for (`local` or
   /// `remote`; section 18.6).
@@ -334,8 +327,6 @@ final class AlteriOneCli {
       platform: servicePlatform ?? servicePlatformForHost(),
       runner: serviceRunner ?? const ProcessCommandRunner(),
       home: serviceHome,
-      configDir: serviceConfigDir,
-      dataDir: serviceDataDir,
       mode: serviceMode,
       jsonOutput: results.flag('json'),
     ).execute();

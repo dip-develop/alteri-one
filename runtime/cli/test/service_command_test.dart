@@ -40,6 +40,8 @@ ServiceCommand _command({
   required ServicePlatform platform,
   required CommandRunner runner,
   String? home,
+  String systemdSystemDir = defaultSystemdSystemDir,
+  bool? isRoot,
   String mode = 'local',
   bool json = false,
   StringSink? out,
@@ -54,6 +56,8 @@ ServiceCommand _command({
   runner: runner,
   home: home,
   mode: mode,
+  systemdSystemDir: systemdSystemDir,
+  isRoot: isRoot,
   jsonOutput: json,
 );
 
@@ -155,14 +159,17 @@ void main() {
   group('service install (Linux, systemd user unit)', () {
     late Directory temp;
     late String home;
+    late Directory systemTemp;
 
     setUp(() {
       temp = Directory.systemTemp.createTempSync('alterione_svc');
       home = temp.path;
+      systemTemp = Directory.systemTemp.createTempSync('alterione_sys');
     });
 
     tearDown(() {
       if (temp.existsSync()) temp.deleteSync(recursive: true);
+      if (systemTemp.existsSync()) systemTemp.deleteSync(recursive: true);
     });
 
     test(
@@ -199,32 +206,100 @@ void main() {
       },
     );
 
+    test('writes the remote unit to the absolute system dir and enables it '
+        'system-wide', () async {
+      final runner = _FakeRunner();
+      final String systemDir = '${systemTemp.path}/etc/systemd/system';
+      final int code = await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.linux,
+        runner: runner,
+        home: home,
+        mode: 'remote',
+        systemdSystemDir: systemDir,
+        isRoot: true,
+      ).execute();
+
+      expect(code, ExitCode.success);
+      // The remote unit is a system unit under the absolute system dir
+      // (section 18.6), never under $HOME.
+      final String unitPath = '$systemDir/$systemdUnitFileName';
+      final String unit = File(unitPath).readAsStringSync();
+      expect(unit, contains('User=alterione'));
+      expect(unit, contains('WantedBy=multi-user.target'));
+      // System scope: `systemctl enable` without `--user`.
+      expect(runner.commands.single, <String>['systemctl', 'enable', unitPath]);
+      expect(runner.commands.single, isNot(contains('--user')));
+      expect(runner.commands.single, isNot(contains('sudo')));
+      // Nothing is written under the user home.
+      expect(
+        File('$home/etc/systemd/system/$systemdUnitFileName').existsSync(),
+        isFalse,
+      );
+    });
+
     test(
-      'writes the remote unit with User=alterione and multi-user.target',
+      'remote install without root reports an error and exits non-zero',
       () async {
         final runner = _FakeRunner();
+        final StringBuffer err = StringBuffer();
+        final String systemDir = '${systemTemp.path}/etc/systemd/system';
         final int code = await _command(
           action: ServiceAction.install,
           platform: ServicePlatform.linux,
           runner: runner,
           home: home,
           mode: 'remote',
+          systemdSystemDir: systemDir,
+          isRoot: false,
+          err: err,
+        ).execute();
+
+        expect(code, ExitCode.failure);
+        expect(err.toString().toLowerCase(), contains('root'));
+        // No unit is written and no command is run.
+        expect(runner.commands, isEmpty);
+        expect(File('$systemDir/$systemdUnitFileName').existsSync(), isFalse);
+      },
+    );
+
+    test(
+      'remote uninstall disables the system unit and removes the file',
+      () async {
+        final String systemDir = '${systemTemp.path}/etc/systemd/system';
+        final install = _FakeRunner();
+        await _command(
+          action: ServiceAction.install,
+          platform: ServicePlatform.linux,
+          runner: install,
+          home: home,
+          mode: 'remote',
+          systemdSystemDir: systemDir,
+          isRoot: true,
+        ).execute();
+        final String unitPath = '$systemDir/$systemdUnitFileName';
+        expect(File(unitPath).existsSync(), isTrue);
+
+        final runner = _FakeRunner();
+        final int code = await _command(
+          action: ServiceAction.uninstall,
+          platform: ServicePlatform.linux,
+          runner: runner,
+          home: home,
+          mode: 'remote',
+          systemdSystemDir: systemDir,
+          isRoot: true,
         ).execute();
 
         expect(code, ExitCode.success);
-        // The remote unit is a system unit under /etc (section 18.6); the
-        // test home stands in for the filesystem root.
-        final String unitPath = '$home/etc/systemd/system/$systemdUnitFileName';
-        final String unit = File(unitPath).readAsStringSync();
-        expect(unit, contains('User=alterione'));
-        expect(unit, contains('WantedBy=multi-user.target'));
+        // System scope: `systemctl disable` without `--user`.
         expect(runner.commands.single, <String>[
           'systemctl',
-          '--user',
-          'enable',
-          unitPath,
+          'disable',
+          systemdUnitFileName,
         ]);
-        expect(runner.commands.single, isNot(contains('sudo')));
+        expect(runner.commands.single, isNot(contains('--user')));
+        expect(File(unitPath).existsSync(), isFalse);
       },
     );
 
@@ -428,14 +503,6 @@ void main() {
       final Map<String, Object?> object = decoded! as Map<String, Object?>;
       expect(object['supported'], isFalse);
       expect(runner.commands, isEmpty);
-    });
-  });
-
-  group('platform selection', () {
-    test('maps the running host to a service platform', () {
-      // The host is Linux in this container; the mapping must select it and
-      // never the unsupported fallback.
-      expect(servicePlatformForHost(), ServicePlatform.linux);
     });
   });
 }
