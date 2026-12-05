@@ -4,6 +4,7 @@
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
 import '../../domain/cancel_token.dart';
+import '../../domain/extension_tool_risk.dart';
 import '../../domain/ports/extension_transport.dart';
 import '../../domain/ports/tool_port.dart';
 import '../extensions_bloc.dart';
@@ -46,10 +47,10 @@ final class _ExtensionTool implements ToolPort {
         name: '$extId.$_name',
         llmName: '${extId}__$_name',
         description: 'Tool $_name from extension $extId.',
-        // The manifest does not yet carry a per-tool risk (ToolSpec schemantic
-        // regen is deferred, docs/plan/M5.md Step 2); `external` is the
-        // interim default and the owner may only raise it in configuration.
-        risk: Risk.external,
+        // The manifest carries no per-tool risk yet, so every loaded tool uses
+        // the one declared interim risk (see `loadedExtensionToolRisk`); the
+        // owner may only raise it in configuration.
+        risk: loadedExtensionToolRisk,
       );
 
   final String _name;

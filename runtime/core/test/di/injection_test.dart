@@ -1,6 +1,7 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
@@ -8,6 +9,7 @@ import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
 
 import '../application/agent_fakes.dart';
+import '../application/extension_fakes.dart';
 
 void main() {
   Directory? tempDir;
@@ -498,6 +500,128 @@ void main() {
       );
     });
   });
+
+  group('ExtensionsBloc tool-risk admission', () {
+    // The loaded extension declares `forecast` at the fail-closed
+    // `Risk.external` (the declared risk of a loaded extension tool); a profile
+    // rule below it is a lowering rule and must reject the load.
+    final uri = Uri.parse('file:///ext/weather.aot');
+    FakeLoadedExtension loadedExtension() => FakeLoadedExtension(
+      manifest: _manifest('weather', tools: const ['forecast']),
+      events: const Stream.empty(),
+    );
+
+    Future<FakeExtensionTransport> bindTransport(
+      FakeLoadedExtension loaded,
+    ) async {
+      final transport = FakeExtensionTransport(loaded: loaded);
+      await getIt.unregister<ExtensionTransport>();
+      getIt.registerSingleton<ExtensionTransport>(transport);
+      return transport;
+    }
+
+    test('a lowering rule rejects a load after registerProfile', () async {
+      configureCore(environment: 'test');
+      final loaded = loadedExtension();
+      await bindTransport(loaded);
+      registerProfile(
+        profile: _riskProfile(const {'weather.forecast': Risk.read}),
+      );
+
+      final bloc = getIt<ExtensionsBloc>();
+      addTearDown(bloc.close);
+      bloc.add(ExtensionLoadRequestedEvent(extensionId: 'weather', uri: uri));
+
+      await _settle(
+        () => bloc.state.registry['weather'] == ExtensionLifecycle.crashed,
+      );
+      expect(bloc.state.registry['weather'], ExtensionLifecycle.crashed);
+      // Rejected before `_register`: nothing loaded and the module was killed.
+      expect(bloc.loaded, isEmpty);
+      expect(loaded.killCount, 1);
+    });
+
+    test('the check is order-independent of registerProfile', () async {
+      configureCore(environment: 'test');
+      final loaded = loadedExtension();
+      await bindTransport(loaded);
+      // Resolve the bloc (and its RuntimeConfig closure) before the profile is
+      // installed; the reader is called at spawn time.
+      final bloc = getIt<ExtensionsBloc>();
+      addTearDown(bloc.close);
+      registerProfile(
+        profile: _riskProfile(const {'weather.forecast': Risk.read}),
+      );
+
+      bloc.add(ExtensionLoadRequestedEvent(extensionId: 'weather', uri: uri));
+
+      await _settle(
+        () => bloc.state.registry['weather'] == ExtensionLifecycle.crashed,
+      );
+      expect(bloc.state.registry['weather'], ExtensionLifecycle.crashed);
+      expect(bloc.loaded, isEmpty);
+      expect(loaded.killCount, 1);
+    });
+
+    test('a non-lowering rule admits the same extension', () async {
+      configureCore(environment: 'test');
+      final loaded = loadedExtension();
+      await bindTransport(loaded);
+      registerProfile(
+        profile: _riskProfile(const {'weather.forecast': Risk.destructive}),
+      );
+
+      final bloc = getIt<ExtensionsBloc>();
+      addTearDown(bloc.close);
+      bloc.add(ExtensionLoadRequestedEvent(extensionId: 'weather', uri: uri));
+
+      await _settle(
+        () => bloc.state.registry['weather'] == ExtensionLifecycle.loaded,
+      );
+      expect(bloc.loaded, hasLength(1));
+      expect(loaded.killCount, 0);
+    });
+  });
+}
+
+/// A manifest in the shape `extensions_bloc_test.dart` builds.
+ExtensionManifest _manifest(String id, {List<String> tools = const []}) =>
+    ExtensionManifest(
+      id: id,
+      version: '1.0.0',
+      contract: '2.0.0',
+      sdk: '3.14.0',
+      target: 'linux-x64',
+      provides: ExtensionProvides(
+        tools: tools,
+        triggers: const [],
+        channels: const [],
+        context: const [],
+        memoryBackend: false,
+        skills: const [],
+      ),
+      permissions: const [],
+      sha256: 'abc123',
+      signature: 'deadbeef',
+    );
+
+Profile _riskProfile(Map<String, Risk> toolRisks) => Profile(
+  'assistant',
+  'local',
+  'assistant',
+  const [],
+  Budget.standard(),
+  const {Risk.read: Decision.allow},
+  toolRisks,
+);
+
+/// Polls [done] until it holds, or fails after a short timeout.
+Future<void> _settle(bool Function() done) async {
+  for (var i = 0; i < 200; i++) {
+    if (done()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  fail('ExtensionsBloc did not settle');
 }
 
 /// A [ModelProvider] with a fixed [kind] for the DI tests.

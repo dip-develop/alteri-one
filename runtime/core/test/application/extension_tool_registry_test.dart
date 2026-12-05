@@ -75,6 +75,7 @@ void main() {
       expect(tools.specs, hasLength(1));
       expect(tools.specs.single.llmName, 'weather__forecast');
       expect(tools.specs.single.name, 'weather.forecast');
+      expect(tools.specs.single.risk, Risk.external);
     });
 
     test('routes a call to the loaded extension', () async {

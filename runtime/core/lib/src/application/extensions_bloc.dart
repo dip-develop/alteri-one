@@ -6,7 +6,10 @@ import 'dart:async';
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:bloc/bloc.dart';
 
+import '../domain/extension_tool_risk.dart';
 import '../domain/ports/extension_transport.dart';
+import '../domain/profile.dart';
+import 'config/configuration_exception.dart';
 import 'host_api.dart';
 import 'memory_backend_registry.dart';
 import 'state_publisher.dart';
@@ -109,6 +112,10 @@ final class ExtensionCrashedEvent extends ExtensionsEvent {
   final String extensionId;
 }
 
+/// Reads the profile installed in the container, or `null` before
+/// `registerProfile` (docs/spec/prompts-config.md, section 14.3).
+typedef ProfileReader = Profile? Function();
+
 /// The extension registry: loaded, draining, crashed, stopped
 /// (docs/spec/domain.md, section 8.10).
 ///
@@ -131,6 +138,7 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
     this.memoryBackendResolver,
     this.hostApiFactory,
     this.publisher,
+    this.profileReader,
     this.maxConsecutiveCrashes = 5,
     this.restartBackoff = const Duration(seconds: 1),
   }) : super(ExtensionsState.empty()) {
@@ -165,6 +173,11 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   /// Publishes lifecycle changes on the `extensions` topic, or `null` when the
   /// bloc is not wired to a publisher (a test or a run without SSE).
   final StatePublisher? publisher;
+
+  /// Reads the installed profile at spawn time so a load can be rejected when a
+  /// `tool_risks` rule would lower a declared risk; read on every spawn, so the
+  /// bloc can be built before or after the profile is installed.
+  final ProfileReader? profileReader;
 
   /// The `{extId}__{name}` shape the model sees (docs/spec/extensions.md,
   /// section 11.5): `[a-z0-9_]`, up to 48 characters.
@@ -231,6 +244,8 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
     }
   }
 
+  /// Spawns and registers an extension; a rejection from [_spawn] leaves the
+  /// registry untouched and reports `crashed` (see [_spawn]).
   Future<void> _onLoad(
     String extensionId,
     Uri uri,
@@ -294,6 +309,7 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
 
     // Restart with backoff. The extension stays `crashed` while we wait and
     // retry; a clean unload during the wait aborts the loop (`_uris` cleared).
+    // The restart goes through [_spawn], so its admission check runs again.
     var count = crashes;
     while (_uris.containsKey(extensionId)) {
       await Future<void>.delayed(_backoff(count));
@@ -321,9 +337,15 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   }
 
   /// Spawns [uri] and validates the manifest: the reported id must match
-  /// [extensionId], the `{extId}__{name}` names must be well formed, and no
-  /// tool name may collide with a loaded extension. Throws on any failure and
-  /// kills the freshly spawned module.
+  /// [extensionId], the `{extId}__{name}` names must be well formed, no tool
+  /// name may collide with a loaded extension, and the installed profile may
+  /// not lower a declared tool risk. Throws on any failure and kills the
+  /// freshly spawned module.
+  ///
+  /// The risk check runs last, before `_register`: a rejection kills the module
+  /// and leaves `_loaded`, `_approvals`, the host API, the memory backend and
+  /// the event subscription untouched, and does not set `_uris`, so it starts
+  /// no restart loop. Crash-restart goes through this same admission point.
   Future<LoadedExtension> _spawn(String extensionId, Uri uri) async {
     final loaded = await transport.spawn(
       uri: uri,
@@ -342,6 +364,15 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
       if (!_llmName.hasMatch(_llmNameFor(extensionId, tool))) {
         await loaded.kill();
         throw ExtensionRejected('invalid tool name $tool');
+      }
+    }
+    final profile = profileReader?.call();
+    if (profile != null) {
+      try {
+        profile.validateToolRisks(declaredToolRisks(loaded.manifest));
+      } on ConfigurationException catch (error) {
+        await loaded.kill();
+        throw ExtensionRejected(error.message);
       }
     }
     return loaded;

@@ -279,8 +279,10 @@ final class Daemon {
       // Validate the profile's tool-risk overrides against the risks the tools
       // present at startup declare (built-ins). The profile was registered before
       // the registry was populated, so this is the first point their risks are
-      // known. Loaded AOT extensions register tools later and are not checked
-      // here; runtime `effectiveRisk` still enforces their declared risks.
+      // known. Loaded AOT extensions register tools later and are not part of this
+      // snapshot; `ExtensionsBloc` applies the same `validateToolRisks` check when
+      // it admits a loaded extension, so a lowering rule for an extension tool
+      // rejects the load instead of passing silently.
       final declaredRisks = <String, Risk>{
         for (final spec in getIt<ToolRegistry>().snapshot(_profile!.id).specs)
           spec.name: spec.risk,
