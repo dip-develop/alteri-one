@@ -13,7 +13,7 @@ The purpose of this mode is to execute a task to completion. The agent explores 
 | Pause and resume | no | yes | no |
 | Subtasks | no | yes, depth up to 2 | no |
 | Default budget | small | large | small |
-| Approval when the owner does not answer | waits in the dialog | `paused` after the timeout | refused |
+| Approval when the owner does not answer | refused after 60 s; the run continues | `paused` after the 24 h timeout | refused after 60 s; the run continues |
 
 The approval timeout for an interactive task is 24 hours. When it expires, the task moves to `paused`. An approval is never granted because of a timeout.
 
@@ -38,7 +38,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 **Commands (`workspace__shell`).**
 - The command is passed as argv, never through `sh -c`. Shell metacharacters in arguments (`;`, `&`, `|`, backtick, `$(`, `>`, `<`) are rejected.
-- The default risk is `destructive`, which means denied. A profile may define an allowlist of prefixes, for example `["dart", "analyze"]` and `["dart", "test"]`. A command matching the allowlist runs with risk `write`, which requires confirmation by default (ADR-0005). A command outside the allowlist stays `destructive`.
+- The default risk is `destructive`, which means denied. Shell is disabled unless the profile configures `shell_allowlist`; when configured, only allowlisted argv prefixes run at the host boundary. A profile may define an allowlist of prefixes, for example `["dart", "analyze"]` and `["dart", "test"]`. The run scope grants `host.shell` only when the list is non-empty, so with an empty list the command is refused at the permission check. With a non-empty list, a command whose argv does not start with an allowlisted prefix (an exact, element-wise, case-sensitive match) is rejected as `invalid_request` before anything is journalled or started. A command that matches still runs with risk `destructive`; the risk-downgrade to `write` remains deferred (ADR-0030).
 - The working directory is the workspace root. Execution time is limited by `timeoutMs`.
 
 ## 29.2 Checkpoints
@@ -54,7 +54,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 ## 29.3 Pause, resume, and failure
 
 - States: `running`, `paused`, `waitingApproval`, `interrupted`, `completed`, `failed`, `cancelled`, `budgetExceeded` (section 8.1).
-- Pause is triggered by the owner. In `paused`, no new calls start. The current call finishes, or it is cancelled on timeout.
+- Pause is triggered by the owner, or by a top-level task approval timeout (section 8.8; ADR-0038). In `paused`, no new calls start. The current call finishes, or it is cancelled on timeout.
 - Resume (`resume`) rebuilds the context from the transcript in the journal, not from process memory. The task then continues from the last completed step.
 - Determinism check: replaying the transcript produces the same context as before the pause.
 - A process crash moves the task to `interrupted`. There is no automatic resume by default. A profile may set `auto_resume: true`, but for steps with `unknownOutcome` the resume always waits for the owner's decision (section 15.3).

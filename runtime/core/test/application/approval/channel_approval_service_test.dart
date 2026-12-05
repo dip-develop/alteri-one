@@ -13,7 +13,8 @@ import 'package:test/test.dart';
 import '../agent_fakes.dart';
 
 void main() {
-  Run run() => fakeRun(id: RunId('run-1'));
+  Run run({RunMode mode = RunMode.task}) =>
+      fakeRun(id: RunId('run-1'), mode: mode);
   ToolSpec tool() => fakeSpec('save', llmName: 'ext__save', risk: Risk.write);
 
   ApprovalPrompt promptOf(List<ApprovalPrompt> prompts) {
@@ -34,8 +35,39 @@ void main() {
     expect(prompt.input, {'q': 'x'});
     expect(
       prompt.deadline.difference(DateTime.now().toUtc()),
-      lessThanOrEqualTo(defaultApprovalTimeout),
+      lessThanOrEqualTo(taskApprovalTimeout),
     );
+  });
+
+  group('per-mode deadline', () {
+    Future<Duration> remainingFor(RunMode mode) async {
+      final channel = FakeApprovalChannel(false);
+      final service = ChannelApprovalService(channel: channel);
+      await service.ask(run(mode: mode), tool(), const {});
+      return promptOf(channel.prompts).deadline
+          .difference(DateTime.now().toUtc());
+    }
+
+    test('a task run waits the task timeout', () async {
+      final remaining = await remainingFor(RunMode.task);
+
+      expect(remaining, greaterThan(const Duration(hours: 23)));
+      expect(remaining, lessThanOrEqualTo(taskApprovalTimeout));
+    });
+
+    test('a chat run waits the default timeout', () async {
+      final remaining = await remainingFor(RunMode.chat);
+
+      expect(remaining, greaterThan(const Duration(seconds: 55)));
+      expect(remaining, lessThanOrEqualTo(defaultApprovalTimeout));
+    });
+
+    test('a resident run waits the default timeout', () async {
+      final remaining = await remainingFor(RunMode.resident);
+
+      expect(remaining, greaterThan(const Duration(seconds: 55)));
+      expect(remaining, lessThanOrEqualTo(defaultApprovalTimeout));
+    });
   });
 
   test('refuses when the channel answers no', () async {

@@ -36,6 +36,11 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 
+/// Wait-loop budget for daemon progress. `melos run test` runs four packages
+/// concurrently, so a few-second budget can observe an unfinished run or a
+/// not-yet-listed trigger on a loaded host.
+const _pollTimeout = Duration(seconds: 60);
+
 /// The webhook secret the test signs with, resolved from the environment.
 const String _webhookSecret = 'm9-e2e-top-secret';
 
@@ -178,7 +183,7 @@ void main() {
         final after = await rig.client.listRuns();
         expect(after, hasLength(1), reason: 'a duplicate run was created');
       },
-      timeout: const Timeout(Duration(seconds: 30)),
+      timeout: const Timeout(_pollTimeout),
     );
 
     test(
@@ -233,7 +238,7 @@ void main() {
         final finished = await _awaitFinished(rig.client, runs.single.id);
         expect(finished.state, 'completed');
       },
-      timeout: const Timeout(Duration(seconds: 30)),
+      timeout: const Timeout(_pollTimeout),
     );
 
     test('an approval decided through the API resumes a blocked run', () async {
@@ -277,7 +282,7 @@ void main() {
         reason: 'the approved tool did not run exactly once',
       );
       expect(llm.toolResult, isNotNull);
-    }, timeout: const Timeout(Duration(seconds: 30)));
+    }, timeout: const Timeout(_pollTimeout));
   });
 }
 
@@ -368,9 +373,9 @@ Future<void> _teardown(_Rig rig) async {
   if (rig.home.existsSync()) await rig.home.delete(recursive: true);
 }
 
-/// Polls the run list until it holds [count] runs or 5 s elapse.
+/// Polls the run list until it holds [count] runs or [_pollTimeout] elapses.
 Future<List<RunView>> _awaitRuns(AlteriOneClient client, int count) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final runs = await client.listRuns();
     if (runs.length >= count) return runs;
@@ -379,9 +384,9 @@ Future<List<RunView>> _awaitRuns(AlteriOneClient client, int count) async {
   return await client.listRuns();
 }
 
-/// Polls run [id] until it is finished or 5 s elapse.
+/// Polls run [id] until it is finished or [_pollTimeout] elapses.
 Future<RunView> _awaitFinished(AlteriOneClient client, String id) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final view = await client.getRun(id);
     if (view.state == 'completed' || view.state == 'failed') return view;
@@ -390,9 +395,9 @@ Future<RunView> _awaitFinished(AlteriOneClient client, String id) async {
   return await client.getRun(id);
 }
 
-/// Polls the pending approvals until one appears or 5 s elapse.
+/// Polls the pending approvals until one appears or [_pollTimeout] elapses.
 Future<ApprovalRequestView> _awaitApproval(AlteriOneClient client) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final approvals = await client.listApprovals();
     if (approvals.isNotEmpty) return approvals.first;

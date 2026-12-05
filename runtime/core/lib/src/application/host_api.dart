@@ -263,6 +263,7 @@ final class HostApi implements HostCallPort {
     this.process = const _FailClosedProcess(),
     this.http = const _FailClosedHttpClient(),
     this.artifacts = const _FailClosedArtifactStore(),
+    this.shellAllowlist = const [],
     this.hostEffects,
   });
 
@@ -289,6 +290,19 @@ final class HostApi implements HostCallPort {
 
   /// Runs `shell` commands (ADR-0030). Defaults to fail-closed.
   final HostShell shell;
+
+  /// The argv prefixes [shellRun] may run when non-empty (section 29.1).
+  ///
+  /// An empty list disables the gate, so every permitted argv runs (the
+  /// pre-allowlist behavior). That is allow-any for a direct caller that builds
+  /// this type itself; production relies on the daemon run scope granting
+  /// `host.shell` only when the profile's allowlist is non-empty (ADR-0039), so
+  /// an empty list still leaves shell disabled end to end. A non-empty list
+  /// admits a command only when some entry is an exact, element-wise prefix of
+  /// its argv. The gate is enforced before any journal record or process start;
+  /// a rejected command never reaches the effect. Risk-downgrade stays deferred:
+  /// a permitted command is still journalled as [Risk.destructive] (ADR-0030).
+  final List<List<String>> shellAllowlist;
 
   /// Starts and drives child processes for `process.*` (ADR-0033). Defaults to
   /// fail-closed.
@@ -413,13 +427,15 @@ final class HostApi implements HostCallPort {
   ///
   /// Requires `host.shell`. The command is always destructive: it is journalled
   /// as a [Risk.destructive] host effect before it runs and takes no checkpoint
-  /// (the allowlist/risk-downgrade is deferred, ADR-0030). The argv must be a
-  /// bare argument vector with no shell metacharacters; a violation throws
+  /// (risk-downgrade is deferred, ADR-0030). The argv must be a bare argument
+  /// vector with no shell metacharacters, and, when [shellAllowlist] is
+  /// non-empty, must match one of its prefixes; a violation throws
   /// [ShellRejectedException] before the effect.
   Future<Map<String, Object?>> shellRun(List<String> argv) async {
     const permission = 'host.shell';
     await _authorize('shell', permission);
     _validateArgv(argv);
+    _checkAllowlist(argv);
     final effects = hostEffects;
     if (effects != null) {
       await effects.record(
@@ -890,6 +906,26 @@ final class HostApi implements HostCallPort {
       if (_shellMetacharacters.hasMatch(arg)) {
         throw ShellRejectedException('metacharacter in argv: $arg');
       }
+    }
+  }
+
+  /// Rejects an argv that matches no [shellAllowlist] prefix, when the list is
+  /// non-empty. Each entry is an exact, case-sensitive, element-wise prefix:
+  /// `["dart","test"]` admits `dart test -r expanded` but not `dart testx` or
+  /// `dart run test`.
+  void _checkAllowlist(List<String> argv) {
+    if (shellAllowlist.isEmpty) return;
+    final allowed = shellAllowlist.any((prefix) {
+      if (prefix.length > argv.length) return false;
+      for (var i = 0; i < prefix.length; i++) {
+        if (argv[i] != prefix[i]) return false;
+      }
+      return true;
+    });
+    if (!allowed) {
+      throw ShellRejectedException(
+        'command not in shell allowlist: ${argv.join(' ')}',
+      );
     }
   }
 

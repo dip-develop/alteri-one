@@ -5,6 +5,8 @@
 /// `AgentEvent`s (docs/spec/domain.md, sections 8.10 and 8.11).
 library;
 
+import 'dart:async';
+
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
@@ -54,6 +56,30 @@ ToolCall _call(String id, String name) =>
 
 /// Lets the publisher's stream controller deliver queued events.
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
+
+/// An [ApprovalChannel] that plays [answers] in order.
+///
+/// A `null` entry never answers, so the service's own timeout fires; a `bool`
+/// entry answers immediately. A test uses this to time out one ask and then let
+/// a later ask prompt normally.
+final class _ScriptedApprovalChannel implements ApprovalChannel {
+  /// Creates the channel over the per-ask [answers].
+  new(this.answers);
+
+  /// The answer of each ask, in order; `null` means no answer.
+  final List<bool?> answers;
+
+  /// Number of asks reached.
+  int asks = 0;
+
+  @override
+  Future<bool> askApproval(ApprovalPrompt prompt) {
+    final index = asks++;
+    final answer = index < answers.length ? answers[index] : null;
+    if (answer == null) return Completer<bool>().future;
+    return Future.value(answer);
+  }
+}
 
 void main() {
   setUp(applyBlocDefaults);
@@ -280,7 +306,7 @@ void main() {
         final requested = approvals.first as ApprovalRequested;
         expect(requested.runId, 'run-1');
         expect(requested.tool, 'ext__save');
-        expect(requested.approvalId, 'run-1:0');
+        expect(requested.approvalId, matches(RegExp(r'^run-1:\d+:\d+$')));
         final resolved = approvals.last as ApprovalResolved;
         expect(resolved.approvalId, requested.approvalId);
         expect(resolved.granted, isTrue);
@@ -415,14 +441,18 @@ void main() {
 
       expect(result, isA<RunCompleted>());
       // The request reached the journal before the owner was asked.
-      expect(journal.approvalRecords, ['approvalRequested run-1:0 ext__save']);
+      expect(journal.approvalRecords, hasLength(1));
+      expect(
+        journal.approvalRecords.single,
+        matches(RegExp(r'^approvalRequested run-1:\d+:\d+ ext__save$')),
+      );
       final record = (await journal.approvalsForRun(RunId('run-1'))).single;
       expect(record.granted, isFalse);
       expect(record.reason, 'refused');
       expect(record.decidedAt, isNotNull);
     });
 
-    test('a timeout is journalled with reason timeout', () async {
+    test('a task approval timeout pauses the run and is journalled', () async {
       final journal = FakeJournal();
       final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
       final llm = FakeLlm((call, messages) {
@@ -431,7 +461,9 @@ void main() {
         }
         return _finalTurn('nothing saved');
       });
-      // The channel-backed service refuses when no answer arrives in time.
+      late RunBloc bloc;
+      final pause = PauseSignal();
+      // The channel-backed service times out when no answer arrives.
       final serviceWithChannel = RunService(
         deps: factory(
           llm: llm,
@@ -446,24 +478,276 @@ void main() {
         publisher: publisher,
         approvalsBloc: approvalsBloc,
         decisionSink: decisionSink,
+        blocFactory: (id) => bloc = RunBloc(runId: id),
       );
 
       final result = await serviceWithChannel.run(
         fakeRun(tools: {'ext__save'}),
+        pause: pause,
       );
       await _settle();
 
-      expect(result, isA<RunCompleted>());
-      final record = (await journal.approvalsForRun(RunId('run-1'))).single;
-      // A refusal with no answer: the run continues, the tool never ran.
-      expect(record.granted, isFalse);
+      // The timeout is a refusal of the step and a pause of the run: the loop
+      // stops at the next step boundary instead of continuing without the
+      // approved write (docs/spec/domain.md, section 8.8).
+      expect(result, isA<RunPaused>());
+      expect(bloc.state.runState, RunState.paused);
+      expect(pause.isPaused, isTrue);
+      final records = await journal.approvalsForRun(RunId('run-1'));
+      expect(records, hasLength(1));
+      // A refusal with no answer: the tool never ran.
+      expect(records.single.granted, isFalse);
       expect(tool.calls, 0);
       expect(journal.approvalResolutions, hasLength(1));
       // The channel-backed service reports the reason, so the audit record
       // tells a timeout apart from an owner who refused.
-      expect(record.reason, 'timeout');
-      expect(journal.approvalResolutions, ['approvalResolved run-1:0 timeout']);
+      expect(records.single.reason, 'timeout');
+      expect(journal.approvalResolutions, hasLength(1));
+      expect(
+        journal.approvalResolutions.single,
+        matches(RegExp(r'^approvalResolved run-1:\d+:\d+ timeout$')),
+      );
+      // A pause is not terminal: no `run.finished` is published.
+      expect(runs.whereType<RunFinished>(), isEmpty);
     });
+
+    test(
+      'a chat approval timeout is a refusal and the run continues',
+      () async {
+        final journal = FakeJournal();
+        final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+        final llm = FakeLlm((call, messages) {
+          if (call == 0) {
+            return _toolTurn([_call('c1', 'ext__save')]);
+          }
+          return _finalTurn('nothing saved');
+        });
+        late RunBloc bloc;
+        // The registry hands every run a pause signal; a chat timeout must not
+        // use it (docs/spec/domain.md, section 8.8).
+        final pause = PauseSignal();
+
+        final result =
+            await service(
+              deps: factory(
+                llm: llm,
+                journal: journal,
+                registry: FakeRegistry((_) => ToolSet([tool])),
+                policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+                approval: ChannelApprovalService(
+                  channel: FakeApprovalChannel(true, never: true),
+                  timeout: const Duration(milliseconds: 20),
+                ),
+              ),
+              factory: (id) => bloc = RunBloc(runId: id),
+            ).run(
+              fakeRun(mode: RunMode.chat, tools: {'ext__save'}),
+              pause: pause,
+            );
+        await _settle();
+
+        expect(result, isA<RunCompleted>());
+        expect(bloc.state.runState, RunState.completed);
+        expect(pause.isPaused, isFalse);
+        expect(tool.calls, 0);
+        final record = (await journal.approvalsForRun(RunId('run-1'))).single;
+        expect(record.granted, isFalse);
+        expect(record.reason, 'timeout');
+      },
+    );
+
+    test(
+      'a chat timeout denies only its ask and a later ask still prompts',
+      () async {
+        final journal = FakeJournal();
+        final first = FakeTool(fakeSpec('a', risk: Risk.write), output: 'a');
+        final second = FakeTool(fakeSpec('b', risk: Risk.write), output: 'b');
+        // The first ask times out; the queued second ask must still prompt and
+        // be approved (the timeout must not latch for a chat run).
+        final channel = _ScriptedApprovalChannel([null, true]);
+        final llm = FakeLlm((call, messages) {
+          if (call == 0) {
+            return _toolTurn([_call('c1', 'ext__a'), _call('c2', 'ext__b')]);
+          }
+          return _finalTurn('done');
+        });
+
+        final result = await service(
+          deps: factory(
+            llm: llm,
+            journal: journal,
+            registry: FakeRegistry((_) => ToolSet([first, second])),
+            policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+            approval: ChannelApprovalService(
+              channel: channel,
+              timeout: const Duration(milliseconds: 20),
+            ),
+          ),
+          factory: (id) => RunBloc(runId: id),
+        ).run(fakeRun(mode: RunMode.chat, tools: {'ext__a', 'ext__b'}));
+        await _settle();
+
+        expect(result, isA<RunCompleted>());
+        // Both asks reached the channel: the first timeout did not deny the
+        // second on entry. Only the timed-out call was refused.
+        expect(channel.asks, 2);
+        expect(first.calls, 0);
+        expect(second.calls, 1);
+        final records = await journal.approvalsForRun(RunId('run-1'));
+        expect(records, hasLength(2));
+        expect(
+          records.where((record) => record.reason == 'timeout'),
+          hasLength(1),
+        );
+        expect(
+          records.where((record) => record.granted ?? false),
+          hasLength(1),
+        );
+      },
+    );
+
+    test('a subtask approval timeout does not pause the parent', () async {
+      final journal = FakeJournal();
+      final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) {
+          return _toolTurn([
+            ToolCall.valid(
+              id: 'p0',
+              name: 'task__spawn',
+              input: const {
+                'goal': 'sub',
+                'tools': ['ext__save'],
+              },
+            ),
+          ]);
+        }
+        // The subtask asks for the write, is refused on timeout, and finishes.
+        if (call == 1) return _toolTurn([_call('c1', 'ext__save')]);
+        if (call == 2) return _finalTurn('sub done');
+        return _finalTurn('parent done');
+      });
+      late RunBloc bloc;
+      final pause = PauseSignal();
+
+      final result =
+          await service(
+            deps: factory(
+              llm: llm,
+              journal: journal,
+              registry: FakeRegistry((_) => ToolSet([tool])),
+              policy: PolicyGate(const {
+                Risk.read: Decision.allow,
+                Risk.write: Decision.ask,
+              }, true),
+              approval: ChannelApprovalService(
+                channel: FakeApprovalChannel(true, never: true),
+                timeout: const Duration(milliseconds: 20),
+              ),
+            ),
+            factory: (id) => bloc = RunBloc(runId: id),
+          ).run(
+            fakeRun(
+              tools: {'ext__save', 'task__spawn'},
+              // The default subtask share is 50 steps, so the parent must have more
+              // to keep stepping after the reservation.
+              budget: Budget(200, 60_000, const Duration(hours: 8), 2_048),
+            ),
+            pause: pause,
+          );
+      await _settle();
+
+      // A subtask has no pause signal of its own: its timeout is a refusal that
+      // lets the parent continue, never a request for the parent's signal.
+      expect(result, isA<RunCompleted>());
+      expect(bloc.state.runState, RunState.completed);
+      expect(pause.isPaused, isFalse);
+      // The timed-out write never ran; the parent still finished.
+      expect(tool.calls, 0);
+      expect(journal.approvalResolutions, hasLength(1));
+      expect(
+        journal.approvalResolutions.single,
+        matches(RegExp(r'^approvalResolved run-1:\d+:\d+ timeout$')),
+      );
+    });
+
+    test(
+      'a subtask timeout does not deny the parent\'s later approval',
+      () async {
+        final journal = FakeJournal();
+        final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+        // The subtask's write ask times out; the parent's later write ask must
+        // still prompt and be approved (the subtask timeout must not poison the
+        // parent's timeout state).
+        final channel = _ScriptedApprovalChannel([null, true]);
+        final llm = FakeLlm((call, messages) {
+          if (call == 0) {
+            return _toolTurn([
+              ToolCall.valid(
+                id: 'p0',
+                name: 'task__spawn',
+                input: const {
+                  'goal': 'sub',
+                  'tools': ['ext__save'],
+                },
+              ),
+            ]);
+          }
+          // The subtask asks for the write and is refused on timeout.
+          if (call == 1) return _toolTurn([_call('c1', 'ext__save')]);
+          if (call == 2) return _finalTurn('sub done');
+          // The parent asks for its own write; it must still prompt.
+          if (call == 3) return _toolTurn([_call('c3', 'ext__save')]);
+          return _finalTurn('parent done');
+        });
+        late RunBloc bloc;
+        final pause = PauseSignal();
+
+        final result =
+            await service(
+              deps: factory(
+                llm: llm,
+                journal: journal,
+                registry: FakeRegistry((_) => ToolSet([tool])),
+                policy: PolicyGate(const {
+                  Risk.read: Decision.allow,
+                  Risk.write: Decision.ask,
+                }, true),
+                approval: ChannelApprovalService(
+                  channel: channel,
+                  timeout: const Duration(milliseconds: 20),
+                ),
+              ),
+              factory: (id) => bloc = RunBloc(runId: id),
+            ).run(
+              fakeRun(
+                tools: {'ext__save', 'task__spawn'},
+                budget: Budget(200, 60_000, const Duration(hours: 8), 2_048),
+              ),
+              pause: pause,
+            );
+        await _settle();
+
+        expect(result, isA<RunCompleted>());
+        expect(bloc.state.runState, RunState.completed);
+        expect(pause.isPaused, isFalse);
+        // Two asks reached the channel: the subtask's timeout did not deny the
+        // parent's later approval on entry.
+        expect(channel.asks, 2);
+        // Only the parent's write ran; the subtask's timed-out write did not.
+        expect(tool.calls, 1);
+        final records = await journal.approvalsForRun(RunId('run-1'));
+        expect(records, hasLength(2));
+        expect(
+          records.where((record) => record.reason == 'timeout'),
+          hasLength(1),
+        );
+        expect(
+          records.where((record) => record.granted ?? false),
+          hasLength(1),
+        );
+      },
+    );
 
     test('a channel error is journalled with reason channel_error', () async {
       final journal = FakeJournal();
@@ -552,10 +836,11 @@ void main() {
 
       // The request is now outstanding and the run is blocked on it.
       expect(channel.asks, 1);
-      expect(approvalsBloc.state.pending, contains(ApprovalId('run-1:0')));
+      expect(approvalsBloc.state.pending, hasLength(1));
+      final pendingId = approvalsBloc.state.pending.keys.first;
 
       // Deliver the owner's answer the way the API resource does.
-      final outcome = decisionSink.decide(ApprovalId('run-1:0'), true);
+      final outcome = decisionSink.decide(pendingId, true);
       expect(outcome, ApprovalDecisionSinkOutcome.applied);
 
       final result = await future;
@@ -603,6 +888,166 @@ void main() {
       expect(bloc.state.runState, RunState.completed);
       expect(first.calls, 1);
       expect(second.calls, 1);
+    });
+
+    test('a multi-call timeout pauses once and denies the remaining asks', () async {
+      final journal = FakeJournal();
+      final first = FakeTool(fakeSpec('a', risk: Risk.write), output: 'a');
+      final second = FakeTool(fakeSpec('b', risk: Risk.write), output: 'b');
+      // The first ask times out; the queued second ask must not start its own
+      // timeout wait.
+      final channel = FakeApprovalChannel(true, never: true);
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) {
+          return _toolTurn([_call('c1', 'ext__a'), _call('c2', 'ext__b')]);
+        }
+        return _finalTurn('done');
+      });
+      final pause = PauseSignal();
+
+      final result = await service(
+        deps: factory(
+          llm: llm,
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([first, second])),
+          policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+          approval: ChannelApprovalService(
+            channel: channel,
+            timeout: const Duration(milliseconds: 40),
+          ),
+        ),
+        factory: (id) => RunBloc(runId: id),
+      ).run(fakeRun(tools: {'ext__a', 'ext__b'}), pause: pause);
+      await _settle();
+
+      expect(result, isA<RunPaused>());
+      expect(pause.isPaused, isTrue);
+      // Only the first ask reached the channel. The second was denied on entry
+      // after the timeout, so the step waited one timeout, not two.
+      expect(channel.asks, 1);
+      expect(first.calls, 0);
+      expect(second.calls, 0);
+      expect(journal.approvalRecords, hasLength(1));
+    });
+
+    test(
+      'a resumed task can decide its new approval through the sink',
+      () async {
+        final journal = FakeJournal();
+        final transcript = FakeTranscriptStore();
+        final tool = FakeTool(fakeSpec('save', risk: Risk.write), output: 'ok');
+        final llm = FakeLlm((call, messages) {
+          if (call <= 1) {
+            return _toolTurn([_call('c${call + 1}', 'ext__save')]);
+          }
+          return _finalTurn('saved');
+        });
+        final run = fakeRun(tools: {'ext__save'});
+        // The first execution gets a short window so the test pauses quickly.
+        // The resume gets a realistic window: the poll below must find the new
+        // pending request and decide it well inside the channel timeout, so it
+        // does not depend on scheduler timing.
+        final firstSvc = service(
+          deps: factory(
+            llm: llm,
+            journal: journal,
+            transcript: transcript,
+            registry: FakeRegistry((_) => ToolSet([tool])),
+            policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+            approval: ChannelApprovalService(
+              channel: FakeApprovalChannel(true, never: true),
+              timeout: const Duration(milliseconds: 40),
+            ),
+          ),
+          factory: (id) => RunBloc(runId: id),
+        );
+        final resumeSvc = service(
+          deps: factory(
+            llm: llm,
+            journal: journal,
+            transcript: transcript,
+            registry: FakeRegistry((_) => ToolSet([tool])),
+            policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+            approval: ChannelApprovalService(
+              channel: FakeApprovalChannel(true, never: true),
+              timeout: const Duration(seconds: 5),
+            ),
+          ),
+          factory: (id) => RunBloc(runId: id),
+        );
+
+        // First execution: the approval times out and the task pauses.
+        final paused = await firstSvc.run(run, pause: PauseSignal());
+        expect(paused, isA<RunPaused>());
+        expect(tool.calls, 0);
+        final firstId = (await journal.approvalsForRun(run.id)).single.id;
+
+        // Second execution (resume): a fresh approval is requested. It must not
+        // collide with the first execution's id, and the sink must deliver the
+        // owner's decision to the new request.
+        final resumedFuture = resumeSvc.resume(run, pause: PauseSignal());
+        String? pendingId;
+        for (var i = 0; i < 400 && pendingId == null; i++) {
+          final pending = approvalsBloc.state.pending;
+          if (pending.isNotEmpty) pendingId = pending.keys.first.value;
+          if (pendingId == null) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+        }
+        expect(pendingId, isNotNull);
+        expect(pendingId, isNot(firstId.value));
+
+        expect(
+          decisionSink.decide(ApprovalId(pendingId!), true),
+          ApprovalDecisionSinkOutcome.applied,
+        );
+
+        final resumed = await resumedFuture;
+        await _settle();
+        expect(resumed, isA<RunCompleted>());
+        expect(tool.calls, 1);
+
+        // Both journal records survive: the new id does not overwrite the old.
+        final all = await journal.approvalsForRun(run.id);
+        expect(all, hasLength(2));
+        expect(all.map((record) => record.id.value).toSet(), hasLength(2));
+      },
+    );
+
+    test('the journalled approval deadline is the per-mode deadline', () async {
+      Future<ApprovalRecord> recordFor(RunMode mode) async {
+        // A wall-clock journal, so `deadline - requestedAt` is the configured
+        // window rather than the difference between a fixed stamp and now.
+        final journal = FakeJournal(null, DateTime.now);
+        final tool = FakeTool(fakeSpec('save', risk: Risk.write));
+        final llm = FakeLlm((call, messages) {
+          if (call == 0) return _toolTurn([_call('c1', 'ext__save')]);
+          return _finalTurn('done');
+        });
+
+        await service(
+          deps: factory(
+            llm: llm,
+            journal: journal,
+            registry: FakeRegistry((_) => ToolSet([tool])),
+            policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+            approval: FakeApprovals(false),
+          ),
+          factory: (id) => RunBloc(runId: id),
+        ).run(fakeRun(tools: {'ext__save'}, mode: mode));
+        await _settle();
+        return (await journal.approvalsForRun(RunId('run-1'))).single;
+      }
+
+      final task = await recordFor(RunMode.task);
+      final taskWindow = task.deadline.difference(task.requestedAt);
+      expect(taskWindow, greaterThan(const Duration(hours: 23)));
+      expect(taskWindow, lessThanOrEqualTo(const Duration(hours: 24)));
+
+      final chat = await recordFor(RunMode.chat);
+      final chatWindow = chat.deadline.difference(chat.requestedAt);
+      expect(chatWindow, greaterThan(const Duration(seconds: 58)));
+      expect(chatWindow, lessThanOrEqualTo(const Duration(seconds: 60)));
     });
 
     test('mirrors approvals into ApprovalsBloc', () async {

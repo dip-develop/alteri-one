@@ -1,6 +1,6 @@
 # 0030. Extension→host call channel and `host.fs` subtree semantics
 
-- Status: Accepted
+- Status: Accepted; refined by 0039 (shell allowlist enforcement; risk downgrade deferred)
 - Date: 2026-11-29
 
 ## Context

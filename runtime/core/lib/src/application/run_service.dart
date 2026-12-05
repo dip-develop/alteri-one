@@ -104,17 +104,24 @@ final class RunService {
   /// other error are rethrown after the bloc reached its terminal state; a
   /// loop outcome is never turned into an exception.
   ///
-  /// [pause] is the owner's pause signal: when it is set at a step boundary the
-  /// loop returns [RunPaused], the bloc settles to `paused`, and no
-  /// `run.finished` is written, so the run stays resumable. [initialMessages]
-  /// replaces the built context; a resume passes the transcript-rebuilt context
-  /// so the loop continues from the last completed step.
+  /// [pause] is the pause signal: when it is set at a step boundary the loop
+  /// returns [RunPaused], the bloc settles to `paused`, and no `run.finished`
+  /// is written, so the run stays resumable. The owner sets it through
+  /// `pauseRun`; a timed-out task approval sets it too (section 8.8 of
+  /// docs/spec/domain.md). [initialMessages] replaces the built context; a
+  /// resume passes the transcript-rebuilt context so the loop continues from
+  /// the last completed step.
   Future<RunResult> run(
     Run run, {
     PauseSignal? pause,
     List<Message>? initialMessages,
   }) async {
     final bloc = _blocFactory(run.id);
+    // A token unique to this execution, stable for its lifetime. A wall-clock
+    // token (not a per-service counter) stays different after a daemon restart,
+    // so a resumed run's approvals cannot collide with a pre-restart id in the
+    // journal or the decision sink.
+    final execution = DateTime.now().microsecondsSinceEpoch.toString();
     final approvals = _RunApprovalBridge(
       inner: _deps.approvals,
       bloc: bloc,
@@ -123,7 +130,9 @@ final class RunService {
       journal: _deps.journal,
       publisher: _publisher,
       runId: run.id,
+      execution: execution,
       queue: SerialQueue(),
+      pause: pause,
     );
     // One ledger per task run, shared by the `task__spawn` slice and the loop:
     // a subtask reservation must lower what the parent loop may still spend
@@ -502,6 +511,9 @@ final class RunService {
 /// distinguishes a timeout and a broken channel, while a plain
 /// [ApprovalService] answers a boolean and is journalled as `refused`.
 ///
+/// A timeout of the top-level task run requests that run's pause signal, so
+/// the run pauses instead of continuing (docs/spec/domain.md, section 8.8).
+///
 /// Serialization (docs/spec/open-questions.md Q17): the agent loop runs a
 /// turn's tool calls with `Future.wait`, so two calls that both need approval
 /// would start two concurrent [ask]s. Every ask therefore runs inside one
@@ -518,7 +530,9 @@ final class _RunApprovalBridge implements ApprovalService {
     required JournalPort journal,
     required StatePublisher publisher,
     required RunId runId,
+    required String execution,
     required SerialQueue queue,
+    PauseSignal? pause,
     // ignore: prefer_initializing_formals
   }) : _inner = inner,
        // ignore: prefer_initializing_formals
@@ -534,7 +548,11 @@ final class _RunApprovalBridge implements ApprovalService {
        // ignore: prefer_initializing_formals
        _runId = runId,
        // ignore: prefer_initializing_formals
-       _queue = queue;
+       _execution = execution,
+       // ignore: prefer_initializing_formals
+       _queue = queue,
+       // ignore: prefer_initializing_formals
+       _pause = pause;
 
   /// The base approval service the request is delegated to.
   final ApprovalService _inner;
@@ -557,11 +575,36 @@ final class _RunApprovalBridge implements ApprovalService {
   /// The run the approval belongs to.
   final RunId _runId;
 
+  /// The execution token of [_runId] this bridge serves; see [RunService.run].
+  final String _execution;
+
   /// The per-run queue that serializes the asks.
   final SerialQueue _queue;
 
+  /// The top-level run's pause signal, or `null` when the run is not pausable.
+  ///
+  /// A subtask shares this bridge but runs with a different [Run] id, so the
+  /// signal is only requested for the top-level task run (see [_ask]).
+  final PauseSignal? _pause;
+
   /// Counter behind the generated approval ids.
   int _counter = 0;
+
+  /// Whether the top-level task run already timed out an approval.
+  ///
+  /// A top-level task approval timeout requests one pause. The turn's remaining
+  /// asks would otherwise each wait their own 24 h before the run pauses, so
+  /// once one times out every later ask returns denied immediately. Only the
+  /// top-level task run latches this: a chat or resident timeout and a subtask
+  /// timeout are single-ask denials (see [_timeout]).
+  bool _timedOut = false;
+
+  /// Completes when a top-level task ask times out, so an ask already in
+  /// flight is abandoned instead of waiting for its own timeout.
+  final Completer<void> _abort = Completer<void>();
+
+  /// Whether the pause signal was already requested, so it is requested once.
+  bool _pauseRequested = false;
 
   /// The request that is still outstanding, or `null` when none is.
   ///
@@ -621,8 +664,12 @@ final class _RunApprovalBridge implements ApprovalService {
   /// The body of one serialized ask.
   Future<bool> _ask(Run run, ToolSpec tool, Map<String, Object?> input) async {
     run.cancel.throwIfCancelled();
-    final id = ApprovalId('${_runId.value}:${_counter++}');
-    final deadline = DateTime.now().toUtc().add(defaultApprovalTimeout);
+    // A timeout of the top-level task run already asked it to pause, so a later
+    // tool call of the same turn is denied without another 24 h wait. Chat,
+    // resident, and subtask timeouts do not latch this (see [_timeout]).
+    if (_timedOut) return false;
+    final id = ApprovalId('${_runId.value}:$_execution:${_counter++}');
+    final deadline = DateTime.now().toUtc().add(_timeoutFor(run.mode));
     // The request, the delegation, and the decision share one guarded region:
     // a failure in any of them must first move the bloc out of
     // `waitingApproval`, or the service's `RunFailedEvent` would be an invalid
@@ -667,6 +714,7 @@ final class _RunApprovalBridge implements ApprovalService {
       // flight. A grant journalled for a run that is already cancelled would
       // claim a side effect that never runs, so the cancellation path wins.
       run.cancel.throwIfCancelled();
+      if (outcome == ApprovalOutcome.timeout) _timeout(run);
       final granted = outcome == ApprovalOutcome.granted;
       // Resolve once: if the run stopped while this ask was abandoned, the
       // service already denied the request and cleared the flag, so no second
@@ -715,6 +763,32 @@ final class _RunApprovalBridge implements ApprovalService {
   /// or an error the inner service threw.
   static String _cancelledOrError(Object error) =>
       error is RunCancelledException ? 'cancelled' : 'channel_error';
+
+  /// The approval timeout for [mode]: the inner channel's own override when it
+  /// has one, so the journalled record and the waiting channel use the same
+  /// window and cannot drift.
+  Duration _timeoutFor(RunMode mode) => switch (_inner) {
+    final ChannelApprovalService channel => channel.timeoutFor(mode),
+    _ => approvalTimeoutFor(mode),
+  };
+
+  /// Records a timeout of the top-level task run: marks the bridge timed out,
+  /// aborts an ask already in flight, and requests that run's pause once.
+  ///
+  /// Only the top-level task run latches this state. A chat or resident
+  /// timeout is a refusal of that ask that lets the run continue, so a later
+  /// approval in the same execution still prompts normally. A subtask runs with
+  /// its own run id and has no pause signal, so its timeout denies that ask
+  /// without touching the parent's timeout or pause state
+  /// (docs/spec/domain.md, section 8.8).
+  void _timeout(Run run) {
+    if (run.mode != RunMode.task || run.id != _runId) return;
+    _timedOut = true;
+    if (!_abort.isCompleted) _abort.complete();
+    if (_pauseRequested) return;
+    _pauseRequested = true;
+    _pause?.request();
+  }
 
   /// Asks [inner] and keeps the reason of the decision.
   ///
@@ -776,6 +850,16 @@ final class _RunApprovalBridge implements ApprovalService {
           granted ? ApprovalOutcome.granted : ApprovalOutcome.refused,
         ),
       ),
+    );
+    // An ask already in flight when another ask of the execution times out is
+    // abandoned and denied, so a multi-call step waits one timeout, not one per
+    // call. With the serial queue this can only fire for a concurrent ask, but
+    // the race keeps the guarantee if the serialization is ever relaxed.
+    unawaited(
+      _abort.future.then((_) {
+        _decisionSink.abandon(id);
+        complete(ApprovalOutcome.refused);
+      }),
     );
     return completer.future;
   }

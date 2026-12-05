@@ -19,6 +19,11 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart' hide RunView;
 import 'package:test/test.dart';
 
+/// Wait-loop budget for daemon progress. `melos run test` runs four packages
+/// concurrently, so a few-second budget can observe an unfinished run or a
+/// not-yet-delivered event on a loaded host.
+const _pollTimeout = Duration(seconds: 60);
+
 /// A [LlmPort] that answers every turn with [reply] and requests no tools, so a
 /// run reaches [RunCompleted] without a real model.
 final class _FakeLlm implements LlmPort {
@@ -119,7 +124,7 @@ void main() {
       final finished = await rig.client
           .events(reconnectDelay: const Duration(milliseconds: 50))
           .firstWhere((event) => event is RunFinished && event.runId == runId)
-          .timeout(const Duration(seconds: 5));
+          .timeout(_pollTimeout);
 
       expect(finished, isA<RunFinished>());
       final result = finished as RunFinished;
@@ -129,7 +134,7 @@ void main() {
       // The REST view agrees with the streamed terminal event.
       final view = await _awaitRun(rig.client, runId, 'completed');
       expect(view.result, 'done');
-    });
+    }, timeout: const Timeout(_pollTimeout));
 
     test('SSE replay resumes from since with no gap and no duplicate', () async {
       // Two completed runs journal their lifecycle records. The journal `seq`
@@ -174,7 +179,7 @@ void main() {
       // reconnect lost nothing and repeated nothing.
       final combined = <int>[...headSeqs, ...tailSeqs];
       expect(_strictlyIncreasing(combined), isTrue);
-    });
+    }, timeout: const Timeout(_pollTimeout));
 
     test('API behavior matches the unit-level server', () async {
       final info = await rig.client.getInfo();
@@ -199,13 +204,13 @@ void main() {
   });
 }
 
-/// Polls the run [id] until it reaches [state] or 5 s elapse.
+/// Polls the run [id] until it reaches [state] or [_pollTimeout] elapses.
 Future<RunView> _awaitRun(
   AlteriOneClient client,
   String id,
   String state,
 ) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final view = await client.getRun(id);
     if (view.state == state) return view;
@@ -224,7 +229,7 @@ Future<List<AgentEvent>> _readEvents(
       .events(since: since, reconnectDelay: const Duration(milliseconds: 50))
       .take(count)
       .toList()
-      .timeout(const Duration(seconds: 5));
+      .timeout(_pollTimeout);
 }
 
 /// Whether [seqs] is strictly increasing (each value greater than the one

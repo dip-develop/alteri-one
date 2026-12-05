@@ -19,6 +19,27 @@ import 'dart:async';
 import '../domain/ids.dart';
 import 'host_api.dart';
 
+/// The effective grant of the built-in `workspace` extension for a task run
+/// (ADR-0030; docs/spec/task-mode.md, section 29.1).
+///
+/// The workspace file operations need `host.fs:<root>`. `host.shell` is granted
+/// only when [shellAllowlist] is non-empty: shell is disabled unless the profile
+/// configures an allowlist, so a run without one fails the permission check at
+/// the host boundary. With a non-empty allowlist the gate still admits only
+/// allowlisted argv prefixes.
+EffectiveApproval workspaceHostApproval({
+  required String root,
+  required List<List<String>> shellAllowlist,
+}) {
+  final permissions = <String>{'host.fs:$root'};
+  if (shellAllowlist.isNotEmpty) permissions.add('host.shell');
+  return EffectiveApproval(
+    EffectivePermissions(permissions),
+    const <String>{},
+    const <String>{},
+  );
+}
+
 /// The per-run host context a built-in extension's host-call resolves against.
 ///
 /// [factory] is the per-run [HostApiFactory] (root and run id fixed); [root] is

@@ -485,6 +485,7 @@ final class DaemonHostApiFactory implements HostApiFactory {
     this.http,
     this.transcript,
     this.runId,
+    this.shellAllowlist = const [],
   });
 
   /// The run's workspace root.
@@ -504,6 +505,10 @@ final class DaemonHostApiFactory implements HostApiFactory {
   /// The run the host-calls belong to, or `null` when they are not journalled.
   final RunId? runId;
 
+  /// The argv prefixes `shellRun` may run when non-empty (section 29.1). An
+  /// empty list disables the gate.
+  final List<List<String>> shellAllowlist;
+
   @override
   HostApi build(String extensionId, EffectiveApproval approval) {
     final store = transcript;
@@ -516,6 +521,7 @@ final class DaemonHostApiFactory implements HostApiFactory {
       memory: memory,
       journal: journal,
       shell: shell,
+      shellAllowlist: shellAllowlist,
       process: process ?? DaemonHostProcess(),
       http: http ?? DaemonHostHttpClient(),
       artifacts: store == null
