@@ -6,7 +6,8 @@
 /// Parses the command line with `package:args`, builds the matching command,
 /// and returns its exit code (docs/spec/clients-cli.md, section 19). The entry
 /// point (`runtime/bin`) reads the token file and the base URL and passes them
-/// in; this library never reads files and never starts a daemon.
+/// in; this library never reads the token/config files and never starts a
+/// daemon.
 library;
 
 import 'dart:io';
@@ -26,6 +27,18 @@ import 'commands/triggers_command.dart';
 import 'commands/watch_command.dart';
 import 'exit_code.dart';
 
+/// The platform a [ServiceCommand] targets for the running host.
+///
+/// Selects the systemd user unit on Linux, the launchd LaunchAgent on macOS,
+/// the Task Scheduler logon task on Windows, and reports-and-exits on any other
+/// platform (docs/spec/deployment.md, sections 18.5–18.7).
+ServicePlatform servicePlatformForHost() {
+  if (Platform.isLinux) return ServicePlatform.linux;
+  if (Platform.isMacOS) return ServicePlatform.macos;
+  if (Platform.isWindows) return ServicePlatform.windows;
+  return ServicePlatform.unsupported;
+}
+
 /// Parses `alterione` arguments and dispatches to a command.
 ///
 /// [baseUrl] and [token] come from the caller; [stdin] feeds the interactive
@@ -39,6 +52,10 @@ final class AlteriOneCli {
     required this.err,
     this.stdin,
     ClientBuilder? clientBuilder,
+    this.serviceHome,
+    this.serviceMode = 'local',
+    this.servicePlatform,
+    this.serviceRunner,
   }) : _buildClient = clientBuilder ?? _defaultClient;
 
   /// The daemon base URL.
@@ -57,6 +74,23 @@ final class AlteriOneCli {
   final StringSink err;
 
   final ClientBuilder _buildClient;
+
+  /// The home directory the `service` command writes units under. The
+  /// composition root passes the resolved home; `null` falls back to the
+  /// process environment inside [ServiceCommand].
+  final String? serviceHome;
+
+  /// The deployment mode the `service` command generates for (`local` or
+  /// `remote`; section 18.6).
+  final String serviceMode;
+
+  /// The platform the `service` command targets. Defaults to the running host
+  /// ([servicePlatformForHost]).
+  final ServicePlatform? servicePlatform;
+
+  /// The runner the `service` command uses. Defaults to a real
+  /// [ProcessCommandRunner]; a test injects a fake.
+  final CommandRunner? serviceRunner;
 
   CliIo get _io => CliIo(out: out, err: err, stdin: stdin);
 
@@ -290,8 +324,10 @@ final class AlteriOneCli {
       token: token,
       buildClient: _buildClient,
       action: parsed,
-      windows: Platform.isWindows,
-      runner: const ProcessCommandRunner(),
+      platform: servicePlatform ?? servicePlatformForHost(),
+      runner: serviceRunner ?? const ProcessCommandRunner(),
+      home: serviceHome,
+      mode: serviceMode,
       jsonOutput: results.flag('json'),
     ).execute();
   }

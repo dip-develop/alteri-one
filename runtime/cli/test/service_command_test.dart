@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// The `alterione service` command (docs/spec/clients-cli.md, section 19;
-/// docs/spec/deployment.md, section 18.7; ADR-0009, T20).
+/// docs/spec/deployment.md, sections 18.5–18.7; ADR-0009, T20).
 ///
-/// The Task Scheduler registration is a manual gate: the command builds the
-/// `schtasks` command line and runs it through an injected [CommandRunner], so
-/// these tests assert the command shape without ever invoking `schtasks`.
+/// The service registration is a manual gate: the command writes the platform
+/// unit file and builds the enable/disable command line, then runs it through an
+/// injected [CommandRunner], so these tests assert the unit content and the
+/// command shape without ever invoking `systemctl`/`launchctl`/`schtasks`.
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:alteri_one_cli/alteri_one_cli.dart';
 import 'package:test/test.dart';
@@ -35,8 +37,12 @@ ClientBuilder _noClient() =>
 
 ServiceCommand _command({
   required ServiceAction action,
-  required bool windows,
+  required ServicePlatform platform,
   required CommandRunner runner,
+  String? home,
+  String systemdSystemDir = defaultSystemdSystemDir,
+  bool? isRoot,
+  String mode = 'local',
   bool json = false,
   StringSink? out,
   StringSink? err,
@@ -46,18 +52,22 @@ ServiceCommand _command({
   token: null,
   buildClient: _noClient(),
   action: action,
-  windows: windows,
+  platform: platform,
   runner: runner,
+  home: home,
+  mode: mode,
+  systemdSystemDir: systemdSystemDir,
+  isRoot: isRoot,
   jsonOutput: json,
 );
 
 void main() {
-  group('service install', () {
+  group('service install (Windows)', () {
     test('builds the schtasks logon command line', () async {
       final runner = _FakeRunner();
       final int code = await _command(
         action: ServiceAction.install,
-        windows: true,
+        platform: ServicePlatform.windows,
         runner: runner,
       ).execute();
 
@@ -83,7 +93,7 @@ void main() {
       final StringBuffer err = StringBuffer();
       final int code = await _command(
         action: ServiceAction.install,
-        windows: true,
+        platform: ServicePlatform.windows,
         runner: runner,
         err: err,
       ).execute();
@@ -93,12 +103,12 @@ void main() {
     });
   });
 
-  group('service uninstall', () {
+  group('service uninstall (Windows)', () {
     test('builds the schtasks delete command line', () async {
       final runner = _FakeRunner();
       final int code = await _command(
         action: ServiceAction.uninstall,
-        windows: true,
+        platform: ServicePlatform.windows,
         runner: runner,
       ).execute();
 
@@ -113,12 +123,12 @@ void main() {
     });
   });
 
-  group('service status', () {
+  group('service status (Windows)', () {
     test('builds the schtasks query command line', () async {
       final runner = _FakeRunner();
       final int code = await _command(
         action: ServiceAction.status,
-        windows: true,
+        platform: ServicePlatform.windows,
         runner: runner,
       ).execute();
 
@@ -136,7 +146,7 @@ void main() {
       final StringBuffer out = StringBuffer();
       final int code = await _command(
         action: ServiceAction.status,
-        windows: true,
+        platform: ServicePlatform.windows,
         runner: runner,
         out: out,
       ).execute();
@@ -146,32 +156,343 @@ void main() {
     });
   });
 
-  group('non-Windows', () {
+  group('service install (Linux, systemd user unit)', () {
+    late Directory temp;
+    late String home;
+    late Directory systemTemp;
+
+    setUp(() {
+      temp = Directory.systemTemp.createTempSync('alterione_svc');
+      home = temp.path;
+      systemTemp = Directory.systemTemp.createTempSync('alterione_sys');
+    });
+
+    tearDown(() {
+      if (temp.existsSync()) temp.deleteSync(recursive: true);
+      if (systemTemp.existsSync()) systemTemp.deleteSync(recursive: true);
+    });
+
     test(
-      'status reports the logon task is Windows-only and does not run it',
+      'writes the local unit and enables it with systemctl --user',
       () async {
         final runner = _FakeRunner();
-        final StringBuffer out = StringBuffer();
         final int code = await _command(
-          action: ServiceAction.status,
-          windows: false,
+          action: ServiceAction.install,
+          platform: ServicePlatform.linux,
           runner: runner,
-          out: out,
+          home: home,
         ).execute();
 
         expect(code, ExitCode.success);
-        expect(out.toString().toLowerCase(), contains('windows-only'));
-        // The runner is never invoked on a non-Windows host.
-        expect(runner.commands, isEmpty);
+        final String unitPath =
+            '$home/.config/systemd/user/$systemdUnitFileName';
+        final String unit = File(unitPath).readAsStringSync();
+        // Section 18.5: WantedBy=default.target, Restart, TimeoutStopSec=30.
+        expect(unit, contains('WantedBy=default.target'));
+        expect(unit, contains('Restart=on-failure'));
+        expect(unit, contains('TimeoutStopSec=30'));
+        expect(unit, contains('ExecStart=alterione serve'));
+        // Local unit never runs as a dedicated user.
+        expect(unit, isNot(contains('User=alterione')));
+        expect(runner.commands.single, <String>[
+          'systemctl',
+          '--user',
+          'enable',
+          unitPath,
+        ]);
+        // Non-root assertion: no sudo/root anywhere in the generated commands.
+        expect(runner.commands.single, isNot(contains('sudo')));
+        expect(runner.commands.single.join(' '), isNot(contains('root')));
       },
     );
+
+    test('writes the remote unit to the absolute system dir and enables it '
+        'system-wide', () async {
+      final runner = _FakeRunner();
+      final String systemDir = '${systemTemp.path}/etc/systemd/system';
+      final int code = await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.linux,
+        runner: runner,
+        home: home,
+        mode: 'remote',
+        systemdSystemDir: systemDir,
+        isRoot: true,
+      ).execute();
+
+      expect(code, ExitCode.success);
+      // The remote unit is a system unit under the absolute system dir
+      // (section 18.6), never under $HOME.
+      final String unitPath = '$systemDir/$systemdUnitFileName';
+      final String unit = File(unitPath).readAsStringSync();
+      expect(unit, contains('User=alterione'));
+      expect(unit, contains('WantedBy=multi-user.target'));
+      // System scope: `systemctl enable` without `--user`.
+      expect(runner.commands.single, <String>['systemctl', 'enable', unitPath]);
+      expect(runner.commands.single, isNot(contains('--user')));
+      expect(runner.commands.single, isNot(contains('sudo')));
+      // Nothing is written under the user home.
+      expect(
+        File('$home/etc/systemd/system/$systemdUnitFileName').existsSync(),
+        isFalse,
+      );
+    });
+
+    test(
+      'remote install without root reports an error and exits non-zero',
+      () async {
+        final runner = _FakeRunner();
+        final StringBuffer err = StringBuffer();
+        final String systemDir = '${systemTemp.path}/etc/systemd/system';
+        final int code = await _command(
+          action: ServiceAction.install,
+          platform: ServicePlatform.linux,
+          runner: runner,
+          home: home,
+          mode: 'remote',
+          systemdSystemDir: systemDir,
+          isRoot: false,
+          err: err,
+        ).execute();
+
+        expect(code, ExitCode.failure);
+        expect(err.toString().toLowerCase(), contains('root'));
+        // No unit is written and no command is run.
+        expect(runner.commands, isEmpty);
+        expect(File('$systemDir/$systemdUnitFileName').existsSync(), isFalse);
+      },
+    );
+
+    test(
+      'remote uninstall disables the system unit and removes the file',
+      () async {
+        final String systemDir = '${systemTemp.path}/etc/systemd/system';
+        final install = _FakeRunner();
+        await _command(
+          action: ServiceAction.install,
+          platform: ServicePlatform.linux,
+          runner: install,
+          home: home,
+          mode: 'remote',
+          systemdSystemDir: systemDir,
+          isRoot: true,
+        ).execute();
+        final String unitPath = '$systemDir/$systemdUnitFileName';
+        expect(File(unitPath).existsSync(), isTrue);
+
+        final runner = _FakeRunner();
+        final int code = await _command(
+          action: ServiceAction.uninstall,
+          platform: ServicePlatform.linux,
+          runner: runner,
+          home: home,
+          mode: 'remote',
+          systemdSystemDir: systemDir,
+          isRoot: true,
+        ).execute();
+
+        expect(code, ExitCode.success);
+        // System scope: `systemctl disable` without `--user`.
+        expect(runner.commands.single, <String>[
+          'systemctl',
+          'disable',
+          systemdUnitFileName,
+        ]);
+        expect(runner.commands.single, isNot(contains('--user')));
+        expect(File(unitPath).existsSync(), isFalse);
+      },
+    );
+
+    test('status reports installed after install', () async {
+      final install = _FakeRunner();
+      await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.linux,
+        runner: install,
+        home: home,
+      ).execute();
+
+      final StringBuffer out = StringBuffer();
+      final statusRunner = _FakeRunner();
+      final int code = await _command(
+        action: ServiceAction.status,
+        platform: ServicePlatform.linux,
+        runner: statusRunner,
+        home: home,
+        out: out,
+      ).execute();
+
+      expect(code, ExitCode.success);
+      expect(out.toString(), contains('installed'));
+      expect(statusRunner.commands, isEmpty);
+    });
+
+    test('uninstall disables the unit and removes the file', () async {
+      final install = _FakeRunner();
+      await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.linux,
+        runner: install,
+        home: home,
+      ).execute();
+      final String unitPath = '$home/.config/systemd/user/$systemdUnitFileName';
+      expect(File(unitPath).existsSync(), isTrue);
+
+      final runner = _FakeRunner();
+      final int code = await _command(
+        action: ServiceAction.uninstall,
+        platform: ServicePlatform.linux,
+        runner: runner,
+        home: home,
+      ).execute();
+
+      expect(code, ExitCode.success);
+      expect(runner.commands.single, <String>[
+        'systemctl',
+        '--user',
+        'disable',
+        systemdUnitFileName,
+      ]);
+      expect(runner.commands.single, isNot(contains('sudo')));
+      expect(File(unitPath).existsSync(), isFalse);
+    });
+
+    test('status reports not installed on a clean home', () async {
+      final runner = _FakeRunner();
+      final StringBuffer out = StringBuffer();
+      final int code = await _command(
+        action: ServiceAction.status,
+        platform: ServicePlatform.linux,
+        runner: runner,
+        home: home,
+        out: out,
+      ).execute();
+
+      expect(code, ExitCode.success);
+      expect(out.toString().toLowerCase(), contains('not installed'));
+      expect(runner.commands, isEmpty);
+    });
+  });
+
+  group('service install (macOS, launchd LaunchAgent)', () {
+    late Directory temp;
+    late String home;
+
+    setUp(() {
+      temp = Directory.systemTemp.createTempSync('alterione_svc');
+      home = temp.path;
+    });
+
+    tearDown(() {
+      if (temp.existsSync()) temp.deleteSync(recursive: true);
+    });
+
+    test(
+      'writes the plist with KeepAlive and loads it with launchctl',
+      () async {
+        final runner = _FakeRunner();
+        final int code = await _command(
+          action: ServiceAction.install,
+          platform: ServicePlatform.macos,
+          runner: runner,
+          home: home,
+        ).execute();
+
+        expect(code, ExitCode.success);
+        final String plistPath =
+            '$home/Library/LaunchAgents/$launchdPlistFileName';
+        final String plist = File(plistPath).readAsStringSync();
+        expect(plist, contains('<key>KeepAlive</key>'));
+        expect(plist, contains('<key>RunAtLoad</key>'));
+        expect(plist, contains('<string>alterione</string>'));
+        expect(plist, contains('<string>serve</string>'));
+        expect(runner.commands.single, <String>[
+          'launchctl',
+          'load',
+          '-w',
+          plistPath,
+        ]);
+        expect(runner.commands.single, isNot(contains('sudo')));
+      },
+    );
+
+    test('uninstall unloads the plist and removes the file', () async {
+      final install = _FakeRunner();
+      await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.macos,
+        runner: install,
+        home: home,
+      ).execute();
+      final String plistPath =
+          '$home/Library/LaunchAgents/$launchdPlistFileName';
+      expect(File(plistPath).existsSync(), isTrue);
+
+      final runner = _FakeRunner();
+      final int code = await _command(
+        action: ServiceAction.uninstall,
+        platform: ServicePlatform.macos,
+        runner: runner,
+        home: home,
+      ).execute();
+
+      expect(code, ExitCode.success);
+      expect(runner.commands.single, <String>[
+        'launchctl',
+        'unload',
+        '-w',
+        plistPath,
+      ]);
+      expect(File(plistPath).existsSync(), isFalse);
+    });
+
+    test('status reports installed after install', () async {
+      final install = _FakeRunner();
+      await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.macos,
+        runner: install,
+        home: home,
+      ).execute();
+
+      final StringBuffer out = StringBuffer();
+      final statusRunner = _FakeRunner();
+      final int code = await _command(
+        action: ServiceAction.status,
+        platform: ServicePlatform.macos,
+        runner: statusRunner,
+        home: home,
+        out: out,
+      ).execute();
+
+      expect(code, ExitCode.success);
+      expect(out.toString(), contains('installed'));
+      expect(statusRunner.commands, isEmpty);
+    });
+  });
+
+  group('unsupported platform', () {
+    test('reports and exits 0 without running anything', () async {
+      final runner = _FakeRunner();
+      final StringBuffer out = StringBuffer();
+      final int code = await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.unsupported,
+        runner: runner,
+        out: out,
+      ).execute();
+
+      expect(code, ExitCode.success);
+      expect(out.toString().toLowerCase(), contains('not supported'));
+      expect(runner.commands, isEmpty);
+    });
 
     test('--json reports the unsupported platform as JSON', () async {
       final runner = _FakeRunner();
       final StringBuffer out = StringBuffer();
       final int code = await _command(
         action: ServiceAction.install,
-        windows: false,
+        platform: ServicePlatform.unsupported,
         runner: runner,
         json: true,
         out: out,
@@ -180,7 +501,6 @@ void main() {
       expect(code, ExitCode.success);
       final Object? decoded = jsonDecode(out.toString());
       final Map<String, Object?> object = decoded! as Map<String, Object?>;
-      expect(object['windows'], isFalse);
       expect(object['supported'], isFalse);
       expect(runner.commands, isEmpty);
     });
