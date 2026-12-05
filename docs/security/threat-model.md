@@ -43,9 +43,9 @@ not protect against.
 - **Extension contracts.** An extension receives no core object. It exchanges
   serializable messages over the host API and sees only the state projection
   for its granted topics; it cannot call into the bloc or the domain.
-- **Local HTTP.** The daemon binds loopback by default and checks `Host`,
-  bearer token scopes, and the `SameSite=Strict` cookie. The local HTTP surface
-  is a trust boundary even though it runs on the same machine.
+- **Local HTTP.** The daemon binds loopback by default and checks `Host` and
+  bearer token scopes. The local HTTP surface is a trust boundary even though
+  it runs on the same machine.
 - **Process and network.** A spawned server or an outbound request is a
   separate capability (`process:<id>`, `net:<host>`) checked on every call;
   child processes and sockets are closed when the extension is drained.
@@ -78,6 +78,9 @@ not protect against.
 - **No remote mode.** Remote deployment, TLS, certificate pinning, pairing rate
   limits, and `public_hosts` are post-MVP (ADR-0041). Do not rely on the
   remote-mode security controls; they are not implemented.
+- **No browser cookie yet.** The web client will receive a `SameSite=Strict`
+  cookie when M10 lands; local HTTP today authenticates with the bearer token
+  only.
 - **Approvals are not encrypted yet.** The `approvals` box is plaintext until
   the OS keyring lands. Memory is encrypted only when the `memory_hive` backend
   is configured with a key; the keyring is deferred and the `0600` file is the

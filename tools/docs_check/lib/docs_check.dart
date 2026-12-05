@@ -167,6 +167,9 @@ class DocsChecker {
         continue;
       }
       if (inFence) continue;
+      // Four or more leading spaces start an indented code block on GitHub, so
+      // a `#` there is literal text, not a heading.
+      if (line.startsWith('\t') || line.length - trimmed.length >= 4) continue;
       final match = RegExp(r'^(#{1,6})\s+(.*)$').firstMatch(trimmed);
       if (match == null) continue;
       var text = match.group(2)!.replaceFirst(RegExp(r'\s+#+\s*$'), '');
@@ -187,7 +190,10 @@ class DocsChecker {
     var value = text.trim().toLowerCase();
     value = value.replaceAll(RegExp(r'<[^>]*>'), '');
     value = value.replaceAll(RegExp(r'[^a-z0-9_\s-]'), '');
-    value = value.replaceAll(RegExp(r'\s+'), '-');
+    // GitHub maps each literal space to one hyphen, so two spaces stay two
+    // hyphens (`Part 1 — HTTP` -> `part-1--http`); collapsing runs would not
+    // match its anchors.
+    value = value.replaceAll(' ', '-');
     return value;
   }
 
