@@ -565,16 +565,11 @@ final class ExtensionUnavailable extends ExtensionActionResult {
   const new();
 }
 
-/// The load was rejected: a duplicate tool name, a signature or permission
-/// check failed, or a profile rule would lower a loaded tool's risk. A 400 in
-/// the route (`invalid_request`); [message] carries the reason when the daemon
-/// knows it.
+/// The load was rejected: a duplicate tool name, or a signature or permission
+/// check failed. A 400 in the route (`invalid_request`).
 final class ExtensionActionRejected extends ExtensionActionResult {
-  /// Creates a rejected result with an optional [message].
-  const new({this.message});
-
-  /// The reason the load was rejected, or `null` for the generic error code.
-  final String? message;
+  /// Creates a rejected result.
+  const new();
 }
 
 /// The outcome of delivering a verified webhook body to a trigger

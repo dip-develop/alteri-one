@@ -109,16 +109,6 @@ final class ExtensionCrashedEvent extends ExtensionsEvent {
   final String extensionId;
 }
 
-/// Validates a freshly spawned extension's tools before the bloc admits it
-/// (docs/spec/prompts-config.md, section 14.3).
-///
-/// Runs after the extension's tools are registered and before `loaded` is
-/// emitted. Throwing rejects the load: the bloc kills the extension and removes
-/// it again, so a rejected extension never serves a tool. The composition root
-/// installs one that re-checks the profile's `tool_risks`; without it no
-/// profile rule is checked at load.
-typedef ExtensionLoadValidator = void Function(LoadedExtension loaded);
-
 /// The extension registry: loaded, draining, crashed, stopped
 /// (docs/spec/domain.md, section 8.10).
 ///
@@ -191,27 +181,6 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   final Map<String, Uri> _uris = {};
   final Map<String, int> _crashes = {};
   final Map<String, EffectiveApproval> _approvals = {};
-  final Map<String, Completer<String?>> _loadWaiters = {};
-
-  ExtensionLoadValidator? _loadValidator;
-
-  /// Installs [validator], run on every load before the extension is admitted.
-  void useLoadValidator(ExtensionLoadValidator validator) {
-    _loadValidator = validator;
-  }
-
-  /// Loads [extensionId] from [uri] and completes when the load has settled.
-  ///
-  /// Completes with `null` on success, or with the reason the load failed, so an
-  /// API caller can report the rejection instead of a phantom `loaded` view.
-  /// Adding [ExtensionLoadRequestedEvent] directly still works; such a caller
-  /// receives no outcome.
-  Future<String?> load(String extensionId, Uri uri) {
-    final completer = Completer<String?>();
-    _loadWaiters[extensionId] = completer;
-    add(ExtensionLoadRequestedEvent(extensionId: extensionId, uri: uri));
-    return completer.future;
-  }
 
   /// The configuration blocks (for example `mcp`) delivered to every spawned
   /// extension's transport (M8 Step 4; Option B). Empty until the composition
@@ -271,46 +240,13 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
     final LoadedExtension loaded;
     try {
       loaded = await _spawn(extensionId, uri);
-    } on Object catch (error) {
-      _completeLoad(extensionId, '$error');
+    } on Object {
       emit(_with(extensionId, ExtensionLifecycle.crashed));
       return;
     }
     _uris[extensionId] = uri;
     _register(extensionId, loaded);
-    final validator = _loadValidator;
-    if (validator != null) {
-      try {
-        validator(loaded);
-      } on Object catch (error) {
-        // A rejected load must not leave the extension registered or serving.
-        await _discard(extensionId);
-        _completeLoad(extensionId, '$error');
-        emit(_with(extensionId, ExtensionLifecycle.crashed));
-        return;
-      }
-    }
     emit(_with(extensionId, ExtensionLifecycle.loaded));
-    _completeLoad(extensionId, null);
-  }
-
-  /// Removes a registered extension that failed validation before `loaded` was
-  /// emitted, so the registry looks exactly as it did before the load attempt.
-  Future<void> _discard(String extensionId) async {
-    final loaded = _loaded.remove(extensionId);
-    _uris.remove(extensionId);
-    _crashes.remove(extensionId);
-    _approvals.remove(extensionId);
-    memoryBackends?.unregister(extensionId);
-    await _subs.remove(extensionId)?.cancel();
-    await loaded?.kill();
-  }
-
-  void _completeLoad(String extensionId, String? error) {
-    final completer = _loadWaiters.remove(extensionId);
-    if (completer != null && !completer.isCompleted) {
-      completer.complete(error);
-    }
   }
 
   Future<void> _onUnload(
@@ -500,13 +436,6 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
 
   @override
   Future<void> close() async {
-    // Release a pending `load` future so a caller awaiting it does not hang.
-    for (final completer in _loadWaiters.values) {
-      if (!completer.isCompleted) {
-        completer.complete('the extension host is shutting down');
-      }
-    }
-    _loadWaiters.clear();
     final ids = _loaded.keys.toList();
     // Clear the restart bookkeeping first so a backoff already in flight in
     // `_onCrash` sees no uri and returns without emitting into a closed bloc.

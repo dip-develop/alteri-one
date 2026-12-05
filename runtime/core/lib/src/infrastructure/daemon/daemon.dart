@@ -12,7 +12,6 @@ import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:yaml/yaml.dart';
 
 import '../../application/agent/checkpoint_recorder.dart';
-import '../../application/agent/extension_tool_registry.dart';
 import '../../application/agent/run_result.dart';
 import '../../application/agent/tool_set.dart';
 import '../../application/approval/approval_channel.dart';
@@ -256,51 +255,166 @@ final class Daemon {
         _lock = lock;
     }
 
-    configureCore(environment: 'prod');
-    // Install the configured daily spending limit before any run is resolved,
-    // so the agent deps capture the daemon-wide ledger (section 29.5).
-    registerDailySpendLimit(_config.dailyTokenLimit);
-    await registerJournal(directory: _paths.journalDirectory);
-    // The trigger last-fire/next-fire box opens next to the journal, with the
-    // same durability (docs/spikes/m9-triggers-services.md, decision 1).
-    await registerTriggerStore(directory: _paths.journalDirectory);
-    _profile ??= ProfileLoader(env: _environment).parse(_config.profile);
-    registerProfile(profile: _profile!, channel: approvalChannel);
-    registerLlmPort(llm);
-    _registerMemoryBackends(memoryBackends, memoryBackendResolver);
-    if (toolRegistry != null) {
-      // Replace the fail-closed empty registry before RunService is first
-      // resolved, so the agent deps capture the injected tools.
-      if (getIt.isRegistered<ToolRegistry>()) {
-        await getIt.unregister<ToolRegistry>();
-      }
-      getIt.registerSingleton<ToolRegistry>(toolRegistry);
-    }
-    // Validate the profile's tool-risk overrides against the risks the installed
-    // tools declare. The profile was registered before the registry was
-    // populated, so this is the first point the declared risks are known. A
-    // rejected start must not leave the instance lock held or a half-registered
-    // profile in the container, so tear down the same resources stop() does.
-    final declaredRisks = <String, Risk>{
-      for (final spec in getIt<ToolRegistry>().snapshot(_profile!.id).specs)
-        spec.name: spec.risk,
-    };
     try {
+      configureCore(environment: 'prod');
+      // Install the configured daily spending limit before any run is resolved,
+      // so the agent deps capture the daemon-wide ledger (section 29.5).
+      registerDailySpendLimit(_config.dailyTokenLimit);
+      await registerJournal(directory: _paths.journalDirectory);
+      // The trigger last-fire/next-fire box opens next to the journal, with the
+      // same durability (docs/spikes/m9-triggers-services.md, decision 1).
+      await registerTriggerStore(directory: _paths.journalDirectory);
+      _profile ??= ProfileLoader(env: _environment).parse(_config.profile);
+      registerProfile(profile: _profile!, channel: approvalChannel);
+      registerLlmPort(llm);
+      _registerMemoryBackends(memoryBackends, memoryBackendResolver);
+      if (toolRegistry != null) {
+        // Replace the fail-closed empty registry before RunService is first
+        // resolved, so the agent deps capture the injected tools.
+        if (getIt.isRegistered<ToolRegistry>()) {
+          await getIt.unregister<ToolRegistry>();
+        }
+        getIt.registerSingleton<ToolRegistry>(toolRegistry);
+      }
+      // Validate the profile's tool-risk overrides against the risks the tools
+      // present at startup declare (built-ins). The profile was registered before
+      // the registry was populated, so this is the first point their risks are
+      // known. Loaded AOT extensions register tools later and are not checked
+      // here; runtime `effectiveRisk` still enforces their declared risks.
+      final declaredRisks = <String, Risk>{
+        for (final spec in getIt<ToolRegistry>().snapshot(_profile!.id).specs)
+          spec.name: spec.risk,
+      };
       _profile!.validateToolRisks(declaredRisks);
+      // Install the host-call factory before any extension is loaded, so a loaded
+      // extension's transport gets a per-extension HostApi attached at register
+      // time (ADR-0030). Null leaves every host-call fail-closed (forbidden).
+      final factory = hostApiFactory;
+      if (factory != null) {
+        getIt<ExtensionsBloc>().useHostApiFactory(factory);
+      }
+      // Deliver the validated configuration blocks (for example `mcp`, `lsp`) to
+      // the loaded-extension transport before any extension is loaded, so a
+      // spawned extension reads its own block through `ExtensionContext.config`
+      // (M8 Step 4 / M7 Step 7; Option B).
+      getIt<ExtensionsBloc>().useConfigBlocks({
+        'mcp': mcpBlockFromSpecs(_config.mcpServers),
+        'lsp': lspBlockFromSpecs(_config.lspServers),
+      });
+
+      final service = getIt<RunService>();
+      final publisher = getIt<StatePublisher>();
+      final journal = getIt<JournalPort>();
+      final approvalsBloc = getIt<ApprovalsBloc>();
+      final registry = RunRegistry(
+        service: service,
+        journal: journal,
+        publisher: publisher,
+        restorer: _buildCheckpointRestorer(),
+        hostScope: _buildHostScope(),
+      )..profile = _profile!;
+      _runs = registry;
+
+      // The scheduler starts triggered runs through the registry (Step 3): the
+      // bloc holds no policy and no `dart:io`, it calls this narrow port. The
+      // adapter publishes `trigger.fired` after the run is created so a client
+      // watching `StateTopic.triggers` sees the fire (Step 6).
+      await registerTriggerRunStarter(_TriggerRunStarter(registry, publisher));
+      final scheduler = getIt<SchedulerBloc>();
+      scheduler.useTriggers(_config.triggers);
+      // The webhook receiver admits events through the same cubit (Step 5): it
+      // enforces depth/rate/enabled and starts the run. Wire the loaded specs now
+      // (deferred from Step 4).
+      final triggersCubit = getIt<TriggersCubit>()
+        ..useTriggers(_config.triggers);
+      // Register every loaded trigger and seed the cubit's `enabled` flag from
+      // the spec, so the flag the API/webhook/scheduler read is authoritative
+      // (M9 Step 6). `register` starts a new trigger disabled, so an enabled
+      // spec is flipped on explicitly.
+      for (final spec in _config.triggers) {
+        triggersCubit.register(spec.id);
+        if (spec.enabled) triggersCubit.setEnabled(spec.id, true);
+      }
+      // Publish `trigger.fired` when a trigger starts a run (Step 6): the run
+      // starter adapter emits the event on the triggers topic after the run is
+      // created, so a client watching `StateTopic.triggers` sees the fire.
+      // A trigger whose next-fire is in the past produces exactly one run at
+      // startup (missed-run collapse, section 8.7). No triggers, no event.
+      if (_config.triggers.isNotEmpty) {
+        scheduler.add(const SchedulerStartedEvent());
+      }
+
+      final token = TokenStore(_paths.config).loadOrCreate();
+      final tokenResolver = _TokenMapResolver({token: _ownerToken()});
+
+      final api = HttpApi(
+        serverInfo: _serverInfo,
+        allowedHosts: _allowedHosts(),
+        pairing: pairing ?? PairingService(),
+        tokenResolver: tokenResolver,
+        runs: registry,
+        approvals: _ApprovalsResource(
+          approvalsBloc,
+          getIt<ApprovalDecisionSink>(),
+        ),
+        extensions: _ExtensionsResource(getIt<ExtensionsBloc>(), _paths),
+        triggers: _TriggersResource(
+          triggersCubit,
+          _config.triggers,
+          getIt<TriggerStorePort>(),
+          publisher,
+        ),
+        webhook: _WebhookResource(triggersCubit, _config.triggers),
+        doctor: _DoctorResource(
+          config: _config,
+          registry: getIt<ProviderRegistry>(),
+          extensions: getIt<ExtensionsBloc>(),
+          verifier: getIt<ManifestVerifier>(),
+          fetch: _defaultToolsFetch,
+        ),
+        publisher: publisher,
+        journal: journal,
+      );
+
+      // The shutdown guard (section 18.2, step 1): once [_shuttingDown] flips,
+      // a request that would start or drive a run gets `503 shutting_down`
+      // before it reaches the resource port. Reads stay served so a client can
+      // drain state while the daemon stops.
+      final handler = const Pipeline()
+          .addMiddleware(_shutdownGuard)
+          .addHandler(api.handler);
+      _server = await shelf_io.serve(
+        handler,
+        _config.bindHost,
+        _config.bindPort,
+      );
+      _started = true;
+
+      // The platform stop source (section 18.7, T20): a Windows logon task has
+      // no SIGTERM, so the daemon listens for the IPC stop endpoint and runs the
+      // same [stop] sequence when it emits. A no-op signal never emits.
+      if (stopSignal != null) {
+        _stopSignal = stopSignal;
+        _stopSubscription = stopSignal.onStop.listen((_) => stop());
+      }
     } on ConfigurationException {
-      // Close in stop()'s order (extensions, then Hive) before releasing the
-      // lock, so a retry can reopen the same home. The lock release and the
-      // container reset sit in `finally`: a throwing close must neither mask
-      // the configuration error nor leave the container half-reset.
+      // Tear down what start() opened before the profile was rejected, in
+      // stop()'s order (extensions, then Hive), so a retry can reopen the same
+      // home. A close error must not mask the configuration error; the lock
+      // release and container reset always run.
       try {
-        if (getIt.isRegistered<ExtensionsBloc>()) {
-          await getIt<ExtensionsBloc>().close();
-        }
-        if (getIt.isRegistered<HiveJournal>()) {
-          await getIt<HiveJournal>().close();
-        }
-        if (getIt.isRegistered<HiveTriggerStore>()) {
-          await getIt<HiveTriggerStore>().close();
+        try {
+          if (getIt.isRegistered<ExtensionsBloc>()) {
+            await getIt<ExtensionsBloc>().close();
+          }
+          if (getIt.isRegistered<HiveJournal>()) {
+            await getIt<HiveJournal>().close();
+          }
+          if (getIt.isRegistered<HiveTriggerStore>()) {
+            await getIt<HiveTriggerStore>().close();
+          }
+        } on Object {
+          // The configuration error wins over a failing close.
         }
       } finally {
         _lock?.release();
@@ -308,118 +422,6 @@ final class Daemon {
         await getIt.reset();
       }
       rethrow;
-    }
-    // The snapshot above only covers the tools present at startup; an AOT
-    // extension loads later and registers more tools. Validate the profile
-    // overrides again when an extension registers, before the bloc admits it
-    // (section 14.3), so a rule that lowers an extension tool's risk rejects
-    // the load instead of taking effect.
-    getIt<ExtensionsBloc>().useLoadValidator((_) => _validateLoadedToolRisks());
-    // Install the host-call factory before any extension is loaded, so a loaded
-    // extension's transport gets a per-extension HostApi attached at register
-    // time (ADR-0030). Null leaves every host-call fail-closed (forbidden).
-    final factory = hostApiFactory;
-    if (factory != null) {
-      getIt<ExtensionsBloc>().useHostApiFactory(factory);
-    }
-    // Deliver the validated configuration blocks (for example `mcp`, `lsp`) to
-    // the loaded-extension transport before any extension is loaded, so a
-    // spawned extension reads its own block through `ExtensionContext.config`
-    // (M8 Step 4 / M7 Step 7; Option B).
-    getIt<ExtensionsBloc>().useConfigBlocks({
-      'mcp': mcpBlockFromSpecs(_config.mcpServers),
-      'lsp': lspBlockFromSpecs(_config.lspServers),
-    });
-
-    final service = getIt<RunService>();
-    final publisher = getIt<StatePublisher>();
-    final journal = getIt<JournalPort>();
-    final approvalsBloc = getIt<ApprovalsBloc>();
-    final registry = RunRegistry(
-      service: service,
-      journal: journal,
-      publisher: publisher,
-      restorer: _buildCheckpointRestorer(),
-      hostScope: _buildHostScope(),
-    )..profile = _profile!;
-    _runs = registry;
-
-    // The scheduler starts triggered runs through the registry (Step 3): the
-    // bloc holds no policy and no `dart:io`, it calls this narrow port. The
-    // adapter publishes `trigger.fired` after the run is created so a client
-    // watching `StateTopic.triggers` sees the fire (Step 6).
-    await registerTriggerRunStarter(_TriggerRunStarter(registry, publisher));
-    final scheduler = getIt<SchedulerBloc>();
-    scheduler.useTriggers(_config.triggers);
-    // The webhook receiver admits events through the same cubit (Step 5): it
-    // enforces depth/rate/enabled and starts the run. Wire the loaded specs now
-    // (deferred from Step 4).
-    final triggersCubit = getIt<TriggersCubit>()..useTriggers(_config.triggers);
-    // Register every loaded trigger and seed the cubit's `enabled` flag from
-    // the spec, so the flag the API/webhook/scheduler read is authoritative
-    // (M9 Step 6). `register` starts a new trigger disabled, so an enabled
-    // spec is flipped on explicitly.
-    for (final spec in _config.triggers) {
-      triggersCubit.register(spec.id);
-      if (spec.enabled) triggersCubit.setEnabled(spec.id, true);
-    }
-    // Publish `trigger.fired` when a trigger starts a run (Step 6): the run
-    // starter adapter emits the event on the triggers topic after the run is
-    // created, so a client watching `StateTopic.triggers` sees the fire.
-    // A trigger whose next-fire is in the past produces exactly one run at
-    // startup (missed-run collapse, section 8.7). No triggers, no event.
-    if (_config.triggers.isNotEmpty) {
-      scheduler.add(const SchedulerStartedEvent());
-    }
-
-    final token = TokenStore(_paths.config).loadOrCreate();
-    final tokenResolver = _TokenMapResolver({token: _ownerToken()});
-
-    final api = HttpApi(
-      serverInfo: _serverInfo,
-      allowedHosts: _allowedHosts(),
-      pairing: pairing ?? PairingService(),
-      tokenResolver: tokenResolver,
-      runs: registry,
-      approvals: _ApprovalsResource(
-        approvalsBloc,
-        getIt<ApprovalDecisionSink>(),
-      ),
-      extensions: _ExtensionsResource(getIt<ExtensionsBloc>(), _paths),
-      triggers: _TriggersResource(
-        triggersCubit,
-        _config.triggers,
-        getIt<TriggerStorePort>(),
-        publisher,
-      ),
-      webhook: _WebhookResource(triggersCubit, _config.triggers),
-      doctor: _DoctorResource(
-        config: _config,
-        registry: getIt<ProviderRegistry>(),
-        extensions: getIt<ExtensionsBloc>(),
-        verifier: getIt<ManifestVerifier>(),
-        fetch: _defaultToolsFetch,
-      ),
-      publisher: publisher,
-      journal: journal,
-    );
-
-    // The shutdown guard (section 18.2, step 1): once [_shuttingDown] flips,
-    // a request that would start or drive a run gets `503 shutting_down`
-    // before it reaches the resource port. Reads stay served so a client can
-    // drain state while the daemon stops.
-    final handler = const Pipeline()
-        .addMiddleware(_shutdownGuard)
-        .addHandler(api.handler);
-    _server = await shelf_io.serve(handler, _config.bindHost, _config.bindPort);
-    _started = true;
-
-    // The platform stop source (section 18.7, T20): a Windows logon task has
-    // no SIGTERM, so the daemon listens for the IPC stop endpoint and runs the
-    // same [stop] sequence when it emits. A no-op signal never emits.
-    if (stopSignal != null) {
-      _stopSignal = stopSignal;
-      _stopSubscription = stopSignal.onStop.listen((_) => stop());
     }
   }
 
@@ -475,28 +477,6 @@ final class Daemon {
         const <String>{},
       ),
     );
-  }
-
-  /// Re-checks the profile's `tool_risks` against every tool now available,
-  /// including the ones a just-registered extension contributes
-  /// (docs/spec/prompts-config.md, section 14.3).
-  ///
-  /// Throws [ConfigurationException] when a rule lowers a declared risk. The
-  /// [ExtensionsBloc] calls this before it admits a loaded extension, so the
-  /// rejected extension is never served.
-  void _validateLoadedToolRisks() {
-    final declaredRisks = <String, Risk>{
-      for (final spec in getIt<ToolRegistry>().snapshot(_profile!.id).specs)
-        spec.name: spec.risk,
-      // The production composition root installs the built-in-only registry, so
-      // read the loaded extensions' tools from the bloc itself; a duplicate key
-      // (when the default composite registry is in use) is harmless.
-      for (final spec in ExtensionToolRegistry(
-        getIt<ExtensionsBloc>(),
-      ).snapshot(_profile!.id).specs)
-        spec.name: spec.risk,
-    };
-    _profile!.validateToolRisks(declaredRisks);
   }
 
   /// Registers the built-in memory backend handles the generated entry
@@ -921,11 +901,12 @@ final class _ApprovalsResource implements ApprovalResourcePort {
 /// (docs/spec/api.md, section 16.3; M5 Step 16).
 ///
 /// [listExtensions] reads the registry. [loadExtension] resolves the module at
-/// `<data>/extensions/<id>.aot`, rejects a duplicate id, and awaits the bloc's
-/// load: a spawn, manifest, or profile-risk rejection returns
-/// [ExtensionActionRejected] with the reason, so a failed load is never reported
-/// as `loaded`. [unloadExtension] adds an [ExtensionUnloadRequestedEvent] so the
-/// bloc drains it to `stopped`.
+/// `<data>/extensions/<id>.aot`, rejects a duplicate id, and adds a
+/// [ExtensionLoadRequestedEvent] so the bloc spawns, verifies, and registers it;
+/// [unloadExtension] adds an [ExtensionUnloadRequestedEvent] so the bloc drains
+/// it to `stopped`. The action is applied to the bloc asynchronously, so the
+/// returned view reflects the intended state; a concurrent `GET /v1/extensions`
+/// reports the settled state.
 final class _ExtensionsResource implements ExtensionResourcePort {
   new(this._bloc, this._paths);
   final ExtensionsBloc _bloc;
@@ -946,10 +927,7 @@ final class _ExtensionsResource implements ExtensionResourcePort {
     if (!module.existsSync()) {
       return const ExtensionUnavailable();
     }
-    final rejection = await _bloc.load(id, module.uri);
-    if (rejection != null) {
-      return ExtensionActionRejected(message: rejection);
-    }
+    _bloc.add(ExtensionLoadRequestedEvent(extensionId: id, uri: module.uri));
     return ExtensionActionApplied(ExtensionView(id: id, state: 'loaded'));
   }
 

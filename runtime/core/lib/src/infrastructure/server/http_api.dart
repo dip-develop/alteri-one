@@ -700,10 +700,7 @@ final class HttpApi {
     return switch (result) {
       ExtensionActionApplied(:final view) => _json(200, view.toJson()),
       ExtensionUnavailable() => _text(503, ApiErrorCode.extensionUnavailable),
-      ExtensionActionRejected(:final message) => _text(
-        400,
-        message ?? ApiErrorCode.invalidRequest,
-      ),
+      ExtensionActionRejected() => _text(400, ApiErrorCode.invalidRequest),
     };
   }
 

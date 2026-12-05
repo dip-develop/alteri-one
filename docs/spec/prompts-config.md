@@ -98,7 +98,7 @@ The `triggers/*.yaml` file (section 14.9) runs the same pipeline.
 
 Error messages never repeat substituted secret values. `alterione config check` runs steps 1–5 without starting the daemon.
 
-In M2 the loader implements steps 1–4 and 6 for the profile file itself, plus the token checks of step 5. The existence checks (providers, prompts, tools) wait for the daemon and the extension registry (M4, Q10); `Profile.validateToolRisks` rejects a risk-lowering rule as soon as the declared risks of the loaded tools are known ([ADR-0015](../adr/0015-schemantic-in-core-config-schema.md)): the daemon checks the tools present at start, then checks again when an AOT extension loads and registers its tools, rejecting that load if it would lower one of them.
+In M2 the loader implements steps 1–4 and 6 for the profile file itself, plus the token checks of step 5. The existence checks (providers, prompts, tools) wait for the daemon and the extension registry (M4, Q10); `Profile.validateToolRisks` rejects a risk-lowering rule as soon as the declared risks of the loaded tools are known ([ADR-0015](../adr/0015-schemantic-in-core-config-schema.md)): the daemon checks the tools present at start (built-ins). A loaded AOT module extension registers its tools only after start, so its declared risks are not validated at startup; the higher of the declared risk and the profile rule is still enforced at run time by `effectiveRisk`, so a configured rule never lowers the effective risk. `[VERIFY]` load-time revalidation is deferred to #175.
 
 ### 14.4 YAML pitfalls
 
