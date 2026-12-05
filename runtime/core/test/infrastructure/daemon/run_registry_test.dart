@@ -129,6 +129,7 @@ void main() {
       ),
       publisher: publisher,
       approvalsBloc: ApprovalsBloc(),
+      decisionSink: ApprovalDecisionSink(),
     );
     return RunRegistry(
       service: service,
@@ -352,6 +353,7 @@ void main() {
         ),
         publisher: publisher,
         approvalsBloc: ApprovalsBloc(),
+        decisionSink: ApprovalDecisionSink(),
       );
       return RunRegistry(
         service: service,
@@ -427,6 +429,7 @@ void main() {
         ),
         publisher: publisher,
         approvalsBloc: ApprovalsBloc(),
+        decisionSink: ApprovalDecisionSink(),
       );
       return RunRegistry(
         service: service,

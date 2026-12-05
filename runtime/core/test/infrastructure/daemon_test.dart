@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
@@ -284,6 +285,109 @@ void main() {
       await controller.close();
     });
   });
+
+  group('approvals through the API (M9 Step 7)', () {
+    test('a run blocked in waitingApproval resumes when decided over HTTP', () async {
+      // A write-risk tool and a profile that answers `ask`, so the run blocks
+      // in `waitingApproval`. The interactive channel never answers, so only
+      // the HTTP decision can resume the run.
+      final tool = _OneCallTool(fakeSpec('save', risk: Risk.write), 'ok');
+      final daemon = Daemon(
+        paths: paths(),
+        config: const DaemonConfig(
+          layers: {},
+          profile: {
+            'id': 'assistant',
+            'model': 'local',
+            'prompt': 'assistant',
+            'tools': ['ext__save'],
+            'risk_rules': {'read': 'allow', 'write': 'ask'},
+          },
+        ),
+        serverInfo: ServerInfo(sdk: '3.14.0', capabilities: const ['sse']),
+      );
+      await daemon.start(
+        llm: _llmRequestingTool('ext__save'),
+        toolRegistry: _OneToolRegistry(tool),
+        // A channel that never answers: the owner's answer comes from the API.
+        approvalChannel: FakeApprovalChannel(true, never: true),
+      );
+      addTearDown(daemon.stop);
+
+      final token = TokenStore(paths().config).readExisting()!;
+
+      final view = await daemon.runs.createRun(
+        const RunCreateRequest(profile: 'assistant', input: 'hi'),
+      );
+      // The run blocks in `waitingApproval`: the channel is silent, so the
+      // pending approval appears and stays until it is decided.
+      final approvalId = await _awaitPendingApproval(daemon.port, token);
+
+      // The owner approves through the API: the decision reaches the live
+      // channel and the run resumes.
+      final decided = await _request(
+        daemon.port,
+        'POST',
+        'v1/approvals/$approvalId',
+        token: token,
+        body: {'approved': true},
+      );
+      expect(decided.status, 200);
+
+      final done = await _awaitState(daemon.runs, view.id, RunState.completed);
+      expect(done.state, RunState.completed);
+      // The approved tool actually ran.
+      expect(tool.calls, 1);
+    });
+
+    test('a second decision on the same approval gets 409', () async {
+      final tool = _OneCallTool(fakeSpec('save', risk: Risk.write), 'ok');
+      final daemon = Daemon(
+        paths: paths(),
+        config: const DaemonConfig(
+          layers: {},
+          profile: {
+            'id': 'assistant',
+            'model': 'local',
+            'prompt': 'assistant',
+            'tools': ['ext__save'],
+            'risk_rules': {'read': 'allow', 'write': 'ask'},
+          },
+        ),
+        serverInfo: ServerInfo(sdk: '3.14.0', capabilities: const ['sse']),
+      );
+      await daemon.start(
+        llm: _llmRequestingTool('ext__save'),
+        toolRegistry: _OneToolRegistry(tool),
+        approvalChannel: FakeApprovalChannel(true, never: true),
+      );
+      addTearDown(daemon.stop);
+
+      final token = TokenStore(paths().config).readExisting()!;
+      await daemon.runs.createRun(
+        const RunCreateRequest(profile: 'assistant', input: 'hi'),
+      );
+      final approvalId = await _awaitPendingApproval(daemon.port, token);
+
+      final first = await _request(
+        daemon.port,
+        'POST',
+        'v1/approvals/$approvalId',
+        token: token,
+        body: {'approved': true},
+      );
+      expect(first.status, 200);
+
+      final second = await _request(
+        daemon.port,
+        'POST',
+        'v1/approvals/$approvalId',
+        token: token,
+        body: {'approved': false},
+      );
+      expect(second.status, 409);
+    });
+  });
 }
 
 /// Polls [registry] until run [id] reaches [state], or 2 s elapse.
@@ -299,6 +403,27 @@ Future<RunView> _awaitState(
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
   return (await registry.getRun(id))!;
+}
+
+/// Polls the approvals resource until one is pending and returns its id.
+Future<String> _awaitPendingApproval(int port, String token) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (DateTime.now().isBefore(deadline)) {
+    final listed = await _request(
+      port,
+      'GET',
+      'v1/approvals?pending=true',
+      token: token,
+    );
+    final pending =
+        (jsonDecode(listed.body) as Map<String, Object?>)['approvals']
+            as List<Object?>;
+    if (pending.isNotEmpty) {
+      return (pending.single as Map<String, Object?>)['id'] as String;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  throw StateError('no pending approval appeared');
 }
 
 /// A [ToolPort] whose [call] completes only when [gate] does.
@@ -321,6 +446,51 @@ final class _BlockingTool(
 final class _OneToolRegistry(final ToolPort tool) implements ToolRegistry {
   @override
   ToolSet snapshot(String profile) => ToolSet([tool]);
+}
+
+/// A [ToolPort] that records its calls and returns [output].
+final class _OneCallTool(final ToolSpec _spec, final String _output)
+    implements ToolPort {
+  /// Number of [call]s.
+  int calls = 0;
+
+  @override
+  ToolSpec get spec => _spec;
+
+  @override
+  Future<Object?> call(Map<String, Object?> input, CancelToken cancel) async {
+    calls++;
+    return _output;
+  }
+}
+
+/// Issues one HTTP request against the daemon and returns the status and body.
+Future<({int status, String body})> _request(
+  int port,
+  String method,
+  String path, {
+  String? token,
+  Object? body,
+}) async {
+  final client = HttpClient();
+  try {
+    final request = await client.openUrl(
+      method,
+      Uri.parse('http://localhost:$port/$path'),
+    );
+    request.headers.set('host', 'localhost');
+    if (token != null) request.headers.set('authorization', 'Bearer $token');
+    if (body != null) {
+      final encoded = jsonEncode(body);
+      request.headers.contentLength = encoded.length;
+      request.write(encoded);
+    }
+    final response = await request.close();
+    final text = await response.transform(utf8.decoder).join();
+    return (status: response.statusCode, body: text);
+  } finally {
+    client.close();
+  }
 }
 
 /// A [StopSignal] backed by a [StreamController] the test drives.

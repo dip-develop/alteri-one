@@ -14,6 +14,7 @@ import '../application/agent/daily_spend_ledger.dart';
 import '../application/agent/extension_tool_registry.dart';
 import '../application/agent/skill_load_tool.dart';
 import '../application/agent/tool_set.dart';
+import '../application/approval/approval_decision_sink.dart';
 import '../application/approvals_bloc.dart';
 import '../application/extensions_bloc.dart';
 import '../application/host_api.dart';
@@ -206,6 +207,12 @@ abstract class CoreModule {
     daily: daily,
   );
 
+  /// The shared delivery point for an owner's approval decision
+  /// (docs/plan/M9.md Step 7): the run bridge registers a pending ask and the
+  /// HTTP resource delivers the decision through it.
+  @lazySingleton
+  ApprovalDecisionSink approvalDecisionSink() => ApprovalDecisionSink();
+
   /// The service that binds a run to its [RunBloc] and publishes the
   /// resulting events (docs/spec/domain.md, sections 8.10 and 8.11).
   ///
@@ -217,10 +224,12 @@ abstract class CoreModule {
     AgentDepsFactory deps,
     StatePublisher publisher,
     ApprovalsBloc approvalsBloc,
+    ApprovalDecisionSink decisionSink,
   ) => RunService(
     deps: deps,
     publisher: publisher,
     approvalsBloc: approvalsBloc,
+    decisionSink: decisionSink,
   );
 }
 

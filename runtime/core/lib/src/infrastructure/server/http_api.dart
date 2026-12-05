@@ -634,6 +634,9 @@ final class HttpApi {
     );
     return switch (result) {
       ApprovalDecided(:final view) => _json(200, view.toJson()),
+      // The 404 reuses `run_not_found`: the contracts error table
+      // (docs/spec/contracts.md, section 10.3) defines no `approval_not_found`.
+      // Revisit if a dedicated code is added.
       ApprovalNotFound() => _text(404, ApiErrorCode.runNotFound),
       ApprovalConflict() => _text(409, ApiErrorCode.approvalConflict),
     };

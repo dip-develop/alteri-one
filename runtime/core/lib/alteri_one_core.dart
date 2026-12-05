@@ -34,6 +34,7 @@ export 'src/application/agent/tool_set.dart';
 export 'src/application/agent/transcript_recorder.dart';
 export 'src/application/agent/untrusted_wrap.dart';
 export 'src/application/approval/approval_channel.dart';
+export 'src/application/approval/approval_decision_sink.dart';
 export 'src/application/approval/approval_outcome.dart';
 export 'src/application/approval/channel_approval_service.dart';
 export 'src/application/approval/serial_queue.dart';
