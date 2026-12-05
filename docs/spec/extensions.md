@@ -28,7 +28,7 @@ discovered → verified → spawned → active → draining → stopped
              rejected   handshake-timeout   crashed → restart (backoff) or stopped
 ```
 
-- **Load.** Verify the signature and the sha256 hash, spawn, receive `hello` within 10 seconds, publish a new routing snapshot. The reference swap is atomic: Dart is single-threaded within an isolate.
+- **Load.** Verify the signature and the sha256 hash, spawn, receive `hello` within 10 seconds, then admit: before registering the extension the registry re-checks the profile's `tool_risks` overrides against the declared risk of each tool the manifest provides (every loaded tool is `Risk.external` until the manifest carries a per-tool risk; [section 14.3](prompts-config.md), [ADR-0043](../adr/0043-extension-load-risk-admission.md)). A rejected admission kills the module before anything is registered, so no tool is served and the load is reported `crashed`. After admission it publishes a new routing snapshot. The reference swap is atomic: Dart is single-threaded within an isolate.
 - **Unload.** Remove the routes from the new snapshot. Wait for in-flight calls up to 5 seconds. Then kill the isolate.
 - **Update.** AOT modules are not patched in place. A new version is a new file. Load v2 next to v1, switch the routes, and drain v1.
 - **Name conflict.** Two extensions declaring the same tool name: loading the second one is rejected.
@@ -70,7 +70,7 @@ Future<void> main(List<String> args, SendPort host) => runExtension(host, (ext) 
     });
 ```
 
-The core registers the tool under `{extId}__{name}`, for example `weather__forecast`. Allowed characters: `[a-z0-9_]`, up to 48 characters. The internal route stays `weather.forecast`.
+The core registers the tool under `{extId}__{name}`, for example `weather__forecast`. Allowed characters: `[a-z0-9_]`, up to 48 characters. The internal route stays `weather.forecast`. A loaded tool is declared with `Risk.external`; the profile side of the rule, and the per-tool risk it will gain, are in section 14.3.
 
 ## 11.6 Integration modes: built-in and loaded
 

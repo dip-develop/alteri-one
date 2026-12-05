@@ -95,13 +95,6 @@ extension GetItInjectableX on _i174.GetIt {
         starter: gh<_i324.TriggerRunStarterPort>(),
       ),
     );
-    gh.lazySingleton<_i603.ExtensionsBloc>(
-      () => coreModule.extensionsBloc(
-        gh<_i524.ExtensionTransport>(),
-        gh<_i196.ApprovalReader>(),
-        gh<_i869.StatePublisher>(),
-      ),
-    );
     gh.lazySingleton<_i186.ContextBuilder>(
       () => coreModule.contextBuilder(gh<_i486.SkillRegistry>()),
     );
@@ -110,6 +103,14 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i411.AgentConfig>(
       () => coreModule.agentConfig(gh<_i1058.RuntimeConfig>()),
+    );
+    gh.lazySingleton<_i603.ExtensionsBloc>(
+      () => coreModule.extensionsBloc(
+        gh<_i524.ExtensionTransport>(),
+        gh<_i196.ApprovalReader>(),
+        gh<_i869.StatePublisher>(),
+        gh<_i1058.RuntimeConfig>(),
+      ),
     );
     gh.lazySingleton<_i476.TriggersCubit>(
       () => _i476.TriggersCubit(starter: gh<_i324.TriggerRunStarterPort>()),
