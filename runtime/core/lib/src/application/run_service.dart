@@ -96,13 +96,6 @@ final class RunService {
   /// Creates the bloc of one run.
   final RunBlocFactory _blocFactory;
 
-  /// Monotonic execution counter for this service, incremented by every
-  /// [run]/[resume]. It makes approval ids unique across executions: without
-  /// it a resumed run restarts the per-ask counter at zero and reuses an id the
-  /// [ApprovalDecisionSink] already saw decided, so the 24 h resolution window
-  /// would answer a fresh request with `alreadyDecided`.
-  int _execution = 0;
-
   /// Runs [run] to one of the loop outcomes
   /// (docs/spec/domain.md, section 9; docs/spec/task-mode.md, section 29.3).
   ///
@@ -124,6 +117,11 @@ final class RunService {
     List<Message>? initialMessages,
   }) async {
     final bloc = _blocFactory(run.id);
+    // A token unique to this execution, stable for its lifetime. A wall-clock
+    // token (not a per-service counter) stays different after a daemon restart,
+    // so a resumed run's approvals cannot collide with a pre-restart id in the
+    // journal or the decision sink.
+    final execution = DateTime.now().microsecondsSinceEpoch.toString();
     final approvals = _RunApprovalBridge(
       inner: _deps.approvals,
       bloc: bloc,
@@ -132,7 +130,7 @@ final class RunService {
       journal: _deps.journal,
       publisher: _publisher,
       runId: run.id,
-      execution: ++_execution,
+      execution: execution,
       queue: SerialQueue(),
       pause: pause,
     );
@@ -532,7 +530,7 @@ final class _RunApprovalBridge implements ApprovalService {
     required JournalPort journal,
     required StatePublisher publisher,
     required RunId runId,
-    required int execution,
+    required String execution,
     required SerialQueue queue,
     PauseSignal? pause,
     // ignore: prefer_initializing_formals
@@ -577,8 +575,8 @@ final class _RunApprovalBridge implements ApprovalService {
   /// The run the approval belongs to.
   final RunId _runId;
 
-  /// The execution of [_runId] this bridge serves; see [RunService._execution].
-  final int _execution;
+  /// The execution token of [_runId] this bridge serves; see [RunService.run].
+  final String _execution;
 
   /// The per-run queue that serializes the asks.
   final SerialQueue _queue;

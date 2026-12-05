@@ -280,7 +280,7 @@ void main() {
         final requested = approvals.first as ApprovalRequested;
         expect(requested.runId, 'run-1');
         expect(requested.tool, 'ext__save');
-        expect(requested.approvalId, 'run-1:1:0');
+        expect(requested.approvalId, matches(RegExp(r'^run-1:\d+:\d+$')));
         final resolved = approvals.last as ApprovalResolved;
         expect(resolved.approvalId, requested.approvalId);
         expect(resolved.granted, isTrue);
@@ -415,9 +415,11 @@ void main() {
 
       expect(result, isA<RunCompleted>());
       // The request reached the journal before the owner was asked.
-      expect(journal.approvalRecords, [
-        'approvalRequested run-1:1:0 ext__save',
-      ]);
+      expect(journal.approvalRecords, hasLength(1));
+      expect(
+        journal.approvalRecords.single,
+        matches(RegExp(r'^approvalRequested run-1:\d+:\d+ ext__save$')),
+      );
       final record = (await journal.approvalsForRun(RunId('run-1'))).single;
       expect(record.granted, isFalse);
       expect(record.reason, 'refused');
@@ -474,9 +476,11 @@ void main() {
       // The channel-backed service reports the reason, so the audit record
       // tells a timeout apart from an owner who refused.
       expect(records.single.reason, 'timeout');
-      expect(journal.approvalResolutions, [
-        'approvalResolved run-1:1:0 timeout',
-      ]);
+      expect(journal.approvalResolutions, hasLength(1));
+      expect(
+        journal.approvalResolutions.single,
+        matches(RegExp(r'^approvalResolved run-1:\d+:\d+ timeout$')),
+      );
       // A pause is not terminal: no `run.finished` is published.
       expect(runs.whereType<RunFinished>(), isEmpty);
     });
@@ -584,9 +588,11 @@ void main() {
       expect(pause.isPaused, isFalse);
       // The timed-out write never ran; the parent still finished.
       expect(tool.calls, 0);
-      expect(journal.approvalResolutions, [
-        'approvalResolved run-1:1:0 timeout',
-      ]);
+      expect(journal.approvalResolutions, hasLength(1));
+      expect(
+        journal.approvalResolutions.single,
+        matches(RegExp(r'^approvalResolved run-1:\d+:\d+ timeout$')),
+      );
     });
 
     test('a channel error is journalled with reason channel_error', () async {
@@ -676,10 +682,11 @@ void main() {
 
       // The request is now outstanding and the run is blocked on it.
       expect(channel.asks, 1);
-      expect(approvalsBloc.state.pending, contains(ApprovalId('run-1:1:0')));
+      expect(approvalsBloc.state.pending, hasLength(1));
+      final pendingId = approvalsBloc.state.pending.keys.first;
 
       // Deliver the owner's answer the way the API resource does.
-      final outcome = decisionSink.decide(ApprovalId('run-1:1:0'), true);
+      final outcome = decisionSink.decide(pendingId, true);
       expect(outcome, ApprovalDecisionSinkOutcome.applied);
 
       final result = await future;
