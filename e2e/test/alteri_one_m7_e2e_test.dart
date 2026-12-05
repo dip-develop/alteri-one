@@ -44,6 +44,11 @@ import 'package:alteri_one_ext_lsp/alteri_one_ext_lsp.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 import 'package:test/test.dart';
 
+/// Wait-loop budget for daemon progress. `melos run test` runs four packages
+/// concurrently and this file drives a real `dart language-server` subprocess,
+/// so a few-second budget can observe a still-`queued` run on a loaded host.
+const _pollTimeout = Duration(seconds: 60);
+
 /// The input the scripted model sends to `lsp__hover` on the first turn.
 ///
 /// [mainPath] is the absolute path of the project file; the host confines
@@ -238,7 +243,7 @@ void main() {
       final payload = lines.sublist(1, lines.length - 1).join('\n');
       final report = jsonDecode(payload) as Map<String, Object?>;
       expect(report['diagnostics'], isA<List<Object?>>());
-    }, timeout: const Timeout(Duration(seconds: 60)));
+    }, timeout: const Timeout(_pollTimeout));
 
     test('the fake host rejects an edit outside the workspace root', () async {
       final edit = {
@@ -311,7 +316,7 @@ void main() {
       expect(rig.llm.applyError, 'denied');
       // The file is unchanged: the deliberate error is still present.
       expect(File(rig.mainPath).readAsStringSync(), contains('var x = ;'));
-    }, timeout: const Timeout(Duration(seconds: 60)));
+    }, timeout: const Timeout(_pollTimeout));
   });
 }
 
@@ -693,9 +698,9 @@ Future<void> _teardown(_Rig rig) async {
   }
 }
 
-/// Polls run [id] until it is finished or 5 s elapse.
+/// Polls run [id] until it is finished or [_pollTimeout] elapses.
 Future<RunView> _awaitFinished(AlteriOneClient client, String id) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final view = await client.getRun(id);
     if (view.state == 'completed' || view.state == 'failed') return view;
@@ -704,12 +709,13 @@ Future<RunView> _awaitFinished(AlteriOneClient client, String id) async {
   return await client.getRun(id);
 }
 
-/// Polls the checkpoints of run [id] until at least one exists or 5 s elapse.
+/// Polls the checkpoints of run [id] until at least one exists or
+/// [_pollTimeout] elapses.
 Future<List<CheckpointView>> _awaitCheckpoints(
   AlteriOneClient client,
   String id,
 ) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final checkpoints = await client.getCheckpoints(id);
     if (checkpoints.isNotEmpty) return checkpoints;

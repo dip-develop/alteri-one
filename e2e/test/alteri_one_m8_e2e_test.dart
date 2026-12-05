@@ -38,6 +38,11 @@ import 'package:alteri_one_core/alteri_one_core.dart'
 import 'package:alteri_one_ext_mcp/alteri_one_ext_mcp.dart';
 import 'package:test/test.dart';
 
+/// Wait-loop budget for daemon progress. `melos run test` runs four packages
+/// concurrently and this file drives a fake MCP server subprocess, so a
+/// few-second budget can observe a still-`queued` run on a loaded host.
+const _pollTimeout = Duration(seconds: 60);
+
 /// The input the scripted model sends to the MCP tool on the first turn.
 final Map<String, Object?> _echoInput = {'message': 'hi'};
 
@@ -148,7 +153,7 @@ void main() {
         isNotNull,
         reason: 'echo tool disappeared after list_changed',
       );
-    }, timeout: const Timeout(Duration(seconds: 30)));
+    }, timeout: const Timeout(_pollTimeout));
 
     test('a denied MCP tool does not run and leaves no taint', () async {
       final rig = await _start(denyExternal: true);
@@ -172,7 +177,7 @@ void main() {
         isFalse,
         reason: 'denied MCP tool tainted the run',
       );
-    }, timeout: const Timeout(Duration(seconds: 30)));
+    }, timeout: const Timeout(_pollTimeout));
   });
 }
 
@@ -437,9 +442,9 @@ Future<void> _teardown(_Rig rig) async {
   if (rig.home.existsSync()) await rig.home.delete(recursive: true);
 }
 
-/// Polls run [id] until it is finished or 5 s elapse.
+/// Polls run [id] until it is finished or [_pollTimeout] elapses.
 Future<RunView> _awaitFinished(AlteriOneClient client, String id) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final view = await client.getRun(id);
     if (view.state == 'completed' || view.state == 'failed') return view;
@@ -448,12 +453,13 @@ Future<RunView> _awaitFinished(AlteriOneClient client, String id) async {
   return await client.getRun(id);
 }
 
-/// Polls the `assistant` snapshot until [llmName] appears or 5 s elapse.
+/// Polls the `assistant` snapshot until [llmName] appears or [_pollTimeout]
+/// elapses.
 Future<ToolSpec?> _awaitTool(
   BuiltInExtensionContext context,
   String llmName,
 ) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final tool = context.registry.snapshot('assistant').byLlmName(llmName);
     if (tool != null) return tool.spec;

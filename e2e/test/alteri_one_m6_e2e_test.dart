@@ -35,6 +35,11 @@ import 'package:alteri_one_core/alteri_one_core.dart'
 import 'package:alteri_one_ext_workspace/alteri_one_ext_workspace.dart';
 import 'package:test/test.dart';
 
+/// Wait-loop budget for daemon progress. `melos run test` runs four packages
+/// concurrently, so a few-second budget can observe an unfinished run on a
+/// loaded host.
+const _pollTimeout = Duration(seconds: 60);
+
 /// The bug the run patches: `add` subtracts instead of adding, so the project's
 /// test fails until the single `a - b` fragment is replaced with `a + b`.
 const _buggyMain = 'int add(int a, int b) => a - b;\n';
@@ -153,7 +158,7 @@ void main() {
       expect(completed.changedFiles, contains(rig.mainPath));
       // The file was edited through the single-match patch.
       expect(File(rig.mainPath).readAsStringSync(), contains('a + b'));
-    }, timeout: const Timeout(Duration(seconds: 30)));
+    }, timeout: const Timeout(_pollTimeout));
 
     // A true `kill -9` of an abrupt process death is deferred: this harness runs
     // the daemon in-process with a scripted fake [LlmPort], and a real
@@ -192,7 +197,7 @@ void main() {
 
       // The workspace file still holds the patched content.
       expect(File(rig.mainPath).readAsStringSync(), contains('a + b'));
-    });
+    }, timeout: const Timeout(_pollTimeout));
   });
 }
 
@@ -307,13 +312,13 @@ Future<void> _teardown(_Rig rig) async {
   }
 }
 
-/// Polls run [id] until it reaches [state] or 5 s elapse.
+/// Polls run [id] until it reaches [state] or [_pollTimeout] elapses.
 Future<RunView> _awaitState(
   AlteriOneClient client,
   String id,
   String state,
 ) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final view = await client.getRun(id);
     if (view.state == state) return view;
@@ -322,12 +327,13 @@ Future<RunView> _awaitState(
   return await client.getRun(id);
 }
 
-/// Polls the checkpoints of run [id] until at least one exists or 5 s elapse.
+/// Polls the checkpoints of run [id] until at least one exists or
+/// [_pollTimeout] elapses.
 Future<List<CheckpointView>> _awaitCheckpoints(
   AlteriOneClient client,
   String id,
 ) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  final deadline = DateTime.now().add(_pollTimeout);
   while (DateTime.now().isBefore(deadline)) {
     final checkpoints = await client.getCheckpoints(id);
     if (checkpoints.isNotEmpty) return checkpoints;
