@@ -39,7 +39,8 @@ class DocsChecker {
       }
     }
 
-    // 2. Broken inline links in Markdown files.
+    // 2. Broken inline links and anchors in Markdown files.
+    final anchorCache = <String, Set<String>>{};
     final mdFiles = <File>[];
     _collectFiles(root, mdFiles, (f) => f.path.toLowerCase().endsWith('.md'));
     for (final md in mdFiles) {
@@ -66,14 +67,41 @@ class DocsChecker {
             lower.startsWith('mailto:')) {
           continue;
         }
-        if (trimmed.startsWith('#')) continue;
-        final pathPart = trimmed.split('#').first.split('?').first.trim();
-        if (pathPart.isEmpty) continue;
-        final resolved = p.normalize(p.join(dir.path, pathPart));
-        final exists =
-            File(resolved).existsSync() || Directory(resolved).existsSync();
-        if (!exists) {
-          violations.add('broken link in $rel: $target');
+        final hash = trimmed.indexOf('#');
+        final pathPart = (hash >= 0 ? trimmed.substring(0, hash) : trimmed)
+            .split('?')
+            .first
+            .trim();
+        final fragment = hash >= 0
+            ? trimmed.substring(hash + 1).split('?').first.trim()
+            : '';
+        File? targetFile;
+        if (pathPart.isEmpty) {
+          targetFile = md;
+        } else {
+          final resolved = p.normalize(p.join(dir.path, pathPart));
+          final file = File(resolved);
+          if (file.existsSync()) {
+            targetFile = file;
+          } else if (!Directory(resolved).existsSync()) {
+            violations.add('broken link in $rel: $target');
+            continue;
+          }
+        }
+        if (fragment.isEmpty || targetFile == null) continue;
+        if (!targetFile.path.toLowerCase().endsWith('.md')) continue;
+        final anchors = anchorCache.putIfAbsent(
+          p.normalize(targetFile.path),
+          () => _headingAnchors(targetFile!),
+        );
+        var decoded = fragment;
+        try {
+          decoded = Uri.decodeComponent(fragment);
+        } catch (_) {
+          // keep the raw fragment when it is not valid percent-encoding
+        }
+        if (!anchors.contains(fragment) && !anchors.contains(decoded)) {
+          violations.add('broken anchor in $rel: $target');
         }
       }
     }
@@ -118,6 +146,49 @@ class DocsChecker {
     }
 
     return violations;
+  }
+
+  /// GitHub-style heading anchors: lowercase, punctuation and backticks
+  /// removed, spaces to hyphens, with `-1`, `-2` suffixes for duplicates.
+  static Set<String> _headingAnchors(File file) {
+    final anchors = <String>{};
+    final seen = <String, int>{};
+    var inFence = false;
+    List<String> lines;
+    try {
+      lines = file.readAsLinesSync();
+    } catch (_) {
+      return anchors;
+    }
+    for (final line in lines) {
+      final trimmed = line.trimLeft();
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      final match = RegExp(r'^(#{1,6})\s+(.*)$').firstMatch(trimmed);
+      if (match == null) continue;
+      var text = match.group(2)!.replaceFirst(RegExp(r'\s+#+\s*$'), '');
+      text = text.replaceAllMapped(
+        RegExp(r'!?\[([^\]]*)\]\([^)]*\)'),
+        (m) => m.group(1) ?? '',
+      );
+      final slug = _slugify(text);
+      if (slug.isEmpty) continue;
+      final count = seen[slug] ?? 0;
+      anchors.add(count == 0 ? slug : '$slug-$count');
+      seen[slug] = count + 1;
+    }
+    return anchors;
+  }
+
+  static String _slugify(String text) {
+    var value = text.trim().toLowerCase();
+    value = value.replaceAll(RegExp(r'<[^>]*>'), '');
+    value = value.replaceAll(RegExp(r'[^a-z0-9_\s-]'), '');
+    value = value.replaceAll(RegExp(r'\s+'), '-');
+    return value;
   }
 
   static void _collectFiles(
