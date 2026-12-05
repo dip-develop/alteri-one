@@ -55,7 +55,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 - States: `running`, `paused`, `waitingApproval`, `interrupted`, `completed`, `failed`, `cancelled`, `budgetExceeded` (section 8.1).
 - Pause is triggered by the owner, or by a top-level task approval timeout (section 8.8; ADR-0038). In `paused`, no new calls start. The current call finishes, or it is cancelled on timeout.
-- Resume (`resume`) rebuilds the context from the transcript ([ADR-0029](../adr/0029-transcript-ownership.md)), not from process memory. The task then continues from the last completed step.
+- Resume (`resume`) rebuilds the context from the transcript in the journal ([ADR-0029](../adr/0029-transcript-ownership.md)), not from process memory. The task then continues from the last completed step.
 - Determinism check: replaying the transcript produces the same context as before the pause.
 - A process crash moves the task to `interrupted`. There is no automatic resume by default. A profile may set `auto_resume: true`, but for steps with `unknownOutcome` the resume always waits for the owner's decision (section 15.3).
 
