@@ -151,6 +151,90 @@ void main() {
     });
   });
 
+  group('profile tool_risks validation at startup', () {
+    Daemon daemonFor(DaemonConfig config) => Daemon(
+      paths: paths(),
+      config: config,
+      serverInfo: ServerInfo(sdk: '3.14.0', capabilities: const ['sse']),
+    );
+
+    test(
+      'a risk-lowering override fails start, frees the lock, and resets DI',
+      () async {
+        // The registry tool `echo` declares `write`; the profile lowers it to
+        // `read`, which is rejected at startup (section 14.3).
+        final tool = _OneCallTool(fakeSpec('echo', risk: Risk.write), 'ok');
+        final daemon = daemonFor(
+          const DaemonConfig(
+            layers: {},
+            profile: {
+              'id': 'assistant',
+              'model': 'local',
+              'prompt': 'assistant',
+              'tools': ['ext__echo'],
+              'risk_rules': {'read': 'allow'},
+              'tool_risks': {'echo': 'read'},
+            },
+          ),
+        );
+
+        await expectLater(
+          daemon.start(
+            llm: _llmRequestingTool('ext__echo'),
+            toolRegistry: _OneToolRegistry(tool),
+          ),
+          throwsA(
+            isA<ConfigurationException>().having(
+              (error) => error.message,
+              'message',
+              contains('lower than its declared risk'),
+            ),
+          ),
+        );
+
+        // The failed start released the instance lock, not leaked it.
+        final reacquired = InstanceLock.acquire(paths().data);
+        expect(reacquired, isA<LockAcquired>());
+        (reacquired as LockAcquired).lock.release();
+
+        // The container was reset: a fresh daemon on the same home starts.
+        final retry = daemonFor(config());
+        await retry.start(
+          llm: _llmRequestingTool('ext__echo'),
+          toolRegistry: _OneToolRegistry(_OneCallTool(fakeSpec('echo'), 'ok')),
+        );
+        addTearDown(retry.stop);
+        expect(retry.isAcceptingRuns, isTrue);
+      },
+    );
+
+    test('a non-lowering or unknown-tool override starts', () async {
+      // `echo` is raised to `external` (higher) and `ghost` is not in the
+      // registry (no declared risk to compare), so neither is rejected.
+      final tool = _OneCallTool(fakeSpec('echo', risk: Risk.write), 'ok');
+      final daemon = daemonFor(
+        const DaemonConfig(
+          layers: {},
+          profile: {
+            'id': 'assistant',
+            'model': 'local',
+            'prompt': 'assistant',
+            'tools': ['ext__echo'],
+            'risk_rules': {'read': 'allow'},
+            'tool_risks': {'echo': 'external', 'ghost': 'read'},
+          },
+        ),
+      );
+
+      await daemon.start(
+        llm: _llmRequestingTool('ext__echo'),
+        toolRegistry: _OneToolRegistry(tool),
+      );
+      addTearDown(daemon.stop);
+      expect(daemon.isAcceptingRuns, isTrue);
+    });
+  });
+
   group('Step 5 ports wired to real services', () {
     test('a createRun through the port runs via RunService', () async {
       final daemon = Daemon(

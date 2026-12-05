@@ -113,6 +113,41 @@ void main() {
     expect(code, ExitCode.success);
   });
 
+  test('serve rejects a profile that lowers a tool risk', () async {
+    // The registry tool `echo` declares `write`; the profile lowers it to
+    // `read`, so `Daemon.start` throws and `_serve` maps it to a config exit.
+    await File('${home.path}/.config/alterione/profiles/assistant.yaml')
+        .writeAsString(
+          'id: assistant\n'
+          'model: local\n'
+          'prompt: assistant\n'
+          'tools: [ext__echo]\n'
+          'tool_risks:\n'
+          '  echo: read\n'
+          'risk_rules:\n'
+          '  read: allow\n',
+        );
+
+    final StringBuffer err = StringBuffer();
+    final int code = await runAlteriOne(
+      <String>['serve'],
+      environment: environment,
+      out: StringBuffer(),
+      err: err,
+      serveLlm: _FakeLlm(),
+      toolRegistry: _OneToolRegistry(_WriteRiskTool()),
+    );
+
+    expect(code, ExitCode.configuration);
+    expect(err.toString(), contains('serve:'));
+    // The failed start released the lock: a fresh acquire succeeds.
+    final reacquired = InstanceLock.acquire(
+      HomePaths.resolve(alterioneHome: home.path).data,
+    );
+    expect(reacquired, isA<LockAcquired>());
+    (reacquired as LockAcquired).lock.release();
+  });
+
   test(
     'SIGTERM during a tool call stops cleanly: interrupted run, lock freed',
     () async {
@@ -251,6 +286,21 @@ final class _BlockingTool implements ToolPort {
     await Completer<void>().future;
     return 'ok';
   }
+}
+
+/// A [ToolPort] that declares the `write` risk for canonical name `echo`.
+final class _WriteRiskTool implements ToolPort {
+  @override
+  ToolSpec get spec => ToolSpec.defaults(
+    name: 'echo',
+    llmName: 'ext__echo',
+    description: 'echo',
+    risk: Risk.write,
+  );
+
+  @override
+  Future<Object?> call(Map<String, Object?> input, CancelToken cancel) async =>
+      'ok';
 }
 
 /// A [ToolRegistry] that returns a single [tool] for every step.

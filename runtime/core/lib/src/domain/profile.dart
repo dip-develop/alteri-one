@@ -83,9 +83,6 @@ final class Profile {
        riskRules = Map.unmodifiable(riskRules),
        toolRisks = Map.unmodifiable(toolRisks);
 
-  // TODO(M11): the daemon does not call this yet. It registers the profile
-  // before the extension tool registry is populated, so a risk-lowering rule is
-  // only rejected when a test or embedder calls validateToolRisks directly.
   /// Rejects [toolRisks] that try to lower a tool's declared risk.
   ///
   /// [declaredRisks] maps the canonical tool name to the risk the tool
