@@ -1,8 +1,10 @@
 # AlteriOne specification: reading map
 
-Version 1.3. This is the source of truth for the current decisions. Decision history is kept in `docs/adr/`.
+Version 1.4. This is the source of truth for the current decisions. Decision history is kept in `docs/adr/`.
 
-Reconciled with `main` on 2026-12-05; spec version 1.3.
+Reconciled with `main` on 2026-12-05; spec version 1.4.
+
+Version 1.4 (2026-12-05) reconciles the specification with `main`; section numbers are unchanged.
 
 ## How the documents are organized
 

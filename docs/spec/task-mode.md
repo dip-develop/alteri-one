@@ -71,7 +71,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 ## 29.5 Budgets and loop
 
-- The effective budget and its defaults are defined in section 8.3: `max_steps`, `max_tokens`, and `max_seconds` in YAML (`Budget.maxDuration` in the domain), plus `max_output_tokens`. The 200-step and 8-hour task budget is post-MVP unless the profile configures those limits. A global daily spending limit applies on top (section 14.3).
+- Budgets come from the profile; see section 8.3 for the effective budget and its defaults (`max_steps`, `max_tokens`, and `max_seconds` in YAML, `Budget.maxDuration` in the domain, plus `max_output_tokens`). The larger task defaults are post-MVP unless the profile configures them. A global daily spending limit applies on top (section 14.3).
 - Exhausting a budget moves the task to `budgetExceeded`. The workspace and checkpoints remain as they are.
 - The loop is the one in section 9, with additions: before each step the state is checked for `paused` and `cancelled`, and after each step the transcript is written.
 - Context compaction (section 15.7) runs when the transcript approaches the model's window. The full transcript stays in the journal. The loop wiring is deferred ([ADR-0031](../adr/0031-context-compaction.md)).
