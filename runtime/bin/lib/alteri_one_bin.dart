@@ -35,6 +35,8 @@ import 'src/build/build_command.dart';
 /// [BuiltInExtensionContext] the composition root builds after `Daemon.load`
 /// (M8 Step 4; Option B); it defaults to a no-op. [serveStop] completes to
 /// stop `serve`; it defaults to `SIGTERM` (section 18.2).
+/// [serveShutdownTimeout] bounds step 2 of the shutdown (default 30 s); a test
+/// shortens it so a parked tool is abandoned without a real 30 s wait.
 Future<int> runAlteriOne(
   List<String> args, {
   Map<String, String>? environment,
@@ -49,6 +51,7 @@ Future<int> runAlteriOne(
   HostApiFactory? hostApiFactory,
   void Function(ExtensionContext) registerBuiltIns = _noBuiltIns,
   Stream<void>? serveStop,
+  Duration serveShutdownTimeout = const Duration(seconds: 30),
 }) async {
   final env = environment ?? Platform.environment;
   final stdoutSink = out ?? stdout;
@@ -72,6 +75,7 @@ Future<int> runAlteriOne(
       hostApiFactory: hostApiFactory,
       registerBuiltIns: registerBuiltIns,
       serveStop: serveStop,
+      serveShutdownTimeout: serveShutdownTimeout,
     );
   }
 
@@ -113,6 +117,7 @@ Future<int> _serve({
   required HostApiFactory? hostApiFactory,
   required void Function(ExtensionContext) registerBuiltIns,
   required Stream<void>? serveStop,
+  required Duration serveShutdownTimeout,
 }) async {
   final LlmPort? llm = serveLlm ?? await _llmFromProviders(providers);
   if (llm == null) {
@@ -126,7 +131,11 @@ Future<int> _serve({
   final paths = HomePaths.fromEnvironment(environment: environment);
   final Daemon daemon;
   try {
-    daemon = await Daemon.load(paths: paths, environment: environment);
+    daemon = await Daemon.load(
+      paths: paths,
+      environment: environment,
+      shutdownTimeout: serveShutdownTimeout,
+    );
   } on ConfigurationException catch (error) {
     err.writeln('serve: ${error.message}');
     return ExitCode.configuration;
@@ -159,7 +168,7 @@ Future<int> _serve({
     await daemon.start(
       llm: llm,
       stopSignal: platformStop,
-      toolRegistry: context.registry,
+      toolRegistry: toolRegistry ?? context.registry,
       memoryBackends: context.memoryBackends,
       memoryBackendResolver: memoryBackendResolver,
       hostApiFactory: hostApiFactory,
