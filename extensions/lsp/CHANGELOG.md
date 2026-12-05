@@ -4,15 +4,6 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
-## 0.3.0
-
-- `LspExtension` now has a non-const no-arg constructor: the workspace root is no
-  longer constructor-supplied but read lazily per call from
-  `ExtensionContext.workspaceRoot()` (M7 Step 8; requires `alteri_one_sdk`
-  0.7.0). The mutable per-registration engine is a `final` field, so Dart forbids
-  a `const` constructor; a single instance still serves every run, and a tool
-  call outside a run with a root throws rather than guessing one.
-
 ## Unreleased
 
 - Add the LSP lifecycle (`LspServer`): `initialize`/`initialized` with
@@ -35,6 +26,15 @@ All notable changes are documented here. The format follows
   id, notification send, `$/cancelRequest`, `$/progress` surfaced to a sink, and
   malformed-frame handling. Pure Dart over the host process streams; no
   `dart:io`.
+
+## 0.3.0
+
+- `LspExtension` now has a non-const no-arg constructor: the workspace root is no
+  longer constructor-supplied but read lazily per call from
+  `ExtensionContext.workspaceRoot()` (M7 Step 8; requires `alteri_one_sdk`
+  0.7.0). The mutable per-registration engine is a `final` field, so Dart forbids
+  a `const` constructor; a single instance still serves every run, and a tool
+  call outside a run with a root throws rather than guessing one.
 
 ## 0.1.0
 

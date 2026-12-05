@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## Unreleased
 
+Implementation shipped in M4; release pending.
+
 - Add `listTriggers()`, `setTriggerEnabled(id, enabled)`, and the `TriggerView`
   wire model for the M9 trigger resources (`GET /v1/triggers` and
   `PATCH /v1/triggers/{id}`), so a client can list the loaded triggers with
