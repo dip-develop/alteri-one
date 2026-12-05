@@ -4,13 +4,13 @@
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  // TODO(m9): the real client (ConnectionCubit, ChatBloc, ApprovalsBloc, ...)
+  // TODO(m10): the real client (ConnectionCubit, ChatBloc, ApprovalsBloc, ...)
   // follows the milestones in docs/spec/roadmap.md. This placeholder only
   // proves that the build works.
   runApp(const AlteriOnePlaceholderApp());
 }
 
-/// Placeholder entry point until the real client is implemented (see M9).
+/// Placeholder entry point until the real client is implemented (see M10).
 final class AlteriOnePlaceholderApp extends StatelessWidget {
   /// Creates the placeholder application shell.
   const new({super.key});

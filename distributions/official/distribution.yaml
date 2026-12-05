@@ -1,6 +1,6 @@
 # The official build: the set shipped with the repository.
 # Schema: docs/spec/extensions.md, section 11.7. Built by `alterione build`.
-# TODO(m5): version ranges below are updated when the first real release is cut.
+# TODO(m11): version ranges below are updated when the first real release is cut.
 name: official
 version: 0.0.1
 mode: local
