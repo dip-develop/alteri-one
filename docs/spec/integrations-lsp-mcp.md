@@ -11,8 +11,9 @@ LSP and MCP are part of the MVP. Each is implemented as an extension: `extension
 - Permissions are declared in configuration: `process:<id>` to start a process, `net:<host>` for network access (exact host, no wildcard). A server without its permission does not start. A non-HTTPS request to a non-loopback host is rejected before it runs (section 28.3, ADR-0033).
 - The host-call surface for a server is the process/net capability of ADR-0033: `process.start`/`write_stdin`/`read_stdout`/`read_stderr`/`kill` and `net.request`/`read_body`/`close`, with binary payloads carried as base64 on the wire and `List<int>` in the extension. Starting a process journals a destructive `processSpawn` host effect before the process runs (invariant 5); a kill does not journal. When the extension is drained or killed the host closes its handles, killing child processes and closing sockets (`close()` lifecycle, ADR-0033).
 - Server output is always untrusted (`untrustedOutput: true`) and is truncated to `maxOutputBytes`.
-- Crash handling: restart with backoff. After three consecutive crashes the server moves to `stopped`, its tools leave the registry snapshot, and an event is published on the `extensions` topic.
-- Tool names follow the general rule `{extId}__{name}`: characters `[a-z0-9_]`, up to 48 characters.
+- Crash handling: restart with backoff. After three consecutive crashes the server moves to `stopped`, its tools leave the registry snapshot, and an event is published on the `extensions` topic. Three is lower than the five-crash threshold for a generic extension because an external server is restarted by the host and is more failure-prone; a generic extension keeps the higher threshold.
+- The extension host applies a 10-second handshake timeout and a 5-second unload drain (section 11.3).
+- Tool names follow the canonical rule in section 11.5 (`{extId}__{name}`, characters `[a-z0-9_]`, up to 48 characters); the MCP-specific normalization is in section 28.3.
 
 ## 28.2 LSP: code navigation and diagnostics
 
@@ -22,23 +23,13 @@ Purpose: in `task` mode the agent gets precise navigation and diagnostics from a
 
 **Servers.** For Dart, the server is `dart language-server`. The command runs the Dart SDK analyzer, which speaks LSP over stdin and stdout by default. Other languages are configured the same way, for example `typescript-language-server --stdio`. Dart is verified in the M7 spike ([docs/spikes/m7-lsp.md](../spikes/m7-lsp.md)); other servers are configuration examples verified separately.
 
-```yaml
-lsp:
-  servers:
-    dart:
-      command: [dart, language-server]
-      languages: [dart]
-      root_markers: [pubspec.yaml]
-      permissions: [process:dart]
-      start: on_demand
-      idle_shutdown: 10m
-```
+The canonical configuration example is in `prompts-config.md` section 14.8.
 
 **Lifecycle.**
 1. Start on the first request in a workspace. Send `initialize` with `rootUri` set to the workspace root, then `initialized`.
 2. Capability negotiation. The client declares only the capabilities it uses. Position encoding is negotiated: UTF-8 is preferred if the server supports it, otherwise UTF-16, the LSP default (verified against `dart language-server` in [docs/spikes/m7-lsp.md](../spikes/m7-lsp.md)).
 3. Document synchronization. `didOpen` on first access, `didChange` with the full text after each agent write, and `didClose` when the run ends. The source of truth is the disk. The LSP's copy lives no longer than the run.
-4. Diagnostics. `textDocument/publishDiagnostics` is cached. If the server supports pull diagnostics (`textDocument/diagnostic`), the client uses them. The diagnostics tool waits for current results up to a timeout.
+4. Diagnostics. `textDocument/publishDiagnostics` is cached. If the server supports pull diagnostics (`textDocument/diagnostic`), the client uses them. The diagnostics tool waits up to 5 seconds for current results when the server reports that it is still computing.
 5. Shutdown. `shutdown`, then `exit`. When the daemon stops, all servers are shut down this way.
 6. Cancellation. When a run is cancelled, `$/cancelRequest` is sent.
 7. Progress (`$/progress`) is not passed to the model. It is written to the journal.
@@ -64,7 +55,7 @@ lsp:
 
 **Tests.** A fake LSP server covers the protocol: cancellation, positions, encodings, and crashes. The real `dart language-server` on a small project runs in e2e (on a schedule). A test covers a stale `plan_id`.
 
-**Configuration surface (implemented, M7 Step 7).** The `lsp.servers` block is parsed and validated by the daemon (`LspConfigLoader`, section 14.3) and delivered to the extension through `ExtensionContext.config('lsp')` (ADR-0034). Each server entry (`lsp.servers.<id>`) accepts:
+**Configuration surface.** The `lsp.servers` block is parsed and validated by the daemon (`LspConfigLoader`, section 14.3) and delivered to the extension through `ExtensionContext.config('lsp')` (ADR-0034). Each server entry (`lsp.servers.<id>`) accepts:
 
 - `command`: the executable and its arguments as a single argv list, required and non-empty. The model can neither choose a server nor change its command or environment.
 - `languages`: the language identifiers the server handles, for example `[dart]`.
@@ -80,7 +71,7 @@ An unknown key is rejected (fail-closed). No `${env:...}` substitution happens a
 
 Purpose: connect external MCP servers as tools. This is a bridge to the MCP ecosystem that gives external servers no trust in the core.
 
-**Implementation.** `alteri_one_ext_mcp` is built on `mcp_dart` (protocol SDK). The default protocol version is 2025-11-25. Version 2026-07-28 is available only when explicitly enabled in configuration (preview). `genkit_mcp` is not used in the MCP path: it registers MCP tools in the Genkit registry, which bypasses our registry and policy (ADR-0002) [VERIFY `mcp_dart` API, spike T16].
+**Implementation.** `alteri_one_ext_mcp` is built on `mcp_dart` (protocol SDK). The default protocol version is 2025-11-25. Version 2026-07-28 is available only when explicitly enabled in configuration (preview). `genkit_mcp` is not used in the MCP path: it registers MCP tools in the Genkit registry, which bypasses the extension registry and policy (ADR-0002) [VERIFY `mcp_dart` API, spike T16].
 
 **Transports.**
 - `stdio`: `command` and `args` from configuration, with the `process:` permission. The server runs under the ADR-0033 process host-call capability (`process.start`/`write_stdin`/`read_stdout`/`read_stderr`/`kill`), with a minimal `env_allow` environment resolved host-side.
@@ -88,22 +79,9 @@ Purpose: connect external MCP servers as tools. This is a bridge to the MCP ecos
 
 **Used in the MVP.** `tools/list`, `tools/call`, and the notification `notifications/tools/list_changed`. Resources and prompts are not used in the MVP. MCP prompts are third-party instruction text. Resources are a candidate for a context provider after the MVP.
 
-```yaml
-mcp:
-  servers:
-    issues:
-      transport: stdio
-      command: [example-mcp-server, --stdio]      # version pinned in the lock file or the configuration
-      permissions: [process:example-mcp-server, net:api.example.net, host.secret:ISSUES_TOKEN]
-      env_allow: [ISSUES_TOKEN]
-      tools:
-        default_risk: read
-        overrides:
-          search_issues: external
-          create_issue: destructive
-```
+The canonical configuration example is in `prompts-config.md` section 14.7.
 
-**Configuration surface (implemented, M8 Step 4).** The `mcp.servers` block is parsed and validated by the daemon (`McpConfigLoader`, section 14.3) and delivered to the extension through `ExtensionContext.config('mcp')` (ADR-0034). Each server entry (`mcp.servers.<id>`) accepts:
+**Configuration surface.** The `mcp.servers` block is parsed and validated by the daemon (`McpConfigLoader`, section 14.3) and delivered to the extension through `ExtensionContext.config('mcp')` (ADR-0034). Each server entry (`mcp.servers.<id>`) accepts:
 
 - `transport`: `stdio` or `http` (streamable HTTP).
 - `command`: the executable and its arguments as a single argv list, required for `stdio`.
@@ -118,7 +96,7 @@ No `${env:...}` substitution happens at parse time: `env_allow` names are preser
 
 **Rules.**
 - The owner sets each tool's risk in configuration (`default_risk` and `overrides`). Server hints (`readOnlyHint`, `destructiveHint`, and other annotations) are advisory only. They never lower the risk.
-- Tool name: `mcp__{server}_{tool}`. The server and tool names are normalized to `[a-z0-9_]`. If the result is longer than 48 characters, a short hash is appended. A name collision is a loading error.
+- Tool name: the MCP-specific form of the rule in section 11.5 is `mcp__{server}_{tool}`. The server and tool names are normalized to `[a-z0-9_]`. If the result is longer than 48 characters, a short hash is appended. A name collision is a loading error.
 - Input is validated against the JSON Schema sent by the server, before the call. A violation is returned to the model as `invalid_arguments`.
 - Results: text blocks are truncated to `maxOutputBytes`. Image and binary blocks are stored as artifacts (section 15.6) and are not inlined into the context.
 - The process environment contains only `env_allow` variables. Values come from `${env:...}` and require the `host.secret` permission.

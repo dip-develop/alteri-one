@@ -3,9 +3,10 @@
 
 /// The reference extension for AlteriOne.
 ///
-/// This package is the example that `docs/guides/` for extension authors points to:
-/// tool registration, state observation, and both loading modes (built-in and loaded
-/// AOT). Behavior must be identical in both modes.
+/// This package is the reference example for extension authors
+/// (`docs/spec/extensions.md`, section 11.5): tool registration, state observation,
+/// and both loading modes (built-in and loaded AOT). Behavior must be identical in
+/// both modes.
 ///
 /// The same [WeatherExtension.register] runs in both modes: the build entry point
 /// calls it directly (built-in), and the AOT entry point calls it through

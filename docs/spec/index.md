@@ -2,6 +2,8 @@
 
 Version 1.3. This is the source of truth for the current decisions. Decision history is kept in `docs/adr/`.
 
+Reconciled with `main` on 2026-12-05; spec version remains 1.3 pending an editorial banner pass.
+
 ## How the documents are organized
 
 | What | Where | When to read |
@@ -18,7 +20,7 @@ Version 1.3. This is the source of truth for the current decisions. Decision his
 
 1. Before a task, read the files from the table below and the local `AGENTS.md`.
 2. This document is the source of truth. If code or official documentation contradicts it, stop and propose a change. Do not change decisions silently.
-3. Versions in the specification are minimum versions verified on the date of writing. Check the current version on pub.dev before `dart pub add`.
+3. Versions in the specification are minimum versions. Dependency versions verified on 2026-12-05. Check the current version on pub.dev before `dart pub add`.
 4. Items marked **[VERIFY]** are not verified. Each one gets a spike with a test before the main code.
 5. Forbidden and outdated patterns are listed in `docs/spec/forbidden-glossary.md`. Do not use them, even if they appear in old examples.
 6. Code targets Dart 3.14 (`environment: sdk: ^3.14.0`). Use the language features from `docs/spec/dart-language.md` where they improve readability.
@@ -30,7 +32,7 @@ Version 1.3. This is the source of truth for the current decisions. Decision his
 |---|---|---|
 | Overview, goals, MVP scope | `product.md` | 1–3 |
 | Repository layout, versions, dependencies | `architecture.md` | 4–6 |
-| Dart 3.13 language rules | `dart-language.md` | 7 |
+| Dart 3.14 language rules | `dart-language.md` | 7 |
 | Domain, states, `PolicyGate`, agent loop, bloc | `domain.md` | 8–9 |
 | Contracts, DTOs, events, manifest, `ToolSpec` | `contracts.md` | 10 |
 | Extensions: built-in and loaded, host API, state observation | `extensions.md` | 11 |

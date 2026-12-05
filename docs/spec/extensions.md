@@ -4,9 +4,9 @@
 
 ## 11.1 Model
 
-An extension is a separate AOT module. The core loads it through `Isolate.spawnUri`. The transport sits behind the `ExtensionTransport` interface. Loading an AOT module with `Isolate.spawnUri` on Dart 3.13 is verified (ADR-0007); the M5 per-OS results (Linux verified, macOS/Windows a manual gate) are appended to that ADR.
+An extension is a separate AOT module. The core loads it through `Isolate.spawnUri`. The transport sits behind the `ExtensionTransport` interface. Loading an AOT module with `Isolate.spawnUri` on Dart 3.14 is verified ([ADR-0007](../adr/0007-aot-extension-loading.md)); Linux is verified and macOS and Windows are a manual gate.
 
-The M5 mechanism is implemented end to end: the `ExtensionTransport` port and the `IsolateExtensionTransport` (handshake, newline-delimited `{v:1,kind:...}` framing modelled as schemantic frames, ADR-0022), the host-side `HostApi` with per-call permission checks (ADR-0023), the author SDK (ADR-0024), `alterione build` (ADR-0025), Ed25519 signing (ADR-0026), the contracts additions (ADR-0027), and the memory backend registry (ADR-0028). LSP and MCP remain M7/M8 and the workspace extension M6; they are not part of M5.
+The host implements the `ExtensionTransport` port and the `IsolateExtensionTransport` (handshake, newline-delimited `{v:1,kind:...}` framing modelled as schemantic frames, [ADR-0022](../adr/0022-extension-message-frames-schemantic-models.md)), the host-side `HostApi` with per-call permission checks ([ADR-0023](../adr/0023-host-api-permissions-secret-delivery.md)), the author SDK ([ADR-0024](../adr/0024-extension-sdk-public-api.md)), `alterione build` ([ADR-0025](../adr/0025-alterione-build-codegen-subprocess-contents.md)), Ed25519 signing ([ADR-0026](../adr/0026-ed25519-signing-key-storage-canonical-json.md)), the contracts additions ([ADR-0027](../adr/0027-contracts-observes-state-topic-manifest-schema.md)), and the memory backend registry ([ADR-0028](../adr/0028-memory-backend-registry.md)). LSP and MCP are extensions (section 28) and the workspace extension is built in ([ADR-0040](../adr/0040-official-build-contents.md)).
 
 Capability kinds: `tools`, `triggers`, `channels`, `context`, `memory` (backend), and `skills`. An extension implements any subset.
 
@@ -27,11 +27,11 @@ discovered → verified → spawned → active → draining → stopped
              rejected   handshake-timeout   crashed → restart (backoff) or stopped
 ```
 
-- **Load.** Verify the signature and the sha256 hash, spawn, receive `hello`, publish a new routing snapshot. The reference swap is atomic: Dart is single-threaded within an isolate.
-- **Unload.** Remove the routes from the new snapshot. Wait for in-flight calls up to a timeout. Then kill the isolate.
+- **Load.** Verify the signature and the sha256 hash, spawn, receive `hello` within 10 seconds, publish a new routing snapshot. The reference swap is atomic: Dart is single-threaded within an isolate.
+- **Unload.** Remove the routes from the new snapshot. Wait for in-flight calls up to 5 seconds. Then kill the isolate.
 - **Update.** AOT modules are not patched in place. A new version is a new file. Load v2 next to v1, switch the routes, and drain v1.
 - **Name conflict.** Two extensions declaring the same tool name: loading the second one is rejected.
-- **Restart.** After a crash, restart with backoff. After several consecutive crashes the extension moves to `stopped`, and an event is sent to the API.
+- **Restart.** After a crash, restart with backoff. After five consecutive crashes the extension moves to `stopped`, and an event is sent to the API. LSP and MCP servers stop after three consecutive crashes (section 28.1): external servers are restarted by the host and are more failure-prone, so they get the lower threshold, while a generic extension keeps the higher one.
 
 ## 11.4 Trust and permissions
 
@@ -104,8 +104,9 @@ final class WeatherExtension implements AlterioneExtension {
 
 Rules:
 - An extension must not assume it runs in the same process as the core. There are no shared mutable singletons and no direct calls into the core.
-- Tool names are unique across the whole build. A loaded extension with a name that is already taken is rejected.
+- Tool names are unique across the whole build (the rule in section 11.5). A loaded extension with a name that is already taken is rejected.
 - A built-in extension may run in its own isolate (a configuration option). By default it runs in the main isolate.
+- The `workspace__shell` tool gets `host.shell` only when the profile's `shell_allowlist` is non-empty. With a non-empty list the host boundary rejects a command whose argv does not start with an allowlisted prefix; with an empty list shell is not granted at the permission check. The risk downgrade to `write` is deferred ([ADR-0030](../adr/0030-host-call-channel.md), [ADR-0039](../adr/0039-shell-allowlist-enforcement.md)).
 
 ## 11.7 Personal builds
 
@@ -133,14 +134,16 @@ defaults:
   profile: assistant
 ```
 
-The command `alterione build distributions/home` (in `runtime/bin`, ADR-0025):
+The `defaults.profile` field is parsed by the schema but is not consumed by codegen or the daemon (post-MVP).
+
+The command `alterione build distributions/home` (in `runtime/bin`, [ADR-0025](../adr/0025-alterione-build-codegen-subprocess-contents.md)):
 1. Validates the YAML against the schema and checks that the package versions are available.
 2. Generates `pubspec.yaml` and `bin/main.dart` in `build/distributions/home/`. The generated `bin/main.dart` is the only place the built-in extensions and providers are named; `runtime/bin` itself never imports an extension.
 3. Resolves dependencies. A version conflict between built-in packages is reported with a clear message.
 4. Compiles the binary (`dart build cli`, with `dart compile exe` as the T11 fallback where `dart build cli` is unavailable).
-5. Compiles the loaded extensions to AOT and signs them (`tools/signing`, ADR-0026).
+5. Compiles the loaded extensions to AOT and signs them (`tools/signing`, [ADR-0026](../adr/0026-ed25519-signing-key-storage-canonical-json.md)).
 
-The `minimal` build contains only chat and no extensions. The `official` build ships the built-in `workspace`, `memory_hive`, `weather` (a reference example), `mcp` (re-enabled in M8 Step 12), and `lsp` (M7 Step 8; [ADR-0035](../adr/0035-run-scoped-workspace-root-accessor.md)). The `workspace` extension shipped in M6 (section 29.1; [ADR-0030](../adr/0030-host-call-channel.md)).
+The `minimal` build contains only chat and no extensions. The `official` build ships the built-in `workspace`, `memory_hive`, `weather` (a reference example), `mcp`, and `lsp` ([ADR-0040](../adr/0040-official-build-contents.md)).
 
 `ExtensionContext` also exposes `workspaceRoot()` ([ADR-0035](../adr/0035-run-scoped-workspace-root-accessor.md)): it returns the current run's workspace root, or `null` outside a task run. The built-in context resolves it from the ambient `RunHostScope` (ADR-0030); the loaded context returns `null` (fail-closed). A built-in extension with a non-const constructor (for example `McpExtension`, `LspExtension`) is registered by the generated `bin/main.dart` without `const`.
 

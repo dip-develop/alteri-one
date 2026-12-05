@@ -1,6 +1,6 @@
 # 0012. Model-call journaling through an application-layer decorator
 
-- Status: Accepted
+- Status: Accepted; refined by 0029 (transcript persistence)
 - Date: 2026-11-08
 
 ## Context

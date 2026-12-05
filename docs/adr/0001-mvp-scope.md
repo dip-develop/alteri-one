@@ -1,6 +1,6 @@
 # 0001. MVP scope
 
-- Status: Accepted
+- Status: Accepted; superseded in part by 0041 (remote deployment is post-MVP)
 - Date: 2026-10-17
 
 ## Context

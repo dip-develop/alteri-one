@@ -1,6 +1,6 @@
 # 0009. Windows daemon: logon task in the MVP
 
-- Status: Accepted
+- Status: Accepted; refined by 0037 (T20 stop mechanism and path mapping resolved)
 - Date: 2026-10-17
 
 ## Context

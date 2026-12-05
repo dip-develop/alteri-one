@@ -1,6 +1,6 @@
 # 0023. HostApi with per-call permission enforcement and secret delivery
 
-- Status: Accepted
+- Status: Accepted; refined by 0030 (host-call channel)
 - Date: 2026-11-28
 
 ## Context

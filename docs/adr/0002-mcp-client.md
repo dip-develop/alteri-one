@@ -1,6 +1,6 @@
 # 0002. MCP client: mcp_dart instead of genkit_mcp
 
-- Status: Accepted, revisit after spike M8
+- Status: Accepted; refined by 0033 (process/net capability; the mcp_dart choice stands)
 - Date: 2026-10-17
 
 ## Context

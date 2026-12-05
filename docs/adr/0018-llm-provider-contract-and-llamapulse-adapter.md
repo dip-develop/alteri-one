@@ -1,6 +1,6 @@
 # 0018. LLM provider contract and the LlamaPulse adapter
 
-- Status: Accepted
+- Status: Accepted; superseded in part by 0019 (decision 3)
 - Date: 2026-11-22
 - Owner approval: the owner approved the contract boundary (A′: the vocabulary
   and `LlmPort` live in `alteri_one_provider_api`, the core re-exports them

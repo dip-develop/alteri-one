@@ -1,6 +1,6 @@
 # 0008. Language, runtime, and state management
 
-- Status: Accepted
+- Status: Accepted; superseded in part by 0014 (Dart SDK floor 3.14)
 - Date: 2026-10-17
 
 ## Context

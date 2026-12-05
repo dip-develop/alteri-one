@@ -1,6 +1,6 @@
 # 0004. LSP client: in-house, minimal
 
-- Status: Accepted, revisit after spike M7
+- Status: Accepted; revisited after T17 (M7), decision upheld
 - Date: 2026-10-17
 
 ## Context

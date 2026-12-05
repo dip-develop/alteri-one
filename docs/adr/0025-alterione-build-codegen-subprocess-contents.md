@@ -1,6 +1,6 @@
 # 0025. `alterione build` codegen, subprocess model, and build contents
 
-- Status: Accepted
+- Status: Accepted; superseded in part by 0040 (official build contents)
 - Date: 2026-11-28
 
 ## Context

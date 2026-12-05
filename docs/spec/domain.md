@@ -140,7 +140,9 @@ final class Budget(
 }
 ```
 
-`Budget.standard()` is the chat default; `Budget.task()` is the task default (section 29.5): 200 steps and an 8-hour wall clock, with `max_tokens` from the profile. All four limits are enforced by the loop (M6, [ADR-0032](../adr/0032-token-usage-budget.md)); `max_tokens` and the global daily limit are enforced once the provider reports `Turn.usage`. Budgets are set per run. A global daily spending limit is configured as well (section 14). Exceeding a budget moves the run to `budgetExceeded`.
+The effective budget of a run is the profile's `budget` (default `Budget.standard()`). `Budget.task()` is intended for task mode but is not wired: the daemon uses the profile budget for every mode. The 200-step and 8-hour limits are post-MVP unless a profile configures `max_steps` and `max_seconds`. In the YAML the wall clock is `max_seconds`; it maps to `Budget.maxDuration`.
+
+All four limits are enforced by the loop ([ADR-0032](../adr/0032-token-usage-budget.md)); `max_tokens` and the global daily limit are enforced once the provider reports `Turn.usage`. Budgets are set per run. A global daily spending limit is configured as well (section 14.3). Exceeding a budget moves the run to `budgetExceeded`.
 
 ### 8.4 Journal step
 
@@ -195,33 +197,32 @@ abstract interface class ToolPort {
 
 `Message`, `MessageRole`, `ToolCall`, `ToolResultBlock`, `Turn`, and `LlmPort` are declared in `alteri_one_provider_api` and re-exported by the core (ADR-0018). `RunId`, `MemoryId`, `CancelToken`, and `Budget` remain core domain types. `ToolSpec` and `Risk` are shared with the contracts.
 
-Implementation note: this sketch lists the ports and their central methods, not every method of each port. In particular, model calls use a start method plus the existing `seq`-addressed `finished(...)`: the application-layer `JournalingLlm` decorator wraps `LlmPort`, holds the `RunId`, calls `JournalPort.modelStarted` before the call, closes that record through `finished`, and reads the records back with `JournalPort.modelCallsForRun`. The section 9 loop does not journal model calls itself (ADR-0012, Q13).
+This sketch lists the ports and their central methods, not every method of each port. In particular, model calls use a start method plus the existing `seq`-addressed `finished(...)`: the application-layer `JournalingLlm` decorator wraps `LlmPort`, holds the `RunId`, calls `JournalPort.modelStarted` before the call, closes that record through `finished`, and reads the records back with `JournalPort.modelCallsForRun`. The section 9 loop does not journal model calls itself ([ADR-0012](../adr/0012-model-call-journaling.md)).
 
 ### 8.6 Memory
 
 - `MemoryEntry` is a short fact, not a transcript. Fields: `id`, `text`, `source` (`user` or `agent`), `createdAt`, `runId`, `tags`, `untrusted`.
 - The agent works with memory according to its `MemoryRights`: `read`, `propose`, or `auto`. The default is `propose`: the agent proposes an entry and the owner confirms it through a channel or the CLI. `auto` is enabled explicitly in a profile and is never granted to extensions without the owner's permission.
 - If a run read untrusted content, its memory writes are marked `untrusted: true`. When recalled, such entries enter the context as untrusted fragments.
-- The owner can view, search, edit, and delete entries through the CLI and the API.
+- Memory CLI and HTTP routes are post-MVP; the MVP backend is used by the run loop.
 - Search in the MVP matches tokens and ranks results. Vector search comes after the MVP, through the `/v1/embeddings` endpoint of the local server, if it supports it.
-- Encryption at rest is enabled by default (section 15.4).
-- Retention: explicit deletion and a TTL based on importance. A TTL of 90 days applies to low-importance entries. Entries confirmed by the owner have no TTL (ADR-0006).
+- Encryption at rest applies to memory only (section 15.4). The `memory_hive` backend refuses to open without a configured key.
+- Retention is explicit deletion. Importance and a TTL based on it are post-MVP/not implemented: the 90-day TTL for low-importance entries and the no-TTL rule for owner-confirmed entries are not wired (owner decision, [ADR-0006](../adr/0006-owner-decisions-part2.md)).
 
 ### 8.7 Triggers and loops
 
 - `TriggerEvent` carries `chainId` and `depth`. An event produced by a run receives `depth + 1` and the same `chainId`.
 - The default depth limit is 3. Exceeding it rejects the event and writes a journal record.
-- A rate limit is set per trigger (for example, `max_per_hour`).
-- The time zone is the system time zone. Runs missed while the daemon was down produce a single run at startup. Webhooks verify an HMAC signature.
-
-**Implemented (M9).** A run-produced event goes out at `depth + 1` with the same `chainId`; an event at or over the depth limit is rejected and its rejection is recorded in `TriggersState.rejections` (Q24) and logged; a per-trigger `max_per_hour` drops the excess; a run missed while the daemon was down collapses to exactly one run at startup (the missed slot is not replayed); a webhook verifies an HMAC-SHA256 signature over the raw body. The configuration surface, persistence, missed-run collapse, and webhook HMAC are [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md); the triggered-run mode is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md).
+- A rate limit is set per trigger with `max_per_hour`. A `null` value means unlimited; there is no default. An over-limit event is dropped and recorded.
+- The time zone is the system time zone. Runs missed while the daemon was down produce a single run at startup. Webhooks verify an HMAC-SHA256 signature over the raw body.
+- A run-produced event goes out at `depth + 1` with the same `chainId`; an event at or over the depth limit is rejected and its rejection is recorded in `TriggersState.rejections` and logged. The configuration surface, persistence, missed-run collapse, and webhook HMAC are [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md); the triggered-run mode is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md).
 
 ### 8.8 Context and channels
 
 - `ContextFragment(source, text, untrusted)`. Context providers return fragments before a run starts.
 - The core wraps `untrusted` fragments in a block with a random boundary (section 13).
-- A channel is two-way communication with a person: `inbound` starts a run, `send` delivers a reply, and `askApproval` waits for a decision. No answer before the per-mode approval timeout means refusal: 60 seconds for a chat or resident run, which continues after the refusal, and 24 hours for a task run, whose top-level run pauses (`task-mode.md`, section 29.3).
-- The interactive half of an approval is a port, `ApprovalChannel`, with one method `askApproval(ApprovalPrompt)`; `ApprovalPrompt` carries the run, the LLM tool name, the input, and the deadline. The adapter that ships with the core, `StdinApprovalChannel`, renders the prompt on standard output and reads one line from standard input; its I/O is injectable. A transport that can be cancelled replaces it in M4 (Q18).
+- A channel is two-way communication with a person: `inbound` starts a run, `send` delivers a reply, and `askApproval` waits for a decision. No answer before the per-mode approval timeout means refusal: 60 seconds for a chat or resident run, which continues after the refusal, and 24 hours for a task run, whose top-level run pauses (`task-mode.md`, section 29.3; [ADR-0038](../adr/0038-task-approval-timeout-and-pause.md)).
+- The interactive half of an approval is a port, `ApprovalChannel`, with one method `askApproval(ApprovalPrompt)`; `ApprovalPrompt` carries the run, the LLM tool name, the input, and the deadline. The adapter that ships with the core, `StdinApprovalChannel`, renders the prompt on standard output and reads one line from standard input; its I/O is injectable. A transport that can be cancelled replaces it in M4 ([ADR-0016](../adr/0016-interactive-approval-channel.md)).
 - `ChannelApprovalService` implements `ApprovalService` over an `ApprovalChannel` and is also a `ReasonedApprovalService`: its `decide` returns an `ApprovalOutcome` (`granted`, `refused`, `timeout`, `channelError`) and `ask` is the boolean view of it. It applies the timeout by racing the channel against the deadline: no answer is `timeout`, and a throw or a closed channel is `channelError`; both refuse the call and the audit record keeps the reason (section 15.1). The timeout is selected by run mode, and the approval record carries the same window. It decides nothing itself — `PolicyGate` remains the only decision point (section 8.2).
 - MVP channels: CLI and Flutter. A messenger channel comes after the MVP.
 
@@ -253,9 +254,9 @@ Rules:
 6. `flutter_bloc` is forbidden in the core. Clients use it separately.
 7. `bloc_signals` is not used.
 8. `RunService` drives `ApprovalsBloc`: it adds an `ApprovalRequestedEvent` before it asks the channel and an `ApprovalDecidedEvent` after, and it writes the request to the journal before the prompt and the decision, with its reason, after the answer (section 15.2). The bloc is a projection, not the source of truth; the `approvals` box is.
-9. Approvals of one run are serialized through a per-run `SerialQueue`: a turn's tool calls run with `Future.wait`, so two `ask` calls can overlap, and the second request is journalled, published, and asked only after the first one is resolved (Q17). `RunBloc` therefore never holds two pending approvals.
+9. Approvals of one run are serialized through a per-run `SerialQueue`: a turn's tool calls run with `Future.wait`, so two `ask` calls can overlap, and the second request is journalled, published, and asked only after the first one is resolved (`open-questions.md`). `RunBloc` therefore never holds two pending approvals.
 
-**Implemented (M9).** `SchedulerBloc` (`droppable`) evaluates due cron/interval triggers on a tick, starts a run through `TriggerRunStarterPort`, and skips a tick while the previous one is still running; `TriggersCubit` holds the enabled flags, the last-firing time, and the rejection list, and enforces the depth limit and `max_per_hour`. Both are driven by the daemon over `TriggerStorePort` and hold no policy and no `dart:io` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md), [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
+`SchedulerBloc` (`droppable`) evaluates due cron/interval triggers on a tick, starts a run through `TriggerRunStarterPort`, and skips a tick while the previous one is still running. `TriggersCubit` holds the enabled flags, the last-firing time, and the rejection list, and enforces the depth limit and `max_per_hour`. Both are driven by the daemon over `TriggerStorePort` and hold no policy and no `dart:io` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md), [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
 
 ### 8.11 State observation by extensions
 
@@ -270,13 +271,13 @@ Mechanics:
 6. Built-in extensions use the same path, with no special cases.
 7. Feedback through observation (an observer starts a run that changes state) is bounded by the loop protection: `chainId` and `depth` (section 8.7).
 
-M5 implements this: on `hello`, for each `topic in manifest.observes ∩ owner-granted`, the host subscribes the extension to the `StatePublisher` (snapshot then live events as `AgentEvent` frames), applies pause/resume backpressure, and turns a `StatePublisherResyncRequired` into a `resync_required` frame that makes the extension re-subscribe. `memory.meta` is metadata only.
+On `hello`, for each `topic in manifest.observes ∩ owner-granted`, the host subscribes the extension to the `StatePublisher` (snapshot then live events as `AgentEvent` frames), applies pause/resume backpressure, and turns a `StatePublisherResyncRequired` into a `resync_required` frame that makes the extension re-subscribe. `memory.meta` is metadata only.
 
 ## 9. Agent loop
 
 The loop lives in the application layer. It works only through `LlmPort`, `ToolPort`, and `PolicyGate`. Tool calls are intercepted before execution: genkit does not run tools by itself.
 
-Implementation note: the loop does not journal the model call itself. `d.llm` arrives already wrapped in the application-layer `JournalingLlm` decorator, which writes the `modelStarted` record and flushes it before delegating to the provider, then records `succeeded` or `failed` after the call returns or throws, and rethrows the original error (ADR-0012, Q13).
+The loop does not journal the model call itself. `d.llm` arrives already wrapped in the application-layer `JournalingLlm` decorator, which writes the `modelStarted` record and flushes it before delegating to the provider, then records `succeeded` or `failed` after the call returns or throws, and rethrows the original error ([ADR-0012](../adr/0012-model-call-journaling.md)).
 
 ```dart
 Future<RunResult> run(Run run, AgentDeps d) async {
@@ -341,8 +342,8 @@ Future<ToolResultBlock> _invoke(Run run, ToolSet tools, ToolCall call, AgentDeps
 
 Tool outputs are always untrusted and are truncated to `maxOutputBytes`. The full error text is not passed to the model context, so internal details do not leak.
 
-Implementation note: the truncation of an untrusted output and the wrapping of it in the run's boundary are two separate pure functions (`truncateToolOutput` and `wrapUntrusted` in `runtime/core/lib/src/application/agent/`, ADR-0017, Q8). The loop truncates first and wraps second, so the wrapper overhead is not counted against `maxOutputBytes`; it wraps only outputs whose tool declares `untrustedOutput`, and the taint order above is unchanged. The boundary is generated per run and lives on `AgentDeps`, never on `Run`; it is not journalled.
+The truncation of an untrusted output and the wrapping of it in the run's boundary are two separate pure functions (`truncateToolOutput` and `wrapUntrusted` in `runtime/core/lib/src/application/agent/`, [ADR-0017](../adr/0017-untrusted-boundary-wrapping.md)). The loop truncates first and wraps second, so the wrapper overhead is not counted against `maxOutputBytes`; it wraps only outputs whose tool declares `untrustedOutput`, and the taint order above is unchanged. The boundary is generated per run and lives on `AgentDeps`, never on `Run`; it is not journalled.
 
-Implementation note: the following details of the pseudo-code above differ deliberately. `Run.addTaint` stands in for `run.taints.add` (Q7). Cancellation is re-checked after the model call and again after the tool batch, before a result is returned. Both versions truncate after the journal write; the difference is that taint application and truncation run outside the `try`, so neither can rewrite an already-written `succeeded` record (Q8). A timed-out call stays `failed` (Q14). See `open-questions.md`.
+The following details of the pseudo-code above differ deliberately. `Run.addTaint` stands in for `run.taints.add`. Cancellation is re-checked after the model call and again after the tool batch, before a result is returned. Both versions truncate after the journal write; the difference is that taint application and truncation run outside the `try`, so neither can rewrite an already-written `succeeded` record. A timed-out call stays `failed`. See `open-questions.md`.
 
 Generation: the HTTP-only adapter returns tool requests without executing them (the genkit `returnToolRequests` path of ADR-0018 was dropped, [ADR-0019](../adr/0019-llama-cpp-http-only-adapter.md)). The adapter in `alteri_one_provider_llama_cpp` converts the response into a `Turn`. A `ToolCall` with invalid arguments is marked `malformed` without failing the run.
