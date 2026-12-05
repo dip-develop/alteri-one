@@ -32,17 +32,21 @@ the journal record:
 - **Chat and resident: 60 seconds.** When no answer arrives, the timeout is
   journalled as `timeout`, the call is denied, and the run continues. Neither
   mode has a pause/resume contract, so refusing and continuing is the only
-  valid outcome.
-- **One timeout per execution.** The first timeout in a run execution marks the
-  bridge timed out and completes a shared abort. Every later `ask` of that
-  execution returns denied on entry, and an ask already in flight races its
-  decision against the abort, is abandoned in the decision sink, and returns
-  denied. A multi-call step therefore waits one timeout window, not one per
-  call, and the pause is requested once.
+  valid outcome. The timeout latches nothing: a later approval in the same
+  execution still prompts normally.
+- **One timeout per top-level task execution.** The first timeout of the
+  top-level task run marks the bridge timed out and completes a shared abort.
+  Every later `ask` of that task execution returns denied on entry, and an ask
+  already in flight races its decision against the abort, is abandoned in the
+  decision sink, and returns denied. A multi-call step therefore waits one
+  timeout window, not one per call, and the pause is requested once. Only the
+  top-level task run latches this state; a chat or resident timeout is one
+  ask's refusal, and a subtask timeout never reaches it.
 - **A subtask does not pause the parent.** A subtask shares the parent's
   bridge but runs with its own run id and no pause signal, so a subtask timeout
   is a denial that lets the subtask finish; it never moves the parent to
-  `paused`.
+  `paused` and leaves the parent's timeout state untouched, so a later parent
+  approval still prompts.
 
 Approval ids are unique per run execution (`<runId>:<execution>:<counter>`),
 and `ApprovalDecisionSink.register` clears a stale decided entry for the same
@@ -66,17 +70,23 @@ by the sink's 24-hour resolution window.
   write would let the task drift from the owner's intent. Pausing leaves the
   decision to the resumed run.
 - **Let every ask time out independently.** Rejected: an N-call step would wait
-  N × 24 hours before pausing. The shared abort bounds the wait to one window.
+  N × 24 hours before pausing. The shared abort bounds the wait to one window,
+  and it is scoped to the top-level task run so it cannot deny a chat or
+  subtask approval that still deserves a prompt.
 
 ## Consequences
 
 - A task approval record's deadline is 24 hours out; chat and resident records
   carry 60 seconds. The record and the channel use one timeout source, so they
   cannot drift.
-- A multi-call step is denied after one timeout and pauses at the boundary; the
-  remaining calls never reach the owner. Tested with two concurrent asks.
-- A subtask timeout is only a denial; the parent keeps its own approval state.
-  This is a deliberate limitation of the MVP subtask contract, not a pause.
+- A multi-call top-level task step is denied after one timeout and pauses at the
+  boundary; the remaining calls never reach the owner. Tested with two queued
+  asks.
+- A chat or resident timeout denies only its own ask; a later approval in the
+  same execution still prompts.
+- A subtask timeout is only a denial; the parent keeps its own approval state,
+  so its later approvals still prompt. This is a deliberate limitation of the
+  MVP subtask contract, not a pause.
 - Approval ids carry an execution index, so the journal and the decision sink
   keep old and new executions apart even when a run id is resumed.
 - `docs/spec/domain.md` sections 8.8 and 8.10, `docs/spec/task-mode.md` sections
