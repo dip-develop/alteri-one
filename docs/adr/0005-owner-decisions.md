@@ -1,6 +1,6 @@
 # 0005. Owner decisions on open questions
 
-- Status: Accepted (item 12 is superseded by ADR-0006)
+- Status: Accepted; refined by 0016 and 0028 (keyring deferred; approvals box plaintext until the keyring lands)
 - Date: 2026-10-17
 
 ## Context

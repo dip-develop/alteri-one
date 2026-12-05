@@ -1,6 +1,6 @@
 # 0013. Flutter client uses `package:material_ui`
 
-- Status: Accepted
+- Status: Accepted; erratum: the client UI milestone is M10 (section 24.2), not M9
 - Date: 2026-11-18
 
 ## Context
