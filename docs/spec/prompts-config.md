@@ -86,7 +86,7 @@ The `triggers/` directory is loaded by the daemon (not the profile) through the 
 
 Merge order: defaults from the package → `alterione.yaml` → `ALTERIONE_*` environment variables → CLI flags. The last layer wins.
 
-`ALTERIONE_MODE` maps to `mode`; `ALTERIONE_BIND` and `ALTERIONE_PORT` map under `api` (the bind host and the port). A variable that is not set is absent from the layer. The `--mode`, `--bind`, and `--port` flags are the CLI layer.
+`ALTERIONE_MODE` maps to `mode`; `ALTERIONE_BIND` and `ALTERIONE_PORT` map under `api` (the bind host and the port). A variable that is not set is absent from the layer. `serve` has no `--mode`, `--bind`, or `--port` flag: it parses no trailing flags, so only the environment variables and the YAML layers feed the daemon config (`--mode` exists only on `alterione run`, where it selects the default profile).
 
 The daemon-level `daily` block sets the global daily spending limit: `daily.max_tokens` is an integer, and a missing block or value means unlimited. Budget limits and their defaults are defined in section 8.3; a profile's `budget.max_output_tokens` caps one model reply.
 

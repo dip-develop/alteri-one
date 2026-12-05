@@ -14,9 +14,9 @@ Minimum versions as of the date of writing. Check the current version on pub.dev
 | Melos | 8.x | configured in the root `pubspec.yaml`; `melos.yaml` is not used; run via `dart run melos` from the workspace lock |
 | bloc | `^9.2.0` | pure Dart. `flutter_bloc` only in the client |
 | bloc_concurrency | current | `sequential`, `droppable`, `restartable`, `concurrent` |
-| bloc_test | current | state tests [VERIFY compatibility with bloc 9] |
+| bloc_test | current | state tests; `bloc_test` 10 runs against bloc 9.2 (T14 closed) |
 | genkit (Dart) | `^1.0.0` | stable release, announced on dart.dev |
-| genkit_openai | `^1.0.0` | OpenAI-compatible adapter, supports `baseUrl` |
+| genkit_openai | `^1.0.0` | not used (ADR-0019): the provider is an HTTP-only `package:http` client |
 | genkit_middleware | current | retry, SKILL.md loading, tool approval. Not treated as a security boundary |
 | genkit_mcp | current | not used in the MCP path (ADR-0002) |
 | genkit_anthropic, genkit_google_genai | current | added when a second provider is needed |

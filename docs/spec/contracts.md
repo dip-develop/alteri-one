@@ -41,15 +41,20 @@ Known limitations:
 
 ## 10.3 Protocol DTOs
 
-Generated with schemantic:
-- `ServerInfo`, `PairRequest`, `PairResponse`.
-- `RunCreateRequest`, `Run`, `Invocation` (without tool input and output). `RunCreateRequest` carries an additive `mode` field (default `task`, so `POST /v1/runs` is unchanged; a triggered run sets the profile's mode, [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
-- `ApprovalRequest`, `ApprovalDecision`.
-- `MemoryEntry`, `MemoryDraft`, `MemoryQuery`.
-- `ExtensionManifest`, `ExtensionProvides` (with the additive `observes` field, ADR-0027), `ToolSpec` (with the `untrustedOutput` field, default `true`).
-- `StateTopic` (promoted into contracts so the host and the SDK share one definition, ADR-0027).
+Generated with schemantic today:
+- `ServerInfo`.
+- `ExtensionManifest`, `ExtensionProvides` (with the additive `observes` field, ADR-0027).
 - The extension message frames `HelloFrame`, `CallFrame`, `CallResultFrame`, `CallErrorFrame`, `CancelFrame`, `EventFrame` (schemantic models, ADR-0022).
+
+Interim hand-written, not schemantic-generated; the DTOs here become schemantic in T2 ([ADR-0027](../adr/0027-contracts-observes-state-topic-manifest-schema.md) defers `ToolSpec` to its own task):
+- `RunCreateRequest` (a local wire DTO in `runtime/core`, carrying the additive `mode` field, default `task`; a triggered run sets the profile's mode, [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)). `PairRequest` and `PairResponse` are the same local seam in `runtime/core`; the approval request and decision views are `ApprovalRequestView` and `ApprovalDecisionView` there too.
 - `ApiError { code, message, details }`.
+- `ToolSpec` (with the `untrustedOutput` field, default `true`).
+- `StateTopic` (a plain enum, promoted into contracts so the host and the SDK share one definition, ADR-0027).
+
+These are core domain classes, not contracts DTOs:
+- `Run`, `Invocation` (without tool input and output).
+- `MemoryEntry`, `MemoryDraft`, `MemoryQuery`.
 
 Error codes are constants in `alteri_one_contracts`. A client must treat an unknown code as a generic error. Error messages never contain secrets or fragments of prompts.
 
