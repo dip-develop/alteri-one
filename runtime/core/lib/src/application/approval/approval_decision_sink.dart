@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import '../../domain/ids.dart';
+import 'channel_approval_service.dart';
 
 /// The result of a decision delivered through [ApprovalDecisionSink].
 enum ApprovalDecisionSinkOutcome {
@@ -32,9 +33,32 @@ enum ApprovalDecisionSinkOutcome {
 /// `ApprovalsBloc` stays the read projection the `GET /v1/approvals` route
 /// lists. The bridge keeps the two in step: it [register]s when it asks and
 /// [abandon]s when the inner channel resolved the request first.
+///
+/// The sink is a daemon-lifetime singleton, so the set of decided ids is
+/// bounded: an id is remembered only for [resolutionWindow] (the approval
+/// timeout by default). An id decided within the window is a conflict; once it
+/// ages out it is treated as [ApprovalDecisionSinkOutcome.unknown]. Expired
+/// entries are pruned on every [decide] and [abandon].
 final class ApprovalDecisionSink {
+  /// Creates the sink.
+  ///
+  /// [resolutionWindow] bounds how long a decided id is remembered;
+  /// [clock] is injectable for tests.
+  new({
+    this.resolutionWindow = defaultApprovalTimeout,
+    DateTime Function()? clock,
+    // ignore: prefer_initializing_formals
+  }) : _clock = clock ?? _utcNow;
+
   final Map<ApprovalId, Completer<bool>> _pending = {};
-  final Set<ApprovalId> _decided = {};
+  final Map<ApprovalId, DateTime> _decided = {};
+
+  /// How long a decided id is remembered before it is pruned.
+  final Duration resolutionWindow;
+
+  final DateTime Function() _clock;
+
+  static DateTime _utcNow() => DateTime.now().toUtc();
 
   /// Registers [id] as pending and returns the future the owner's decision
   /// completes.
@@ -49,14 +73,16 @@ final class ApprovalDecisionSink {
 
   /// Records the owner's [approved] decision for [id].
   ApprovalDecisionSinkOutcome decide(ApprovalId id, bool approved) {
-    if (_decided.contains(id)) {
+    final now = _clock();
+    _prune(now);
+    if (_decided.containsKey(id)) {
       return ApprovalDecisionSinkOutcome.alreadyDecided;
     }
     final completer = _pending.remove(id);
     if (completer == null) {
       return ApprovalDecisionSinkOutcome.unknown;
     }
-    _decided.add(id);
+    _decided[id] = now;
     completer.complete(approved);
     return ApprovalDecisionSinkOutcome.applied;
   }
@@ -65,10 +91,14 @@ final class ApprovalDecisionSink {
   /// channel answered first or the request was abandoned. A later [decide] is
   /// then a conflict, never a delivery to a resolved approval.
   void abandon(ApprovalId id) {
+    final now = _clock();
+    _prune(now);
     _pending.remove(id);
-    _decided.add(id);
+    _decided[id] = now;
   }
 
-  /// Whether [id] is still waiting for a decision through the sink.
-  bool isPending(ApprovalId id) => _pending.containsKey(id);
+  void _prune(DateTime now) {
+    final cutoff = now.subtract(resolutionWindow);
+    _decided.removeWhere((_, at) => !at.isAfter(cutoff));
+  }
 }
