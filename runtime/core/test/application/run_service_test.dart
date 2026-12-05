@@ -697,8 +697,8 @@ void main() {
           );
       await _settle();
 
-      // A subtask has no pause signal of its own: its timeout is a refusal that
-      // lets the parent continue, never a request for the parent's signal.
+      // A subtask shares the parent's pause signal but its timeout is a refusal
+      // that lets the parent continue, never a request for that signal.
       expect(result, isA<RunCompleted>());
       expect(bloc.state.runState, RunState.completed);
       expect(pause.isPaused, isFalse);
@@ -709,6 +709,64 @@ void main() {
         journal.approvalResolutions.single,
         matches(RegExp(r'^approvalResolved run-1:[0-9a-f]{16}:\d+ timeout$')),
       );
+    });
+
+    test('pausing the parent stops a running subtask', () async {
+      final pause = PauseSignal();
+      // The subtask's own tool requests the pause while the subtask is running.
+      final subTool = FakeTool(
+        fakeSpec('sub_work'),
+        output: 'sub-out',
+        onCall: pause.request,
+      );
+      final llm = FakeLlm((call, messages) {
+        // Parent step 0: spawn a subtask that uses `sub_work`.
+        if (call == 0) {
+          return _toolTurn([
+            ToolCall.valid(
+              id: 'p0',
+              name: 'task__spawn',
+              input: const {
+                'goal': 'sub',
+                'tools': ['ext__sub_work'],
+              },
+            ),
+          ]);
+        }
+        // Subtask step 0: call the tool once, which requests the pause.
+        if (call == 1) return _toolTurn([_call('c1', 'ext__sub_work')]);
+        // Neither the subtask nor the parent may start another step.
+        return _finalTurn('should not run');
+      });
+      late RunBloc bloc;
+
+      final result =
+          await service(
+            deps: factory(
+              llm: llm,
+              registry: FakeRegistry((_) => ToolSet([subTool])),
+              policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+            ),
+            factory: (id) => bloc = RunBloc(runId: id),
+          ).run(
+            fakeRun(
+              tools: {'ext__sub_work', 'task__spawn'},
+              // The default subtask share is 50 steps; leave the parent enough that
+              // only the pause, not a budget, stops it.
+              budget: Budget(200, 60_000, const Duration(hours: 8), 2_048),
+            ),
+            pause: pause,
+          );
+      await _settle();
+
+      // The pause reached the running subtask: it stopped at its next step
+      // boundary (no third model call) and the parent settled `paused`.
+      expect(llm.requests, hasLength(2));
+      expect(subTool.calls, 1);
+      expect(result, isA<RunPaused>());
+      expect(bloc.state.runState, RunState.paused);
+      expect(pause.isPaused, isTrue);
+      expect(runs.whereType<RunFinished>(), isEmpty);
     });
 
     test(

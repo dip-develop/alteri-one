@@ -144,7 +144,7 @@ final class RunService {
     final deps = _deps.forRun(
       run.id,
       approvals: approvals,
-      registry: _registryFor(run, approvals, ledger),
+      registry: _registryFor(run, approvals, ledger, pause),
       budget: ledger,
       pause: pause,
     );
@@ -457,17 +457,21 @@ final class RunService {
   ///
   /// [ledger] is the run's shared budget pool; the same instance is given to
   /// the agent loop, so a subtask reservation is visible to both.
+  ///
+  /// [pause] is the parent run's pause signal, threaded into the subtask
+  /// runner so pausing the parent also stops a running subtask (section 29.3).
   ToolRegistry _registryFor(
     Run run,
     ApprovalService approvals,
     BudgetLedger? ledger,
+    PauseSignal? pause,
   ) {
     if (run.mode != RunMode.task) return _deps.registry;
     return CompositeToolRegistry([
       _deps.registry,
       SubtaskToolRegistry(
         parent: run,
-        runner: _subtaskRunner(approvals),
+        runner: _subtaskRunner(approvals, pause),
         approvals: approvals,
         ledger: ledger!,
       ),
@@ -478,7 +482,12 @@ final class RunService {
   /// child run with the parent's approval channel, so a subtask's approval
   /// request reaches the owner through the parent (section 29.4). The child
   /// gets its own `task__spawn` slice, so nesting works up to the depth cap.
-  SubtaskRunner _subtaskRunner(ApprovalService approvals) {
+  ///
+  /// [pause] is the owning run's pause signal. A subtask shares it, so a pause
+  /// requested while the subtask runs is observed at the subtask's next step
+  /// boundary; the subtask then returns a paused outcome, and the parent pauses
+  /// at its own next boundary (section 29.3).
+  SubtaskRunner _subtaskRunner(ApprovalService approvals, PauseSignal? pause) {
     return (SubtaskRequest request, Run child) async {
       // The child's own ledger, shared by its `task__spawn` slice and its loop,
       // so a nested subtask reservation lowers the child's remaining budget too
@@ -488,7 +497,7 @@ final class RunService {
         _deps.registry,
         SubtaskToolRegistry(
           parent: child,
-          runner: _subtaskRunner(approvals),
+          runner: _subtaskRunner(approvals, pause),
           approvals: approvals,
           ledger: ledger,
         ),
@@ -498,6 +507,7 @@ final class RunService {
         approvals: approvals,
         registry: registry,
         budget: ledger,
+        pause: pause,
       );
       final RunResult result = await runAgent(child, deps);
       return switch (result) {
@@ -506,8 +516,9 @@ final class RunService {
           Set.of(child.taints),
           true,
         ),
-        // A subtask runs without a pause signal, so it never pauses; the case
-        // is here only to keep the switch exhaustive.
+        // A subtask shares the parent's pause signal, so it can pause at its
+        // own step boundary; it reports the goal as not reached and the parent
+        // pauses at its next boundary.
         RunBudgetExceeded() ||
         RunPaused() => SubtaskOutcome('', Set.of(child.taints), false),
       };
