@@ -80,7 +80,9 @@ alteri-one/
 ├── tools/                       # development tools (publish_to: none)
 │   ├── arch_check/              dependency rule checks
 │   ├── signing/                 signing of loaded extensions (Ed25519)
-│   └── codegen_check/           checks that generated code is up to date
+│   ├── codegen_check/           checks that generated code is up to date
+│   ├── docs_check/              documentation links and forbidden terms
+│   └── metrics/                 section 2.8 metrics harness
 │
 ├── distributions/               # personal build descriptions (YAML only, not packages)
 │   ├── minimal/distribution.yaml     chat only
@@ -88,11 +90,12 @@ alteri-one/
 │
 └── docs/
     ├── adr/                     architecture decision records
-    ├── security/                threat model, signing policy
+    ├── security/                signing policy (`signing.md`)
     ├── plan/                    milestone work plans
-    ├── spec/                    specification by topic
-    └── guides/                  for extension authors and personal builds
+    └── spec/                    specification by topic
 ```
+
+Extension authoring and personal builds are described in `docs/spec/extensions.md` sections 11 and 11.7.
 
 ### 5.1 Workspace rules
 

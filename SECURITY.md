@@ -12,7 +12,7 @@ The project is pre-alpha; only the latest commit on `main` receives security fix
 
 Report privately:
 
-- Email: `security@alteri.one` *(placeholder until the first release — see the repository README for the current address)*
+- Email: `security@alteri.one` *(placeholder until the first release)*
 
 Include: a description, the affected package or component, steps or a proof of concept, and the impact you believe it has. You will get an acknowledgment within 7 days and a status update at least every 14 days until the issue is resolved.
 
@@ -24,7 +24,7 @@ The specification defines the security model; read these before hunting:
 
 - `docs/spec/security.md` — the threat model. External content is untrusted; taint labels apply to the whole run and to memory entries; only the owner can clear a label.
 - `docs/spec/domain.md` — `PolicyGate` is the single decision point for tool execution. Anything that lets a model, an extension, or a server bypass it is a critical bug.
-- `docs/spec/governance.md` and `docs/security/` — extension signing and key rotation for loaded AOT modules.
+- `docs/spec/security.md` and `docs/security/signing.md` — extension signing for loaded AOT modules.
 - Built-in tools of `llama-server` must be disabled (`--tools`, `--agent`); `alterione doctor` checks this.
 
 ## Design guarantees worth testing

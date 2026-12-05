@@ -28,7 +28,7 @@ abstract class $Run {
 }
 ```
 
-[VERIFY: exact annotation syntax (`@Schema`, `@Field`, `defaultValue`, `enumValues`) and support for the `@AnyOf` discriminator, checked against the schemantic 0.2.x documentation in spike T2.]
+[VERIFY: exact annotation syntax (`@Schema`, `@Field`, `defaultValue`, `enumValues`) and support for the `@AnyOf` discriminator, checked against the schemantic `^1.0.0` documentation in spike T2.]
 
 Known limitations:
 - `@Field(name:)` is set on every field. There is no automatic snake_case conversion, so field names are written explicitly.
@@ -111,7 +111,7 @@ Rules: `run.delta` is ephemeral (`seq == null`) and is not replayed. Every other
 id: weather
 version: 1.2.0
 contract: 2.0.0          # alteri_one_contracts version the extension was built against
-sdk: 3.13.0              # exact Dart SDK version used to build the snapshot
+sdk: 3.14.0              # exact Dart SDK version used to build the snapshot
 target: linux-x64
 provides:
   tools: [forecast]

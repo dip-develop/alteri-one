@@ -41,9 +41,9 @@ Options:
 ## Notes
 
 The numbers are environment-specific: the tool's job is to measure and compare
-to the targets reproducibly, not to assert a particular machine's speed. The
-recorded values for a run are in the generated `report.md`/`report.json` and
-summarised in `docs/plan/M4.md`. Idle-memory measurement degrades to "not
+to the targets reproducibly, not to assert a particular machine's speed.
+`report.md` and `report.json` are generated and gitignored; the committed
+summary is in `docs/plan/M4.md`. Idle-memory measurement degrades to "not
 measured" (exit 2) on platforms without a readable resident set size.
 
 This is a development tool (`publish_to: none`), like the other `tools/*`. It
