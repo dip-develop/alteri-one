@@ -13,11 +13,12 @@
 | Provider conformance (fake) | scenarios 1–7 from section 12.4 | every PR |
 | Provider conformance (real `llama-server`) | actual model behavior | on a schedule and before releases |
 | Recovery | `kill -9` during a tool call, restart, journal check | every PR (spike), on a schedule |
-| Shutdown | SIGTERM during a tool call | every PR |
+| Shutdown | SIGTERM during a tool call; the Windows IPC stop path (implemented, M9) | every PR |
 | Injection | `</untrusted>` in data does not escape the block; an external call after reading an untrusted source requires confirmation | every PR |
 | Taint | after reading an untrusted source, the label carries into memory writes and later calls | every PR |
 | Rights | a subtask never receives rights beyond its parent's | every PR |
-| Loops | a trigger that reacts to its own event stops at `depth` | every PR |
+| Loops | a trigger that reacts to its own event stops at `depth` (implemented, M9) | every PR |
+| Triggers | cron/interval/Webhook config load, missed-run collapse, HMAC valid/tampered/missing, `max_per_hour`, `/v1/triggers` (implemented, M9) | every PR |
 | SSE | replay, deduplication, subscription order | every PR |
 | Personal builds | `minimal` builds; the reference extension behaves the same in `built_in` and `runtime` modes | every PR (`minimal`), on a schedule (`official`) |
 | Remote mode | TLS, fingerprint pinning, pairing rate limit, refusal to start without TLS | every PR |

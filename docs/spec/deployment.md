@@ -66,6 +66,8 @@ WantedBy=default.target
 - `alterione service install` generates the unit, copies it to `~/.config/systemd/user/`, and runs `systemctl --user enable`. It never runs as root.
 - macOS: a LaunchAgent with `KeepAlive`.
 
+**Implemented (M9).** `alterione service install | uninstall | status` generates the systemd user unit and runs `systemctl --user enable` (never as root); macOS writes a launchd LaunchAgent with `KeepAlive` and runs `launchctl load -w`; an unsupported platform reports and exits 0. The command never imports the core ([ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
+
 ## 18.6 Deployment modes: local and remote
 
 One binary, one configuration, different network and security rules. The mode is set by `mode:` in `alterione.yaml`.
@@ -105,11 +107,14 @@ Rules:
 
 A server service runs as a system service under a dedicated unprivileged user. The unit is similar to the user unit (section 18.5), with `User=alterione` and `WantedBy=multi-user.target`.
 
+**Implemented (M9).** `mode: remote` selects the systemd **system** unit under `/etc/systemd/system/`, with `User=alterione` and `WantedBy=multi-user.target`; installing it requires root ([ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
+
 ## 18.7 Windows
 
 - The daemon starts as a Task Scheduler task at user logon (MVP, ADR-0009). The task runs `alterione serve` with the user's privileges.
 - A Windows service that runs without a logon is planned after the MVP.
 - `alterione service install | uninstall | status` registers, removes, or queries the logon task. The command builds the `schtasks` command line and runs it through an injectable runner; it never imports the core. On non-Windows it reports that the logon task is Windows-only and exits successfully.
+
 - The Task Scheduler registration is a manual gate (T20): `schtasks` cannot run in CI, so the owner runs the command and verifies the task. Checklist:
   1. Put the `alterione` binary on `PATH`, or pass its full path as the task command.
   2. Run `alterione service install`; it calls `schtasks /Create /TN AlteriOne /SC ONLOGON /RL LIMITED /F /TR "alterione serve"`.
@@ -118,3 +123,5 @@ A server service runs as a system service under a dedicated unprivileged user. T
 - The stop mechanism does not rely on SIGTERM (Windows has none for this). The daemon listens on a local IPC endpoint (a loopback TCP socket, `StopSignal` in the core); the first connection runs the same section 18.2 graceful shutdown. On Linux/macOS the process stops on SIGTERM and the platform stop signal is a no-op default.
 - The IPC stop endpoint is unauthenticated loopback and relies on the trusted-local-user assumption (security.md §17.2): any local process running as the same user can request a stop. The bound port is written to `<data>/alterione.stop.port` so a stop helper discovers the ephemeral loopback port; the file is removed when the daemon closes the endpoint.
 - The directory mapping (T20): configuration is `%APPDATA%\alterione` (Roaming), data (Hive, lock file) is `%LOCALAPPDATA%\alterione` (Local), and cache is `%LOCALAPPDATA%\alterione\cache`. `ALTERIONE_HOME` overrides the root for all three, the same as the XDG layout. `HomePaths.resolveWindows` / `fromWindowsEnvironment` implement it and `HomePaths.fromPlatform` selects it on Windows.
+
+**Implemented (M9); T20 remains a manual gate.** The Windows branch is kept as-is and the IPC stop path plus the `%APPDATA%` mapping are implemented and unit-tested on Linux; the `schtasks` registration itself is a manual per-OS gate (checklist above). The `service` command's platform matrix, including this Windows branch, is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md); the logon-task decision is [ADR-0009](../adr/0009-windows-logon-task.md).

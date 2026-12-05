@@ -34,6 +34,8 @@ Rules:
 - `alterione runs resume` resumes a `task` run from its last checkpoint.
 - `alterione watch` is useful for debugging: it shows what the agent is doing in real time.
 
+**Implemented (M9).** `alterione triggers ls | enable <id> | disable <id>` is built on `alteri_one_client`/`alteri_one_contracts` and drives `TriggersCubit` through the `/v1/triggers` API; `alterione service install | uninstall | status` generates the platform unit (systemd user/system, launchd, or the Windows `schtasks` logon task) without importing the core ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md), [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
+
 ## 20. Flutter client `alteri_one_app`
 
 One project for macOS, Windows, Linux, web, Android, and iOS. Order: desktop (macOS, Linux, and Windows) first, then web, then mobile. The web build is served by the daemon from the same origin.

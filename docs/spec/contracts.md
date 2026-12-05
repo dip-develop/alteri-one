@@ -42,7 +42,7 @@ Known limitations:
 
 Generated with schemantic:
 - `ServerInfo`, `PairRequest`, `PairResponse`.
-- `RunCreateRequest`, `Run`, `Invocation` (without tool input and output).
+- `RunCreateRequest`, `Run`, `Invocation` (without tool input and output). `RunCreateRequest` carries an additive `mode` field (default `task`, so `POST /v1/runs` is unchanged; a triggered run sets the profile's mode, [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
 - `ApprovalRequest`, `ApprovalDecision`.
 - `MemoryEntry`, `MemoryDraft`, `MemoryQuery`.
 - `ExtensionManifest`, `ExtensionProvides` (with the additive `observes` field, ADR-0027), `ToolSpec` (with the `untrustedOutput` field, default `true`).
@@ -78,6 +78,8 @@ sealed class AgentEvent {
         'approval.requested' => ApprovalRequested.fromJson(json),
         'approval.resolved' => ApprovalResolved.fromJson(json),
         'extension.state' => ExtensionStateChanged.fromJson(json),
+        'trigger.state' => TriggerStateChanged.fromJson(json),
+        'trigger.fired' => TriggerFired.fromJson(json),
         'server.shutdown' => ServerShutdown(at: DateTime.parse(json['at']! as String)),
         _ => UnknownEvent.fromJson(json),   // a new type does not break an older client
       };
@@ -98,6 +100,8 @@ final class RunStarted extends AgentEvent {
 ```
 
 Subtypes are in the same library (a requirement of `sealed`). They use classic constructors.
+
+**Implemented (M9); additive → minor.** `trigger.state` (`TriggerStateChanged`) and `trigger.fired` (`TriggerFired`) are added to the `AgentEvent.fromJson` switch; an older client that does not know them falls through to `UnknownEvent` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
 Rules: `run.delta` is ephemeral (`seq == null`) and is not replayed. Every other event that changes state is written to the journal first and receives a `seq`; for the run-lifecycle and approval events that `seq` is the one the `kind: lifecycle` journal record received, so the "written first, receives a `seq`" rule is literally true (section 15.1 of `storage.md`, [ADR-0021](../adr/0021-run-lifecycle-journal-record.md)).
 

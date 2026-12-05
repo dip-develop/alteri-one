@@ -48,11 +48,14 @@ PATCH  /v1/memory/{id}
 DELETE /v1/memory/{id}
 
 GET    /v1/triggers
-PATCH  /v1/triggers/{id}              enable / disable
+PATCH  /v1/triggers/{id}              enable / disable, scope admin
+POST   /v1/triggers/{id}/webhook      HMAC-signed (X-AlteriOne-Signature), starts a run
 
 POST   /v1/pair                       code → device token
 GET    /v1/events?since=              SSE
 ```
+
+**Implemented (M9).** `GET /v1/triggers` (scope `read`) and `PATCH /v1/triggers/{id}` (scope `admin`) are driven by `TriggersCubit`; `POST /v1/triggers/{id}/webhook` verifies the `X-AlteriOne-Signature` HMAC over the raw body and starts a run only on a valid signature (a bad or missing one is `401`). Approvals through the API are end-to-end: a run blocked in `waitingApproval` is decided by `POST /v1/approvals/{id}`, the decision reaches the live approval channel, the run resumes, and a later decision gets `409` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
 ### 16.4 SSE
 

@@ -19,7 +19,7 @@
 - A `lifecycle` record carries `runId`, `seq`, the `event` name (`runStarted`, `runFinished`, `approvalRequested`, or `approvalResolved`), `at`, and only the payload fields of that event: `profile`; `state` and `result`; `approvalId` and `tool`; `approvalId` and `granted` (section 16.4 of `api.md`, [ADR-0021](../adr/0021-run-lifecycle-journal-record.md)). `forRun` and `modelCallsForRun` filter by exact `kind`, so they skip these records.
 - `seq` is a shared monotonic counter for SSE. Incrementing it and writing the step happen sequentially inside one isolate.
 - `approvals` holds one `ApprovalRecord` per approval request, keyed `appr:{id}`. The record carries `id`, `runId`, the LLM `tool` name, `requestedAt`, `deadline`, the nullable `granted`, the nullable `decidedAt`, and the nullable `reason` (`granted`, `refused`, `timeout`, `cancelled`, or `channel_error`). A request is written with `granted`, `decidedAt`, and `reason` all `null`; the resolution replaces them (Q12, [ADR-0016](../adr/0016-interactive-approval-channel.md)). Encryption of this box is deferred with the keyring (section 15.4).
-- `triggers` holds one record per schedule trigger, keyed `trig:{id}`, shaped `{v, lastFired, nextFire}` (ISO-8601 UTC strings, either nullable). The daemon owns the box and exposes it through `TriggerStorePort`; the scheduler reads a trigger's `nextFire` to decide whether it is due and writes the new `lastFired`/`nextFire` after a run, flushing before it advances so a crash cannot replay a fired slot (section 8.7; ADR-0036, to be filed in M9 Step 11).
+- `triggers` holds one record per schedule trigger, keyed `trig:{id}`, shaped `{v, lastFired, nextFire}` (ISO-8601 UTC strings, either nullable). The daemon owns the box and exposes it through `TriggerStorePort`; the scheduler reads a trigger's `nextFire` to decide whether it is due and writes the new `lastFired`/`nextFire` after a run, flushing before it advances so a crash cannot replay a fired slot (section 8.7; [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
 ### 15.2 Write semantics [VERIFY, spike T7]
 
@@ -37,6 +37,7 @@ On startup, the daemon:
 1. Moves runs in `running` and `waitingApproval` to `interrupted` through the `crash` event.
 2. For every `started` step without `finished`: if `idempotent: true`, the call may be repeated. Otherwise the status is `unknownOutcome`, and the agent asks the owner through a channel. Repeating a sent email or a payment silently is forbidden.
 3. The lock file is checked before any box is opened.
+4. For every schedule trigger, a persisted `nextFire` in the past produces exactly one run at startup and then advances `nextFire` past `now`; the missed slot is not replayed (section 8.7, [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
 Reading a run back needs both record kinds: `forRun` returns tool invocations only, so a run projection merges `forRun` and `modelCallsForRun` in `seq` order to get the full timeline (section 15.1). A `model` record left `started` without a matching `finished` is not safe to retry, because the model call is not idempotent; its recovery outcome is open question Q14 and is not decided here.
 
@@ -77,3 +78,5 @@ The design and the T18 resolution (goals and open items preserved, with a determ
 ### 15.8 Format migrations
 
 Each object carries a version field `v`. The schema version is stored in `meta.schema`. When the format changes, a migration rewrites the data before any box is opened. Migrations are tested on saved samples from previous versions.
+
+The `triggers` box carries `v` in each `{v, lastFired, nextFire}` record; a format change is migrated before the box opens, the same rule as every other box. A record without `v` predates the field and is read as version `1` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
