@@ -4,6 +4,16 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.7.0
+
+- **Additive change**: add the trigger protocol events `TriggerStateChanged`
+  (`trigger.state`) and `TriggerFired` (`trigger.fired`) in `agent_event.dart`
+  (hand-written, like the other `AgentEvent` subtypes). `TriggerStateChanged`
+  carries `trigger_id` and `enabled`; `TriggerFired` carries `trigger_id` and
+  the `run_id` the trigger started (M9 Step 6). No existing event changes; an
+  older client that does not know the new `type` strings decodes them through
+  `UnknownEvent` (docs/spec/contracts.md, section 10.4).
+
 ## 0.6.0
 
 - **Additive change**: add the host→extension `ConfigFrame` in `frames.dart`

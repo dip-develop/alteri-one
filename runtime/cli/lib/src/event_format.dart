@@ -35,6 +35,9 @@ String describeEvent(AgentEvent event) => switch (event) {
   ApprovalResolved() =>
     'approval ${event.granted ? 'granted' : 'denied'}: ${event.approvalId}',
   ExtensionStateChanged() => 'extension ${event.extensionId}: ${event.state}',
+  TriggerStateChanged() =>
+    'trigger ${event.triggerId}: ${event.enabled ? 'enabled' : 'disabled'}',
+  TriggerFired() => 'trigger ${event.triggerId} fired (run ${event.runId})',
   ServerShutdown() => 'daemon shutting down',
   UnknownEvent() => 'unknown event: ${event.type}',
 };
@@ -47,6 +50,8 @@ Map<String, Object?> eventToJson(AgentEvent event) => switch (event) {
   ApprovalRequested() => event.toJson(),
   ApprovalResolved() => event.toJson(),
   ExtensionStateChanged() => event.toJson(),
+  TriggerStateChanged() => event.toJson(),
+  TriggerFired() => event.toJson(),
   ServerShutdown() => {
     'type': 'server.shutdown',
     'at': event.at.toIso8601String(),

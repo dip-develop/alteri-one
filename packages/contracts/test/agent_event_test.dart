@@ -87,6 +87,34 @@ void main() {
       );
       expect((changed as ExtensionStateChanged).state, 'draining');
     });
+
+    test('trigger events round-trip', () {
+      final state = AgentEvent.fromJson(
+        TriggerStateChanged(
+          at: DateTime.parse('2026-10-18T10:00:00Z'),
+          seq: 11,
+          triggerId: 'daily',
+          enabled: false,
+        ).toJson(),
+      );
+      final changed = state as TriggerStateChanged;
+      expect(changed.triggerId, 'daily');
+      expect(changed.enabled, isFalse);
+      expect(changed.seq, 11);
+
+      final fired = AgentEvent.fromJson(
+        TriggerFired(
+          at: DateTime.parse('2026-10-18T10:00:01Z'),
+          seq: 12,
+          triggerId: 'daily',
+          runId: 'run-7',
+        ).toJson(),
+      );
+      final fire = fired as TriggerFired;
+      expect(fire.triggerId, 'daily');
+      expect(fire.runId, 'run-7');
+      expect(fire.seq, 12);
+    });
   });
 
   group('ToolSpec', () {

@@ -162,6 +162,8 @@ final class StatePublisher {
     ApprovalRequested(:final approvalId) => 'approval:$approvalId',
     ApprovalResolved(:final approvalId) => 'approval:$approvalId',
     ExtensionStateChanged(:final extensionId) => 'ext:$extensionId',
+    TriggerStateChanged(:final triggerId) => 'trigger:$triggerId',
+    TriggerFired(:final triggerId) => 'trigger:$triggerId',
     ServerShutdown() => 'server',
     RunDelta() || UnknownEvent() => null,
   };

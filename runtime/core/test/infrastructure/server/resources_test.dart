@@ -45,12 +45,14 @@ void main() {
     RunResourcePort? runs,
     ApprovalResourcePort? approvals,
     ExtensionResourcePort? extensions,
+    TriggerResourcePort? triggers,
   }) => HttpApi(
     serverInfo: ServerInfo(sdk: '3.14.0', capabilities: const []),
     tokenResolver: resolver,
     runs: runs,
     approvals: approvals,
     extensions: extensions,
+    triggers: triggers,
   );
 
   Request req(String method, String path, {String? token, Object? body}) {
@@ -805,6 +807,136 @@ void main() {
     });
   });
 
+  group('GET /v1/triggers', () {
+    test('lists triggers with enabled/last-fired state', () async {
+      final api = newApi(
+        triggers: FakeTriggerResource([
+          TriggerView(
+            id: 'daily',
+            profile: 'chat',
+            enabled: true,
+            lastFired: createdAt,
+            nextFire: deadline,
+          ),
+        ]),
+      );
+
+      final response = await api.handler(
+        req('GET', 'v1/triggers', token: 'read'),
+      );
+
+      expect(response.statusCode, 200);
+      final body = await decode(response) as Map<String, Object?>;
+      final listed = body['triggers'] as List<Object?>;
+      expect(listed, hasLength(1));
+      final view = listed.single as Map<String, Object?>;
+      expect(view['id'], 'daily');
+      expect(view['enabled'], isTrue);
+      expect(view['last_fired'], createdAt.toIso8601String());
+    });
+
+    test('a token without read scope gets 403', () async {
+      final api = newApi(triggers: FakeTriggerResource());
+
+      final response = await api.handler(
+        req('GET', 'v1/triggers', token: 'run'),
+      );
+
+      expect(response.statusCode, 403);
+    });
+  });
+
+  group('PATCH /v1/triggers/{id}', () {
+    test('enables a trigger', () async {
+      final triggers = FakeTriggerResource([
+        const TriggerView(id: 'daily', profile: 'chat', enabled: false),
+      ]);
+      final api = newApi(triggers: triggers);
+
+      final response = await api.handler(
+        req(
+          'PATCH',
+          'v1/triggers/daily',
+          token: 'full',
+          body: {'enabled': true},
+        ),
+      );
+
+      expect(response.statusCode, 200);
+      final view = await decode(response) as Map<String, Object?>;
+      expect(view['enabled'], isTrue);
+      expect(triggers.setCalls.single, ('daily', true));
+    });
+
+    test('disables a trigger', () async {
+      final triggers = FakeTriggerResource([
+        const TriggerView(id: 'daily', profile: 'chat', enabled: true),
+      ]);
+      final api = newApi(triggers: triggers);
+
+      final response = await api.handler(
+        req(
+          'PATCH',
+          'v1/triggers/daily',
+          token: 'full',
+          body: {'enabled': false},
+        ),
+      );
+
+      expect(response.statusCode, 200);
+      expect(triggers.setCalls.single, ('daily', false));
+    });
+
+    test('an unknown id is 404', () async {
+      final api = newApi(triggers: FakeTriggerResource());
+
+      final response = await api.handler(
+        req(
+          'PATCH',
+          'v1/triggers/ghost',
+          token: 'full',
+          body: {'enabled': true},
+        ),
+      );
+
+      expect(response.statusCode, 404);
+    });
+
+    test('a token without admin scope gets 403 (read is not enough)', () async {
+      final triggers = FakeTriggerResource([
+        const TriggerView(id: 'daily', profile: 'chat', enabled: false),
+      ]);
+      final api = newApi(triggers: triggers);
+
+      final response = await api.handler(
+        req(
+          'PATCH',
+          'v1/triggers/daily',
+          token: 'read',
+          body: {'enabled': true},
+        ),
+      );
+
+      expect(response.statusCode, 403);
+      // The port is never reached without the admin scope.
+      expect(triggers.setCalls, isEmpty);
+    });
+
+    test('a body without enabled is 400', () async {
+      final api = newApi(
+        triggers: FakeTriggerResource([
+          const TriggerView(id: 'daily', profile: 'chat', enabled: false),
+        ]),
+      );
+
+      final response = await api.handler(
+        req('PATCH', 'v1/triggers/daily', token: 'full', body: {}),
+      );
+
+      expect(response.statusCode, 400);
+    });
+  });
+
   group('absent resource ports', () {
     test('a resource route is 404 when its port is not wired', () async {
       final api = newApi();
@@ -816,10 +948,14 @@ void main() {
       final extensions = await api.handler(
         req('GET', 'v1/extensions', token: 'full'),
       );
+      final triggers = await api.handler(
+        req('GET', 'v1/triggers', token: 'full'),
+      );
 
       expect(runs.statusCode, 404);
       expect(approvals.statusCode, 404);
       expect(extensions.statusCode, 404);
+      expect(triggers.statusCode, 404);
     });
   });
 }
@@ -1015,6 +1151,39 @@ final class FakeExtensionResource implements ExtensionResourcePort {
   Future<ExtensionActionResult> unloadExtension(String id) async {
     unloaded.add(id);
     return unloadResult;
+  }
+}
+
+/// A fixed [TriggerResourcePort] for the route tests.
+final class FakeTriggerResource implements TriggerResourcePort {
+  new([List<TriggerView> triggers = const []]) {
+    for (final view in triggers) {
+      _triggers[view.id] = view;
+    }
+  }
+
+  final Map<String, TriggerView> _triggers = {};
+
+  /// The `(id, enabled)` pairs passed to [setTriggerEnabled], for assertions.
+  final List<(String, bool)> setCalls = [];
+
+  @override
+  Future<List<TriggerView>> listTriggers() async => _triggers.values.toList();
+
+  @override
+  Future<TriggerActionResult> setTriggerEnabled(String id, bool enabled) async {
+    final existing = _triggers[id];
+    if (existing == null) return const TriggerNotFound();
+    setCalls.add((id, enabled));
+    final updated = TriggerView(
+      id: existing.id,
+      profile: existing.profile,
+      enabled: enabled,
+      lastFired: existing.lastFired,
+      nextFire: existing.nextFire,
+    );
+    _triggers[id] = updated;
+    return TriggerActionApplied(updated);
   }
 }
 

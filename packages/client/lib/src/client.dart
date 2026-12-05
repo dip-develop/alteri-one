@@ -184,6 +184,22 @@ final class AlteriOneClient {
     return _list(response, 'extensions', ExtensionView.fromJson);
   }
 
+  /// Lists the loaded triggers via `GET /v1/triggers` (scope `read`;
+  /// docs/spec/api.md, section 16.3; M9 Step 6).
+  Future<List<TriggerView>> listTriggers() async {
+    final http.Response response = await _exec(_request('GET', 'triggers'));
+    return _list(response, 'triggers', TriggerView.fromJson);
+  }
+
+  /// Enables or disables the trigger [id] via `PATCH /v1/triggers/{id}`
+  /// (scope `admin`) and returns the trigger in its new state.
+  Future<TriggerView> setTriggerEnabled(String id, bool enabled) async {
+    final http.Response response = await _exec(
+      _request('PATCH', 'triggers/$id', body: {'enabled': enabled}),
+    );
+    return TriggerView.fromJson(_object(response));
+  }
+
   /// Reads `GET /v1/doctor` and returns the [DoctorReportView] the daemon
   /// builds (docs/spec/clients-cli.md, section 19). The route requires the
   /// `read` scope; a rejected token surfaces as an [ApiException] with status

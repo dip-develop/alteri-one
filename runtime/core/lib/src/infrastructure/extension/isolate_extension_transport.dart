@@ -551,6 +551,8 @@ final class IsolateLoadedExtension implements LoadedExtension {
     ApprovalRequested() => event.toJson(),
     ApprovalResolved() => event.toJson(),
     ExtensionStateChanged() => event.toJson(),
+    TriggerStateChanged() => event.toJson(),
+    TriggerFired() => event.toJson(),
     ServerShutdown(:final at) => {
       'type': 'server.shutdown',
       'at': at.toIso8601String(),
