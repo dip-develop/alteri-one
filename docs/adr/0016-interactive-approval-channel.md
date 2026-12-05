@@ -1,6 +1,6 @@
 # 0016. An interactive approval channel, an approval record, and serialized approvals
 
-- Status: Accepted
+- Status: Accepted; refined by 0038 (timeout policy)
 - Date: 2026-11-19
 
 ## Context
