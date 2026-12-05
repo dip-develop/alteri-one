@@ -101,6 +101,10 @@ Future<int> runAlteriOne(
     out: stdoutSink,
     err: stderrSink,
     stdin: stdin,
+    serviceHome: env['HOME'] ?? env['USERPROFILE'],
+    serviceConfigDir: paths.config,
+    serviceDataDir: paths.data,
+    serviceMode: config.mode,
   );
   return await cli.run(args);
 }
