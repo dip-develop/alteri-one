@@ -42,7 +42,7 @@ On startup, the daemon:
 3. The lock file is checked before any box is opened.
 4. For every schedule trigger, a persisted `nextFire` in the past produces exactly one run at startup and then advances `nextFire` past `now`; the missed slot is not replayed (section 8.7, [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
 
-Reading a run back needs both record kinds: `forRun` returns tool invocations only, so a run projection merges `forRun` and `modelCallsForRun` in `seq` order to get the full timeline (section 15.1). A `model` record left `started` without a matching `finished` is not safe to retry, because the model call is not idempotent; its recovery outcome is not decided here.
+Reading a run back needs both record kinds: `forRun` returns tool invocations only, so a run projection merges `forRun` and `modelCallsForRun` in `seq` order to get the full timeline (section 15.1). A `model` record left `started` without a matching `finished` is not safe to retry, because the model call is not idempotent; its recovery outcome is an open question (`open-questions.md`) and is not decided here.
 
 Startup reload of runs is post-MVP: the MVP keeps runs in memory, so there is no `runs` box to recover from. The journal recovery above applies to the records that exist on disk.
 

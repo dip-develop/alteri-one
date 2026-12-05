@@ -56,7 +56,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 - States: `running`, `paused`, `waitingApproval`, `interrupted`, `completed`, `failed`, `cancelled`, `budgetExceeded` (section 8.1).
 - Pause is triggered by the owner, or by a top-level task approval timeout (section 8.8; ADR-0038). In `paused`, no new calls start. The current call finishes, or it is cancelled on timeout.
-- Resume (`resume`) rebuilds the context from the transcript ([ADR-0029](../adr/0029-transcript-ownership.md)), not from process memory. The task then continues from the last completed step.
+- Resume (`resume`) rebuilds the context from the transcript in the journal ([ADR-0029](../adr/0029-transcript-ownership.md)), not from process memory. The task then continues from the last completed step.
 - Determinism check: replaying the transcript produces the same context as before the pause.
 - A process crash moves the task to `interrupted`. There is no automatic resume by default. A profile may set `auto_resume: true`, but for steps with `unknownOutcome` the resume always waits for the owner's decision (section 15.3).
 
@@ -71,7 +71,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 ## 29.5 Budgets and loop
 
-- The effective budget and its defaults are defined in section 8.3: `max_steps`, `max_tokens`, and `max_seconds` in YAML (`Budget.maxDuration` in the domain), plus `max_output_tokens`. The 200-step and 8-hour task budget is post-MVP unless the profile configures those limits. A global daily spending limit applies on top (section 14.3).
+- The effective budget is the profile's `budget` (default `Budget.standard()`): `max_steps`, `max_tokens`, and `max_seconds` in YAML (`Budget.maxDuration` in the domain), plus `max_output_tokens`. The 200-step and 8-hour task budget is post-MVP unless the profile configures those limits. A global daily spending limit applies on top (section 14.3).
 - Exhausting a budget moves the task to `budgetExceeded`. The workspace and checkpoints remain as they are.
 - The loop is the one in section 9, with additions: before each step the state is checked for `paused` and `cancelled`, and after each step the transcript is written.
 - Context compaction (section 15.7) runs when the transcript approaches the model's window. The full transcript stays in the journal. The loop wiring is deferred ([ADR-0031](../adr/0031-context-compaction.md)).
