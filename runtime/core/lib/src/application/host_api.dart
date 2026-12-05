@@ -294,11 +294,14 @@ final class HostApi implements HostCallPort {
   /// The argv prefixes [shellRun] may run when non-empty (section 29.1).
   ///
   /// An empty list disables the gate, so every permitted argv runs (the
-  /// pre-allowlist behavior). A non-empty list admits a command only when some
-  /// entry is an exact, element-wise prefix of its argv. The gate is enforced
-  /// before any journal record or process start; a rejected command never
-  /// reaches the effect. Risk-downgrade stays deferred: a permitted command is
-  /// still journalled as [Risk.destructive] (ADR-0030).
+  /// pre-allowlist behavior). That is allow-any for a direct caller that builds
+  /// this type itself; production relies on the daemon run scope granting
+  /// `host.shell` only when the profile's allowlist is non-empty (ADR-0039), so
+  /// an empty list still leaves shell disabled end to end. A non-empty list
+  /// admits a command only when some entry is an exact, element-wise prefix of
+  /// its argv. The gate is enforced before any journal record or process start;
+  /// a rejected command never reaches the effect. Risk-downgrade stays deferred:
+  /// a permitted command is still journalled as [Risk.destructive] (ADR-0030).
   final List<List<String>> shellAllowlist;
 
   /// Starts and drives child processes for `process.*` (ADR-0033). Defaults to
