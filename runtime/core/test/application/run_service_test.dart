@@ -729,6 +729,46 @@ void main() {
       expect(second.calls, 1);
     });
 
+    test('a multi-call timeout pauses once and denies the remaining asks', () async {
+      final journal = FakeJournal();
+      final first = FakeTool(fakeSpec('a', risk: Risk.write), output: 'a');
+      final second = FakeTool(fakeSpec('b', risk: Risk.write), output: 'b');
+      // The first ask times out; the queued second ask must not start its own
+      // timeout wait.
+      final channel = FakeApprovalChannel(true, never: true);
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) {
+          return _toolTurn([_call('c1', 'ext__a'), _call('c2', 'ext__b')]);
+        }
+        return _finalTurn('done');
+      });
+      final pause = PauseSignal();
+
+      final result = await service(
+        deps: factory(
+          llm: llm,
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([first, second])),
+          policy: PolicyGate(const {Risk.write: Decision.ask}, true),
+          approval: ChannelApprovalService(
+            channel: channel,
+            timeout: const Duration(milliseconds: 40),
+          ),
+        ),
+        factory: (id) => RunBloc(runId: id),
+      ).run(fakeRun(tools: {'ext__a', 'ext__b'}), pause: pause);
+      await _settle();
+
+      expect(result, isA<RunPaused>());
+      expect(pause.isPaused, isTrue);
+      // Only the first ask reached the channel. The second was denied on entry
+      // after the timeout, so the step waited one timeout, not two.
+      expect(channel.asks, 1);
+      expect(first.calls, 0);
+      expect(second.calls, 0);
+      expect(journal.approvalRecords, hasLength(1));
+    });
+
     test(
       'a resumed task can decide its new approval through the sink',
       () async {
