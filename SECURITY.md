@@ -10,9 +10,7 @@ The project is pre-alpha; only the latest commit on `main` receives security fix
 
 **Do not open a public issue.**
 
-Report privately:
-
-- Email: `security@alteri.one` *(placeholder until the first release)*
+Report privately through [GitHub Security Advisories](https://github.com/dip-develop/alteri-one/security/advisories/new). That address is preferred over public issues. AlteriOne is a pre-release project and has no monitored security mailbox yet, so the advisory form is the only private channel.
 
 Include: a description, the affected package or component, steps or a proof of concept, and the impact you believe it has. You will get an acknowledgment within 7 days and a status update at least every 14 days until the issue is resolved.
 
