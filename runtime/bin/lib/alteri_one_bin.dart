@@ -182,6 +182,13 @@ Future<int> _serve({
     // non-zero exit.
     err.writeln('serve: ${error.message}');
     return ExitCode.failure;
+  } on ConfigurationException catch (error) {
+    await subscription.cancel();
+    await platformStop.close();
+    // A profile whose `tool_risks` lowers a tool's declared risk (section 14.3)
+    // is rejected at start; the daemon already released its lock.
+    err.writeln('serve: ${error.message}');
+    return ExitCode.configuration;
   }
 
   out.writeln('alterione: serving on port ${daemon.port}');

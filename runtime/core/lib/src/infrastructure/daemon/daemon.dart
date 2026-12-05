@@ -275,6 +275,31 @@ final class Daemon {
       }
       getIt.registerSingleton<ToolRegistry>(toolRegistry);
     }
+    // Validate the profile's tool-risk overrides against the risks the installed
+    // tools declare. The profile was registered before the registry was
+    // populated, so this is the first point the declared risks are known. A
+    // rejected start must not leave the instance lock held or a half-registered
+    // profile in the container, so mirror the stop() teardown before rethrowing.
+    final declaredRisks = <String, Risk>{
+      for (final spec in getIt<ToolRegistry>().snapshot(_profile!.id).specs)
+        spec.name: spec.risk,
+    };
+    try {
+      _profile!.validateToolRisks(declaredRisks);
+    } on ConfigurationException {
+      _lock?.release();
+      _lock = null;
+      // Close the Hive boxes opened above so a retry can reopen the same home
+      // (the same teardown order stop() uses).
+      if (getIt.isRegistered<HiveJournal>()) {
+        await getIt<HiveJournal>().close();
+      }
+      if (getIt.isRegistered<HiveTriggerStore>()) {
+        await getIt<HiveTriggerStore>().close();
+      }
+      await getIt.reset();
+      rethrow;
+    }
     // Install the host-call factory before any extension is loaded, so a loaded
     // extension's transport gets a per-extension HostApi attached at register
     // time (ADR-0030). Null leaves every host-call fail-closed (forbidden).
