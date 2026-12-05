@@ -82,6 +82,7 @@ final class HttpApi {
     RunResourcePort? runs,
     ApprovalResourcePort? approvals,
     ExtensionResourcePort? extensions,
+    TriggerResourcePort? triggers,
     DoctorResourcePort? doctor,
     WebhookResourcePort? webhook,
     StatePublisher? publisher,
@@ -105,6 +106,8 @@ final class HttpApi {
        _approvals = approvals,
        // ignore: prefer_initializing_formals
        _extensions = extensions,
+       // ignore: prefer_initializing_formals
+       _triggers = triggers,
        // The public parameter is `doctor`, the field is `_doctor`.
        // ignore: prefer_initializing_formals
        _doctor = doctor,
@@ -143,6 +146,9 @@ final class HttpApi {
 
   /// The extension resource port, or `null` when `/v1/extensions` is absent.
   final ExtensionResourcePort? _extensions;
+
+  /// The trigger resource port, or `null` when `/v1/triggers` is absent.
+  final TriggerResourcePort? _triggers;
 
   /// The doctor resource port, or `null` when `/v1/doctor` is absent.
   final DoctorResourcePort? _doctor;
@@ -226,6 +232,8 @@ final class HttpApi {
           return await _handleApprovals(request, segments);
         case 'extensions':
           return await _handleExtensions(request, segments);
+        case 'triggers':
+          return await _handleTriggers(request, segments);
         case 'doctor':
           return await _handleDoctor(request, segments);
         case 'events':
@@ -690,6 +698,72 @@ final class HttpApi {
       ExtensionActionApplied(:final view) => _json(200, view.toJson()),
       ExtensionUnavailable() => _text(503, ApiErrorCode.extensionUnavailable),
       ExtensionActionRejected() => _text(400, ApiErrorCode.invalidRequest),
+    };
+  }
+
+  /// Handles the `/v1/triggers` resource routes (section 16.3; M9 Step 6).
+  ///
+  /// `GET /v1/triggers` (scope `read`) lists the loaded triggers and their
+  /// enabled/last-fired state; `PATCH /v1/triggers/{id}` (scope `admin`)
+  /// enables or disables one. An absent [triggers] port is a 404. An unknown
+  /// trigger id in the `PATCH` is a 404.
+  Future<Response> _handleTriggers(
+    Request request,
+    List<String> segments,
+  ) async {
+    final triggers = _triggers;
+    if (triggers == null) {
+      if (request.method != 'GET' && await _readBody(request) == null) {
+        return _text(413, 'payload too large');
+      }
+      return _text(404, 'not found');
+    }
+    final method = request.method;
+    if (segments.length == 2) {
+      if (method == 'GET') {
+        final denied = _authorize(request, Scope.read);
+        if (denied != null) return denied;
+        final views = await triggers.listTriggers();
+        return _json(200, {'triggers': views.map((v) => v.toJson()).toList()});
+      }
+      if (await _readBody(request) == null) {
+        return _text(413, 'payload too large');
+      }
+      return _text(404, 'not found');
+    }
+    if (method == 'PATCH') {
+      return await _setTriggerEnabled(request, triggers, segments[2]);
+    }
+    return _text(404, 'not found');
+  }
+
+  Future<Response> _setTriggerEnabled(
+    Request request,
+    TriggerResourcePort triggers,
+    String id,
+  ) async {
+    final raw = await _readBody(request);
+    if (raw == null) {
+      return _text(413, 'payload too large');
+    }
+    final denied = _authorize(request, Scope.admin);
+    if (denied != null) return denied;
+    final Object? body;
+    try {
+      body = jsonDecode(raw);
+    } on FormatException {
+      return _text(400, ApiErrorCode.invalidRequest);
+    }
+    if (body is! Map<String, Object?> || body['enabled'] is! bool) {
+      return _text(400, ApiErrorCode.invalidRequest);
+    }
+    final result = await triggers.setTriggerEnabled(
+      id,
+      body['enabled']! as bool,
+    );
+    return switch (result) {
+      TriggerActionApplied(:final view) => _json(200, view.toJson()),
+      TriggerNotFound() => _text(404, ApiErrorCode.triggerNotFound),
     };
   }
 

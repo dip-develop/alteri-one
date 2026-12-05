@@ -22,6 +22,7 @@ import 'commands/run_command.dart';
 import 'commands/runs_command.dart';
 import 'commands/service_command.dart';
 import 'commands/status_command.dart';
+import 'commands/triggers_command.dart';
 import 'commands/watch_command.dart';
 import 'exit_code.dart';
 
@@ -84,6 +85,8 @@ final class AlteriOneCli {
         return _runDoctor(rest);
       case 'service':
         return _runService(rest);
+      case 'triggers':
+        return _runTriggers(rest);
       case 'help':
         _printUsage();
         return Future<int>.value(ExitCode.success);
@@ -300,6 +303,61 @@ final class AlteriOneCli {
     return null;
   }
 
+  Future<int> _runTriggers(List<String> args) {
+    final ArgParser parser = _baseParser();
+    final ArgResults? results = _parse(parser, args);
+    if (results == null) return Future<int>.value(ExitCode.usage);
+    if (results.flag('help')) return _help(parser);
+    final List<String> rest = results.rest;
+    final String? sub = rest.isEmpty ? null : rest.first;
+    final List<String> tail = rest.length > 1
+        ? rest.sublist(1)
+        : const <String>[];
+    final TriggersAction? action = _triggersAction(parser, sub, tail);
+    if (action == null) return Future<int>.value(ExitCode.usage);
+    return TriggersCommand(
+      io: _io,
+      baseUrl: baseUrl,
+      token: token,
+      buildClient: _buildClient,
+      action: action,
+      jsonOutput: results.flag('json'),
+    ).execute();
+  }
+
+  TriggersAction? _triggersAction(
+    ArgParser parser,
+    String? sub,
+    List<String> tail,
+  ) {
+    switch (sub) {
+      case 'ls':
+        return const TriggersList();
+      case 'enable':
+        return _requireTriggerId(parser, 'enable', tail, TriggersEnable.new);
+      case 'disable':
+        return _requireTriggerId(parser, 'disable', tail, TriggersDisable.new);
+      default:
+        err.writeln('triggers: expected ls, enable, or disable');
+        err.writeln(parser.usage);
+        return null;
+    }
+  }
+
+  TriggersAction? _requireTriggerId(
+    ArgParser parser,
+    String name,
+    List<String> tail,
+    TriggersAction Function(String id) build,
+  ) {
+    if (tail.isEmpty) {
+      err.writeln('triggers $name: missing trigger id');
+      err.writeln(parser.usage);
+      return null;
+    }
+    return build(tail.first);
+  }
+
   ArgParser _baseParser() => ArgParser()
     ..addFlag('json', help: 'machine-readable output')
     ..addFlag('help', abbr: 'h', negatable: false, help: 'show usage');
@@ -322,7 +380,8 @@ final class AlteriOneCli {
   void _printUsage() {
     out.writeln('usage: alterione <command> [options]');
     out.writeln(
-      'commands: serve, status, run, runs, chat, watch, doctor, service',
+      'commands: serve, status, run, runs, chat, watch, doctor, service, '
+      'triggers',
     );
   }
 

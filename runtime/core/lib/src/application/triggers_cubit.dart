@@ -188,6 +188,7 @@ class TriggersCubit extends Cubit<TriggersState> {
     // A fire attempt consumes budget even if `starter.start` throws (deliberate).
     _recordFire(triggerId, now);
     await _starter.start(
+      triggerId: triggerId,
       profile: profile,
       input: input,
       mode: spec?.mode ?? RunMode.resident,

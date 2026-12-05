@@ -337,3 +337,58 @@ final class DoctorReportView {
     'scopes': scopes,
   };
 }
+
+/// A trigger as `GET /v1/triggers` reports it (docs/spec/api.md, section 16.3;
+/// M9 Step 6).
+///
+/// Interim wire model; see the library documentation for the seam to a
+/// schemantic trigger contract. [lastFired] and [nextFire] are `null` when the
+/// trigger has never fired or is not scheduled (for example a webhook trigger).
+final class TriggerView {
+  /// Creates a trigger view.
+  const new({
+    required this.id,
+    required this.profile,
+    required this.enabled,
+    this.lastFired,
+    this.nextFire,
+  });
+
+  /// The trigger identifier.
+  final String id;
+
+  /// The profile the trigger starts a run in.
+  final String profile;
+
+  /// Whether the trigger is enabled.
+  final bool enabled;
+
+  /// When the trigger last fired, or `null` if it never did.
+  final DateTime? lastFired;
+
+  /// When the trigger is next scheduled to fire, or `null` when it is not
+  /// scheduled.
+  final DateTime? nextFire;
+
+  /// Decodes a trigger view from its JSON object.
+  factory fromJson(Map<String, Object?> json) => TriggerView(
+    id: json['id']! as String,
+    profile: json['profile']! as String,
+    enabled: json['enabled']! as bool,
+    lastFired: json['last_fired'] == null
+        ? null
+        : DateTime.parse(json['last_fired']! as String),
+    nextFire: json['next_fire'] == null
+        ? null
+        : DateTime.parse(json['next_fire']! as String),
+  );
+
+  /// Encodes the view; mirrors [TriggerView.fromJson].
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'profile': profile,
+    'enabled': enabled,
+    'last_fired': lastFired?.toUtc().toIso8601String(),
+    'next_fire': nextFire?.toUtc().toIso8601String(),
+  };
+}

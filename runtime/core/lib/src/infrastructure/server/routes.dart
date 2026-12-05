@@ -629,3 +629,84 @@ abstract interface class ExtensionResourcePort {
   /// [ExtensionUnavailable] when it is not loaded.
   Future<ExtensionActionResult> unloadExtension(String id);
 }
+
+/// A trigger as `GET /v1/triggers` reports it (docs/spec/api.md, section 16.3;
+/// docs/plan/M9.md Step 6).
+///
+/// Interim wire DTO, same seam as [RunCreateRequest]: replace with the
+/// schemantic trigger DTO from `packages/contracts` when it is added. The JSON
+/// field names `id`, `profile`, `enabled`, `last_fired`, and `next_fire` are
+/// the intended contract; every key is always present so the shape is stable
+/// for golden tests. `last_fired` and `next_fire` are ISO-8601 strings or
+/// `null` when the trigger has never fired or is not scheduled.
+final class TriggerView {
+  /// Creates a trigger view.
+  const new({
+    required this.id,
+    required this.profile,
+    required this.enabled,
+    this.lastFired,
+    this.nextFire,
+  });
+
+  /// The trigger identifier.
+  final String id;
+
+  /// The profile the trigger starts a run in.
+  final String profile;
+
+  /// Whether the trigger is enabled.
+  final bool enabled;
+
+  /// When the trigger last fired, or `null` if it never did.
+  final DateTime? lastFired;
+
+  /// When the trigger is next scheduled to fire, or `null` when it is not
+  /// scheduled (for example a webhook trigger).
+  final DateTime? nextFire;
+
+  /// The JSON object for this view.
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'profile': profile,
+    'enabled': enabled,
+    'last_fired': lastFired?.toUtc().toIso8601String(),
+    'next_fire': nextFire?.toUtc().toIso8601String(),
+  };
+}
+
+/// The outcome of enabling or disabling a trigger.
+sealed class TriggerActionResult {
+  const new();
+}
+
+/// The change applied; [view] is the trigger in its new state.
+final class TriggerActionApplied extends TriggerActionResult {
+  /// Creates an applied result for [view].
+  const new(this.view);
+
+  /// The trigger in its new state.
+  final TriggerView view;
+}
+
+/// The trigger id is unknown (a 404 in the route).
+final class TriggerNotFound extends TriggerActionResult {
+  /// Creates a not-found result.
+  const new();
+}
+
+/// The resource seam behind the `/v1/triggers` routes (docs/spec/api.md,
+/// section 16.3; docs/plan/M9.md Step 6).
+///
+/// The daemon implements this over `TriggersCubit` and the loaded
+/// [TriggerSpec]s; tests implement it as a fake. [listTriggers] reads the
+/// cubit's status map (`read` scope); [setTriggerEnabled] flips the `enabled`
+/// flag through the cubit so the flag is authoritative (`admin` scope).
+abstract interface class TriggerResourcePort {
+  /// Lists the loaded triggers and their enabled/last-fired state.
+  Future<List<TriggerView>> listTriggers();
+
+  /// Enables or disables the trigger [id] and returns its new view, or
+  /// [TriggerNotFound] when the id is unknown.
+  Future<TriggerActionResult> setTriggerEnabled(String id, bool enabled);
+}

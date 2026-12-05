@@ -26,6 +26,8 @@ sealed class AgentEvent {
     'approval.requested' => ApprovalRequested.fromJson(json),
     'approval.resolved' => ApprovalResolved.fromJson(json),
     'extension.state' => ExtensionStateChanged.fromJson(json),
+    'trigger.state' => TriggerStateChanged.fromJson(json),
+    'trigger.fired' => TriggerFired.fromJson(json),
     'server.shutdown' => ServerShutdown(
       at: DateTime.parse(json['at']! as String),
     ),
@@ -239,6 +241,74 @@ final class ExtensionStateChanged extends AgentEvent {
     'seq': ?seq,
     'extension_id': extensionId,
     'state': state,
+  };
+}
+
+/// A trigger was enabled or disabled.
+final class TriggerStateChanged extends AgentEvent {
+  /// Creates the event.
+  const new({
+    required super.at,
+    super.seq,
+    required this.triggerId,
+    required this.enabled,
+  });
+
+  /// The trigger identifier.
+  final String triggerId;
+
+  /// Whether the trigger is now enabled.
+  final bool enabled;
+
+  /// Decodes the event from JSON.
+  factory fromJson(Map<String, Object?> j) => TriggerStateChanged(
+    at: DateTime.parse(j['at']! as String),
+    seq: j['seq'] as int?,
+    triggerId: j['trigger_id']! as String,
+    enabled: j['enabled']! as bool,
+  );
+
+  /// Encodes the event; mirrors [TriggerStateChanged.fromJson].
+  Map<String, Object?> toJson() => {
+    'type': 'trigger.state',
+    'at': at.toIso8601String(),
+    'seq': ?seq,
+    'trigger_id': triggerId,
+    'enabled': enabled,
+  };
+}
+
+/// A trigger fired and started a run.
+final class TriggerFired extends AgentEvent {
+  /// Creates the event.
+  const new({
+    required super.at,
+    super.seq,
+    required this.triggerId,
+    required this.runId,
+  });
+
+  /// The trigger identifier.
+  final String triggerId;
+
+  /// The run the trigger started.
+  final String runId;
+
+  /// Decodes the event from JSON.
+  factory fromJson(Map<String, Object?> j) => TriggerFired(
+    at: DateTime.parse(j['at']! as String),
+    seq: j['seq'] as int?,
+    triggerId: j['trigger_id']! as String,
+    runId: j['run_id']! as String,
+  );
+
+  /// Encodes the event; mirrors [TriggerFired.fromJson].
+  Map<String, Object?> toJson() => {
+    'type': 'trigger.fired',
+    'at': at.toIso8601String(),
+    'seq': ?seq,
+    'trigger_id': triggerId,
+    'run_id': runId,
   };
 }
 

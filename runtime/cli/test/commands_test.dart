@@ -295,6 +295,102 @@ void main() {
     });
   });
 
+  group('triggers', () {
+    test('ls lists triggers', () async {
+      final StringBuffer out = StringBuffer();
+      final MockClient client = MockClient((http.Request request) async {
+        if (request.method == 'GET' && request.url.path == '/v1/triggers') {
+          return _json(<String, Object?>{
+            'triggers': <Object?>[
+              <String, Object?>{
+                'id': 'daily',
+                'profile': 'chat',
+                'enabled': true,
+                'last_fired': '2026-11-25T09:00:00.000Z',
+                'next_fire': '2026-11-26T09:00:00.000Z',
+              },
+            ],
+          });
+        }
+        return http.Response('unexpected', 500);
+      });
+
+      final int code = await _cli(
+        client,
+        out: out,
+      ).run(<String>['triggers', 'ls']);
+
+      expect(code, ExitCode.success);
+      expect(out.toString(), contains('daily'));
+      expect(out.toString(), contains('enabled'));
+    });
+
+    test('enable PATCHes the trigger', () async {
+      final StringBuffer out = StringBuffer();
+      final MockClient client = MockClient((http.Request request) async {
+        if (request.method == 'PATCH' &&
+            request.url.path == '/v1/triggers/daily') {
+          expect(jsonDecode(request.body), <String, Object?>{'enabled': true});
+          return _json(<String, Object?>{
+            'id': 'daily',
+            'profile': 'chat',
+            'enabled': true,
+            'last_fired': null,
+            'next_fire': null,
+          });
+        }
+        return http.Response('unexpected', 500);
+      });
+
+      final int code = await _cli(
+        client,
+        out: out,
+      ).run(<String>['triggers', 'enable', 'daily']);
+
+      expect(code, ExitCode.success);
+      expect(out.toString(), contains('daily'));
+      expect(out.toString(), contains('enabled'));
+    });
+
+    test('disable PATCHes the trigger', () async {
+      final StringBuffer out = StringBuffer();
+      final MockClient client = MockClient((http.Request request) async {
+        if (request.method == 'PATCH' &&
+            request.url.path == '/v1/triggers/daily') {
+          expect(jsonDecode(request.body), <String, Object?>{'enabled': false});
+          return _json(<String, Object?>{
+            'id': 'daily',
+            'profile': 'chat',
+            'enabled': false,
+            'last_fired': null,
+            'next_fire': null,
+          });
+        }
+        return http.Response('unexpected', 500);
+      });
+
+      final int code = await _cli(
+        client,
+        out: out,
+      ).run(<String>['triggers', 'disable', 'daily']);
+
+      expect(code, ExitCode.success);
+      expect(out.toString(), contains('daily'));
+      expect(out.toString(), contains('disabled'));
+    });
+
+    test('enable without an id is a usage error (exit 2)', () async {
+      final MockClient client = MockClient(
+        (http.Request request) async =>
+            throw StateError('must not call daemon'),
+      );
+
+      final int code = await _cli(client).run(<String>['triggers', 'enable']);
+
+      expect(code, ExitCode.usage);
+    });
+  });
+
   group('error classification', () {
     final CliIo io = CliIo(out: StringBuffer(), err: StringBuffer());
 

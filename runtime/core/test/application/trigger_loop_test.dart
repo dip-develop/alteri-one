@@ -11,15 +11,22 @@ import 'package:test/test.dart';
 /// A [TriggerRunStarterPort] that records each start and, in a real run, would
 /// emit the next event in the chain; here the test feeds it back.
 final class _RecordingStarter implements TriggerRunStarterPort {
-  final List<({String profile, String input, RunMode mode})> starts = [];
+  final List<({String triggerId, String profile, String input, RunMode mode})>
+  starts = [];
 
   @override
   Future<void> start({
+    required String triggerId,
     required String profile,
     required String input,
     required RunMode mode,
   }) async {
-    starts.add((profile: profile, input: input, mode: mode));
+    starts.add((
+      triggerId: triggerId,
+      profile: profile,
+      input: input,
+      mode: mode,
+    ));
   }
 }
 

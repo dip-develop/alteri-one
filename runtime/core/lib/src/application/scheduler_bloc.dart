@@ -120,6 +120,7 @@ class SchedulerBloc extends Bloc<SchedulerEvent, SchedulerState> {
       // once, then schedule forward past now so the missed slot is not
       // replayed (section 8.7).
       await _starter.start(
+        triggerId: spec.id,
         profile: spec.profile,
         input: _inputFor(spec),
         mode: spec.mode,
