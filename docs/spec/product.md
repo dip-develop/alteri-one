@@ -60,7 +60,7 @@ The owner assembles their own binary from chosen extensions and providers (secti
 
 ### 2.6 Deployment
 
-The same binary runs on a laptop and on a server. Local mode listens on loopback and trusts the owner of the machine. Remote mode requires TLS, device pairing, and stricter checks (section 18.6).
+The same binary runs on a laptop. The MVP deployment is local mode: it listens on loopback and trusts the owner of the machine. Remote mode (TLS, device pairing, and stricter checks, section 18.6) is post-MVP (ADR-0041).
 
 ### 2.7 Language and runtime
 
@@ -73,7 +73,7 @@ Rationale and alternatives: `docs/adr/0008-language-and-runtime.md`.
 
 ### 2.8 Target metrics
 
-These targets become requirements after they are measured in M4:
+These targets were measured in M4. Event delivery latency and tool-call overhead met their targets in the JIT development baseline; cold start and idle memory were `notMeasured` there because both targets are defined for the AOT minimal build. The AOT targets remain open:
 - cold start of the daemon with no models or extensions loaded: under 300 ms;
 - memory use while idle with the minimal build: under 80 MB;
 - event delivery latency to a subscriber on a local machine (p99): under 50 ms;
@@ -97,7 +97,7 @@ The MVP is a personal product the owner uses every day. It includes milestones M
 - an LSP client for code navigation and diagnostics (section 28.2);
 - an MCP client for connecting external tool servers (section 28.3);
 - built-in and loaded extensions, and personal builds;
-- local and remote deployment modes;
+- local deployment mode; remote mode is post-MVP (ADR-0041);
 - CLI and Flutter clients (desktop first, then web, then mobile).
 
 Public release (M11) is outside the MVP: website, release pipeline, signing, and public documentation. See `docs/adr/0001-mvp-scope.md`.
@@ -124,7 +124,7 @@ Each decision below departs from common agent practice. Each one is recorded in 
 3. **Capabilities as values.** A run receives an explicit set of rights: tools, network hosts, file-system roots, and memory rights. A subtask receives the intersection with its parent's rights. Rights cannot be expanded from inside.
 4. **Memory with provenance and confirmation.** Each entry records its source, its run, and its trust label. By default the agent only proposes long-term entries, and the owner confirms them. Automatic writing is an explicit profile mode.
 5. **One run model for all modes.** `chat`, `task`, and `resident` are a run parameter. There are no separate agents with different logic.
-6. **Tools are types.** Tool input and output are Dart classes; JSON Schema is generated at build time. Schemas are never written by hand as strings.
+6. **Tools are types.** Tool input and output are Dart classes; JSON Schema is hand-written today for `ToolSpec`; schemantic regeneration is deferred (ADR-0027); manifest, frame, and server-info schemas are generated.
 7. **A personal build is YAML plus code generation.** `distribution.yaml` describes the binary. The entry point is generated, the result is reproducible, and the lock file pins it.
 8. **State is a contract.** Internal state (bloc) is published as serializable events. Extensions can observe it but cannot change it directly (section 8.11).
 9. **Fail closed in the background.** If the owner cannot be asked, a risky action is not executed. A background run does not wait silently for confirmation.

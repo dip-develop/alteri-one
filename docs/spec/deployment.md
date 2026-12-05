@@ -70,6 +70,8 @@ WantedBy=default.target
 
 ## 18.6 Deployment modes: local and remote
 
+**Remote mode: post-MVP (not implemented), ADR-0041.** Local mode is the MVP deployment; the remote column, example, and rules below describe the intended post-MVP behaviour.
+
 One binary, one configuration, different network and security rules. The mode is set by `mode:` in `alterione.yaml`.
 
 | Aspect | `local` | `remote` |
@@ -107,7 +109,7 @@ Rules:
 
 A server service runs as a system service under a dedicated unprivileged user. The unit is similar to the user unit (section 18.5), with `User=alterione` and `WantedBy=multi-user.target`.
 
-**Implemented (M9).** `mode: remote` selects the systemd **system** unit under `/etc/systemd/system/`, with `User=alterione` and `WantedBy=multi-user.target`; installing it requires root ([ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
+**Implemented (M9): service-unit selection only.** `mode: remote` selects the systemd **system** unit under `/etc/systemd/system/`, with `User=alterione` and `WantedBy=multi-user.target`; installing it requires root ([ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)). TLS, certificate fingerprint pinning, `api.public_hosts`, pairing rate limits, and CLI contexts are not implemented (post-MVP, [ADR-0041](../adr/0041-remote-mode-post-mvp.md)).
 
 ## 18.7 Windows
 

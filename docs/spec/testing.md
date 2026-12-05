@@ -11,7 +11,7 @@
 | State (`bloc_test`) | transitions of `RunBloc`, `ApprovalsBloc`, `ExtensionsBloc` | every PR |
 | State projection | topic snapshot and events for subscribers; queue overflow gives `resync_required` | every PR |
 | Provider conformance (fake) | scenarios 1–7 from section 12.4 | every PR |
-| Provider conformance (real `llama-server`) | actual model behavior | on a schedule and before releases |
+| Provider conformance (real `llama-server`) | actual model behavior | manual, before a release |
 | Recovery | `kill -9` during a tool call, restart, journal check | every PR (spike), on a schedule |
 | Shutdown | SIGTERM during a tool call; the Windows IPC stop path (implemented, M9) | every PR |
 | Injection | `</untrusted>` in data does not escape the block; an external call after reading an untrusted source requires confirmation | every PR |
@@ -21,10 +21,10 @@
 | Triggers | cron/interval/Webhook config load, missed-run collapse, HMAC valid/tampered/missing, `max_per_hour`, `/v1/triggers` (implemented, M9) | every PR |
 | SSE | replay, deduplication, subscription order | every PR |
 | Personal builds | `minimal` builds; the reference extension behaves the same in `built_in` and `runtime` modes | every PR (`minimal`), on a schedule (`official`) |
-| Remote mode | TLS, fingerprint pinning, pairing rate limit, refusal to start without TLS | every PR |
+| Remote mode (post-MVP, ADR-0041) | TLS, fingerprint pinning, pairing rate limit, refusal to start without TLS | not scheduled (post-MVP) |
 | Leaks | 100 load and unload cycles of an extension, RSS measured | on a schedule |
-| e2e | daemon, client, and extension in `local` and `remote` modes | reduced set in PRs, full set on a schedule |
-| LSP | fake server: protocol, cancellation, positions; real `dart language-server` on a small project | fake in PRs, real on a schedule |
+| e2e | daemon, client, and extension in `local` mode (remote is post-MVP, ADR-0041) | reduced set in PRs, full set on a schedule |
+| LSP | fake server: protocol, cancellation, positions; real `dart language-server` on a small project | fake in PRs, real manually before a release |
 | MCP | fake stdio server: risks, schemas, `env_allow`, untrusted output, `list_changed` | every PR |
 | Task: paths | `..` and symlinks outside the workspace are rejected | every PR |
 | Task: patches | `patch` requires exactly one match; an ambiguous patch is rejected | every PR |
