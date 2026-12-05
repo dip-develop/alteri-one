@@ -6,35 +6,29 @@
 
 `alteri_one_cli` is a library of commands with no dependency on the core. `alteri_one_bin` builds the binary from the CLI and the `serve` command from the core. Personal builds get the same CLI.
 
-```
+```text
 alterione serve                          start the daemon (foreground); the mode comes from the configuration
 alterione status
 alterione run "text" [--mode chat|task|resident] [--profile X] [--follow]
-alterione chat                           interactive session with streaming
+alterione chat
 alterione watch                          live event stream; approvals in the terminal
-alterione runs ls | show <id> | cancel <id> | pause <id> | resume <id> | checkpoints <id> | restore <id> <checkpoint>
-alterione approvals ls | approve <id> | deny <id>
-alterione ext ls | load <id> | unload <id>
-alterione memory ls | search <q> | add <text> | forget <id> | review
-alterione triggers ls | enable <id> | disable <id>
-alterione config check | schema
-alterione pair | devices ls | devices revoke <id>
-alterione context ls | add <name> <url> | use <name>
-alterione build <dir>                    build a personal build from distribution.yaml
-alterione service install | uninstall | status
-alterione logs -f
 alterione doctor
+alterione build <dir>                    build a personal build from distribution.yaml
+alterione runs ls | show <id> | cancel <id> | pause <id> | resume <id> | checkpoints <id> | restore <id> <checkpoint>
+alterione service install | uninstall | status
+alterione triggers ls | enable <id> | disable <id>
+alterione help
 ```
 
-Rules:
-- `--json` is available for scripts. Exit codes: 0 success, 2 usage error, 3 daemon unavailable, 4 authentication error, 5 configuration error.
-- If the daemon is not running, the CLI reports it and suggests the start command. It never starts a second core.
-- `alterione doctor` checks: the daemon, the token and its rights, configuration validity, extension signatures, provider availability, that `llama-server` has no tools (`GET /tools`), and that the binary's contents match its `distribution.yaml`. In remote mode it also checks TLS and the token strength.
-- `alterione memory review` lists `propose` entries waiting for confirmation.
-- `alterione runs resume` resumes a `task` run from its last checkpoint.
-- `alterione watch` is useful for debugging: it shows what the agent is doing in real time.
+Post-MVP (not implemented): `alterione approvals`, `alterione ext`, `alterione memory`, `alterione config`, `alterione pair`, `alterione devices`, `alterione context`, and `alterione logs`.
 
-**Implemented (M9).** `alterione triggers ls | enable <id> | disable <id>` is built on `alteri_one_client`/`alteri_one_contracts` and drives `TriggersCubit` through the `/v1/triggers` API; `alterione service install | uninstall | status` generates the platform unit (systemd user/system, launchd, or the Windows `schtasks` logon task) without importing the core ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md), [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
+Rules:
+- `--json` is available for scripts. Exit codes: 0 success, 1 generic failure, 2 usage error, 3 daemon unavailable, 4 authentication error, 5 configuration error.
+- If the daemon is not running, the CLI reports it and suggests the start command. It never starts a second core.
+- `alterione doctor` checks: the daemon is reachable, the token and its scopes, the configuration is loaded, extension signatures (or `skipped`), the registered providers, that `llama-server` exposes no built-in tools (`GET /tools`, or `skipped` when no base URL is available), and the `distribution.yaml` match (`skipped` when the running daemon cannot read the build-time file). TLS and token-strength checks are post-MVP.
+- `alterione runs resume` resumes a `task` run from the transcript ([ADR-0029](../adr/0029-transcript-ownership.md)).
+- `alterione run --mode` is parsed locally and is not sent to the daemon; it only selects the default profile when `--profile` is absent. `--profile` does not select execution: the daemon runs its loaded profile.
+- `alterione watch` is useful for debugging: it shows what the agent is doing in real time.
 
 ## 20. Flutter client `alteri_one_app`
 
