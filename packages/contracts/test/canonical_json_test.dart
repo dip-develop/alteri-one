@@ -51,6 +51,41 @@ void main() {
       expect(canonicalJson(manifest), canonicalJson(withoutSignature));
     });
 
+    test('binds key_id to the signature payload', () {
+      ExtensionManifest build(String? keyId) => ExtensionManifest(
+        id: 'weather',
+        version: '1.2.0',
+        contract: '2.0.0',
+        sdk: '3.14.0',
+        target: 'linux-x64',
+        provides: ExtensionProvides(
+          tools: const ['forecast'],
+          triggers: const [],
+          channels: const [],
+          context: const [],
+          memoryBackend: false,
+          skills: const [],
+        ),
+        permissions: const [],
+        sha256: 'abc123',
+        signature: 'deadbeef',
+        keyId: keyId,
+      );
+
+      final first = build('owner-2026');
+      final second = build('owner-2027');
+      expect(
+        canonicalJson(first.toJson()),
+        isNot(canonicalJson(second.toJson())),
+      );
+      // key_id sits inside the signed payload; only signature is excluded.
+      expect(canonicalJson(first.toJson()), contains('"key_id":"owner-2026"'));
+      final withoutSignature = Map<String, Object?>.of(first.toJson())
+        ..remove('signature');
+      expect(canonicalJson(first.toJson()), canonicalJson(withoutSignature));
+      expect(canonicalJson(first.toJson()), isNot(contains('signature')));
+    });
+
     test('is stable regardless of insertion order', () {
       final reordered = <String, Object?>{
         'signature': 'deadbeef',

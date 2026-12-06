@@ -18,6 +18,7 @@ import 'dart:io';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
+import 'package:alteri_one_extension_signing/alteri_one_extension_signing.dart';
 import 'package:test/test.dart';
 
 /// A module that greets, echoes `call` as `call.result`, can emit one
@@ -180,6 +181,21 @@ void main(List<String> args, SendPort host) {
       (input) async => mcp,
     );
   });
+}
+''';
+
+/// A module that writes a marker file from `main` and then greets. If the host
+/// spawns it, the marker appears; the pre-spawn verification test asserts it
+/// does not.
+const _markerModule = r'''
+import 'dart:io';
+import 'dart:isolate';
+
+void main(List<String> args, SendPort host) {
+  File('%MARKER%').writeAsStringSync('spawned');
+  final port = ReceivePort();
+  host.send(<String, Object?>{'kind': 'hello', 'port': port.sendPort});
+  port.listen((Object? _) {});
 }
 ''';
 
@@ -591,6 +607,62 @@ void main() {
 
       final output = await loaded.call('read', {'path': '/x'}, CancelToken());
       expect(output, {'err': 'forbidden'});
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+  });
+
+  group('IsolateExtensionTransport pre-spawn verification', () {
+    test('an invalid sidecar never spawns the module', () async {
+      final dir = await Directory.systemTemp.createTemp('m5_iso_preverify');
+      final marker = File('${dir.path}/spawned.marker');
+      final module = File('${dir.path}/module.dart')
+        ..writeAsStringSync(_markerModule.replaceAll('%MARKER%', marker.path));
+      final transport = IsolateExtensionTransport(
+        // The real verifier reads the sidecar `module.dart.json`, which is
+        // absent here, so `verify` rejects before the spawn.
+        verifier: SignedManifestVerifier(
+          verifier: ExtensionVerifier(
+            anchor: const TrustAnchor(keys: <TrustedKey>[]),
+          ),
+        ),
+      );
+
+      await expectLater(
+        transport.spawn(
+          uri: module.uri,
+          // Enough time for a spawn + main to write the marker if the module
+          // were spawned; the pre-spawn check rejects immediately.
+          handshakeTimeout: const Duration(milliseconds: 200),
+        ),
+        throwsA(isA<ExtensionRejected>()),
+      );
+
+      expect(
+        marker.existsSync(),
+        isFalse,
+        reason: 'the module must be rejected before Isolate.spawnUri runs main',
+      );
+      await dir.delete(recursive: true);
+    });
+
+    test('a verified module still spawns and serves', () async {
+      final module = await _writeModule(_echoModule);
+      final transport = IsolateExtensionTransport(
+        verifier: _AcceptingVerifier(),
+      );
+
+      final loaded = await transport.spawn(
+        uri: module.uri,
+        handshakeTimeout: const Duration(seconds: 5),
+      );
+
+      expect(loaded.manifest.id, 'test');
+      expect(await loaded.call('echo', {'x': 2}, CancelToken()), {
+        'tool': 'echo',
+        'input': {'x': 2},
+      });
 
       await loaded.kill();
       await module.parent.delete(recursive: true);

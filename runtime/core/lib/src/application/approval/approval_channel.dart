@@ -31,6 +31,11 @@ final class ApprovalPrompt(
 /// [ChannelApprovalService] applies the deadline and turns the answer into a
 /// boolean; `PolicyGate` remains the only component that decides whether a
 /// call happens at all.
+///
+/// In the daemon the default implementation is `ApiApprovalChannel`: the
+/// prompt is answered by `POST /v1/approvals/{id}`, not by a terminal
+/// (docs/adr/0045-api-approval-transport.md). `StdinApprovalChannel` remains
+/// for a foreground `chat` session.
 abstract interface class ApprovalChannel {
   /// Shows [prompt] to the owner and returns their decision.
   ///

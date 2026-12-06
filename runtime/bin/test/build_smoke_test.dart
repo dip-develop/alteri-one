@@ -169,6 +169,61 @@ void main() {
     expect(err.toString(), contains('unknown load mode'));
   });
 
+  test('the signing invocation binds the key id', () {
+    final args = signingArguments(
+      manifestPath: '/tmp/weather.aot.json',
+      keyPath: '/tmp/signing.key',
+      keyId: 'owner-2026',
+    );
+
+    expect(args, contains('sign'));
+    expect(
+      args,
+      containsAllInOrder(<String>[
+        '--manifest',
+        '/tmp/weather.aot.json',
+        '--key-id',
+        'owner-2026',
+      ]),
+    );
+    expect(args, contains('--key'));
+    expect(defaultSigningKeyId, 'owner');
+  });
+
+  test('a --key-id without a value is a usage error', () async {
+    final err = StringBuffer();
+    final code = await runBuild(
+      <String>['distributions/minimal', '--key-id'],
+      root: root.path,
+      workspaceRoot: repoRoot,
+      out: StringBuffer(),
+      err: err,
+      compile: false,
+    );
+
+    expect(code, ExitCode.usage);
+    expect(err.toString(), contains('--key-id needs a non-empty value'));
+  });
+
+  test('a bare --key-id reports the flag, not the missing directory', () async {
+    final err = StringBuffer();
+    final code = await runBuild(
+      <String>['--key-id'],
+      root: root.path,
+      workspaceRoot: repoRoot,
+      out: StringBuffer(),
+      err: err,
+      compile: false,
+    );
+
+    expect(code, ExitCode.usage);
+    expect(err.toString(), contains('--key-id needs a non-empty value'));
+    expect(
+      err.toString(),
+      isNot(contains('a distribution directory is required')),
+    );
+  });
+
   test('full build compiles a runnable minimal binary (T11)', () async {
     final compile = Platform.environment['ALTERIONE_BUILD_COMPILE'] == '1';
     final out = StringBuffer();

@@ -21,6 +21,7 @@
 /// of `package:path`.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:alteri_one_cli/alteri_one_cli.dart';
@@ -30,16 +31,20 @@ import 'codegen.dart';
 
 /// Runs `alterione build <distributionDir>` and returns the process exit code.
 ///
-/// [distributionDir] is the path to the directory holding `distribution.yaml`
-/// (for example `distributions/minimal`). [root] is the directory the build
-/// reads the distribution from and writes under; it defaults to the current
-/// working directory. [workspaceRoot] is the repository the build scans for the
-/// local packages and resolves the signing key from; it defaults to [root]. A
-/// test passes a temporary [root] for the output and the real repository as
-/// [workspaceRoot] so the scan finds the workspace packages. [out] and [err]
-/// are the standard streams. [compile] gates the compile step (4) so a test can
-/// exercise the generate and validate steps without a full AOT build; it
-/// defaults to true.
+/// The first positional argument is the path to the directory holding
+/// `distribution.yaml` (for example `distributions/minimal`). [root] is the
+/// directory the build reads the distribution from and writes under; it
+/// defaults to the current working directory. [workspaceRoot] is the repository
+/// the build scans for the local packages and resolves the signing key from; it
+/// defaults to [root]. A test passes a temporary [root] for the output and the
+/// real repository as [workspaceRoot] so the scan finds the workspace packages.
+/// [out] and [err] are the standard streams. [compile] gates the compile step
+/// (4) so a test can exercise the generate and validate steps without a full
+/// AOT build; it defaults to true.
+///
+/// `--key-id <id>` sets the `key_id` written into every signed runtime
+/// manifest. It defaults to [defaultSigningKeyId]; the signer requires it
+/// because the id is part of the signed payload (docs/security/signing.md).
 Future<int> runBuild(
   List<String> args, {
   required StringSink out,
@@ -48,12 +53,19 @@ Future<int> runBuild(
   String? workspaceRoot,
   bool compile = true,
 }) async {
-  if (args.isEmpty) {
-    err.writeln('build: a distribution directory is required');
-    err.writeln('usage: alterione build <distributionDir>');
+  final String? keyIdOption = _keyIdOption(args);
+  if (keyIdOption != null && keyIdOption.isEmpty) {
+    err.writeln('build: --key-id needs a non-empty value');
+    err.writeln('usage: alterione build <distributionDir> [--key-id <id>]');
     return ExitCode.usage;
   }
-  final String distributionDir = args.first;
+  final String? distributionDir = _firstPositional(args);
+  if (distributionDir == null) {
+    err.writeln('build: a distribution directory is required');
+    err.writeln('usage: alterione build <distributionDir> [--key-id <id>]');
+    return ExitCode.usage;
+  }
+  final String keyId = keyIdOption ?? defaultSigningKeyId;
   final String rootDir = root ?? Directory.current.path;
   final String scanRoot = workspaceRoot ?? rootDir;
   final File yamlFile = File(
@@ -95,6 +107,7 @@ Future<int> runBuild(
       distribution: distribution,
       rootDir: scanRoot,
       buildDir: buildDir,
+      keyId: keyId,
       out: out,
       err: err,
     );
@@ -216,11 +229,36 @@ Future<void> _compile({
   out.writeln('build: dart compile exe produced build/alterione');
 }
 
+/// The default `key_id` `alterione build` writes into a signed manifest.
+const String defaultSigningKeyId = 'owner';
+
+/// The argument vector `alterione build` passes to `tools/signing sign`.
+///
+/// The signer requires `--key-id` because the id is written into the manifest
+/// before signing and is therefore part of the signed payload
+/// (docs/security/signing.md).
+List<String> signingArguments({
+  required String manifestPath,
+  required String keyPath,
+  required String keyId,
+}) => <String>[
+  'run',
+  'alteri_one_signing:bin/signing.dart',
+  'sign',
+  '--manifest',
+  manifestPath,
+  '--key-id',
+  keyId,
+  '--key',
+  keyPath,
+];
+
 /// Step 5: compiles and signs each `runtime` extension to `.aot`.
 Future<void> _signRuntimeExtensions({
   required Distribution distribution,
   required String rootDir,
   required Directory buildDir,
+  required String keyId,
   required StringSink out,
   required StringSink err,
 }) async {
@@ -238,23 +276,90 @@ Future<void> _signRuntimeExtensions({
     );
   }
   for (final ExtensionSpec extension in runtimeExtensions) {
-    out.writeln('build: signing runtime extension ${extension.package}');
-    final result = await _run('dart', <String>[
-      'run',
-      'alteri_one_signing:bin/signing.dart',
-      'sign',
-      '--manifest',
-      _join(buildDir.path, '${extension.package}.aot.json'),
-      '--key',
-      keyPath,
-    ], rootDir);
+    out.writeln(
+      'build: signing runtime extension ${extension.package} '
+      '(key id $keyId)',
+    );
+    final String manifestPath = _join(
+      buildDir.path,
+      '${extension.package}.aot.json',
+    );
+    final result = await _run(
+      'dart',
+      signingArguments(
+        manifestPath: manifestPath,
+        keyPath: keyPath,
+        keyId: keyId,
+      ),
+      rootDir,
+    );
     if (result.exitCode != 0) {
       err.writeln(result.stderr);
       throw BuildException(
         'signing ${extension.package} failed (exit ${result.exitCode})',
       );
     }
+    _assertManifestKeyId(manifestPath, keyId);
   }
+}
+
+/// Asserts the signer wrote [keyId] into the manifest it just signed.
+///
+/// A signer that skipped `key_id` would leave a manifest the verifier rejects
+/// as `missingKeyId`, so the build fails here instead of producing an
+/// unloadable extension.
+void _assertManifestKeyId(String manifestPath, String keyId) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(File(manifestPath).readAsStringSync());
+  } on FormatException catch (error) {
+    throw BuildException(
+      'signed manifest $manifestPath is not valid JSON: ${error.message}',
+    );
+  } on FileSystemException catch (error) {
+    throw BuildException('cannot read signed manifest: ${error.message}');
+  }
+  final Object? written = decoded is Map ? decoded['key_id'] : null;
+  if (written != keyId) {
+    throw BuildException(
+      'signed manifest $manifestPath carries key_id "$written", expected '
+      '"$keyId"',
+    );
+  }
+}
+
+/// The first positional argument, skipping `--key-id` and its value.
+///
+/// The value is skipped only when it is present and is not itself a flag, so a
+/// bare `--key-id` reaches the missing-value check instead of swallowing the
+/// distribution directory.
+String? _firstPositional(List<String> args) {
+  for (var i = 0; i < args.length; i++) {
+    final String arg = args[i];
+    if (arg == '--key-id') {
+      if (i + 1 < args.length && !args[i + 1].startsWith('-')) {
+        i++;
+      }
+      continue;
+    }
+    if (arg.startsWith('-')) continue;
+    return arg;
+  }
+  return null;
+}
+
+/// The `--key-id` value, `''` when the flag has no value, or `null` when absent.
+String? _keyIdOption(List<String> args) {
+  for (var i = 0; i < args.length; i++) {
+    final String arg = args[i];
+    if (arg == '--key-id') {
+      return i + 1 < args.length ? args[i + 1] : '';
+    }
+    if (arg.startsWith('--key-id=')) {
+      return arg.substring('--key-id='.length);
+    }
+  }
+  return null;
 }
 
 void _write(String path, String contents) {

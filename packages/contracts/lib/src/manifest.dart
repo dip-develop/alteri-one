@@ -81,6 +81,10 @@ abstract class $ExtensionManifest {
   @Field(name: 'signature')
   String get signature;
 
+  /// Trust-entry identifier that selects the verifying key (`trust.yaml`).
+  @Field(name: 'key_id')
+  String? get keyId;
+
   /// State topics the extension observes (`StateTopic` names), default empty.
   @Field(name: 'observes', defaultValue: [])
   List<String>? get observes;

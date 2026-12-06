@@ -192,6 +192,10 @@ Future<int> _serve({
   }
 
   out.writeln('alterione: serving on port ${daemon.port}');
+  final trust = daemon.extensionTrustStatus;
+  if (trust != null) {
+    out.writeln('alterione: extension trust: ${trust.wire}');
+  }
   // Completes when the section 18.2 shutdown finishes, whichever stop source
   // fired (SIGTERM, the test stream, or the Windows IPC endpoint).
   await daemon.stopped;

@@ -64,6 +64,7 @@ class ArchChecker {
 
   static String _classify(String rel) {
     if (rel == 'packages/contracts') return 'contracts';
+    if (rel == 'packages/extension_signing') return 'extension_signing';
     if (rel == 'packages/provider_api') return 'provider_api';
     if (rel == 'packages/sdk') return 'sdk';
     if (rel == 'packages/client') return 'client';
@@ -84,6 +85,7 @@ class ArchChecker {
 
   static const Map<String, Set<String>?> _allowedWorkspace = {
     'contracts': <String>{},
+    'extension_signing': <String>{'contracts'},
     'provider_api': <String>{'contracts'},
     'sdk': <String>{'contracts'},
     'client': <String>{'contracts'},
@@ -92,7 +94,13 @@ class ArchChecker {
     'testkit': <String>{'provider_api', 'contracts'},
     'providers': <String>{'provider_api'},
     'extensions': <String>{'sdk', 'contracts'},
-    'core': <String>{'contracts', 'provider_api', 'sdk', 'prompts'},
+    'core': <String>{
+      'contracts',
+      'extension_signing',
+      'provider_api',
+      'sdk',
+      'prompts',
+    },
     'cli': <String>{'contracts', 'client'},
     'bin': <String>{'core', 'cli'},
     'app': <String>{'contracts', 'client', 'design'},
@@ -112,6 +120,8 @@ class ArchChecker {
     switch (category) {
       case 'contracts':
         return dep == 'schemantic' || dep == 'meta';
+      case 'extension_signing':
+        return dep == 'cryptography' || dep == 'meta';
       case 'provider_api':
         return dep == 'meta';
       case 'sdk':

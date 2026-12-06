@@ -58,8 +58,10 @@ GET    /v1/events?since=              SSE
 - A run-mutating request while the daemon is shutting down is `503` (`shutting_down`).
 - Budget exhaustion is a run state, not an HTTP status: an exhausted run moves to `budgetExceeded` and is reported through `GET /v1/runs/{id}`. It is never a `429`.
 - `GET /v1/triggers` (scope `read`) and `PATCH /v1/triggers/{id}` (scope `admin`) expose the loaded triggers. A run blocked in `waitingApproval` is decided by `POST /v1/approvals/{id}`; the decision reaches the live approval channel and the run resumes.
+- The API is the daemon's default interactive approval transport ([ADR-0045](../adr/0045-api-approval-transport.md)): an `ask` rule waits for `POST /v1/approvals/{id}` instead of denying. With no connected client the ask waits the full per-mode window and then refuses, journalled as `timeout`; it never hangs and is never silently denied.
 - `POST /v1/extensions/{id}:load` returns `200` with the intended state; the action is applied to the registry asynchronously. A load rejected by risk admission ([section 11.3](extensions.md)) settles as `crashed` in `GET /v1/extensions` and serves no tools.
 - Tool input and output are available over the API through `GET /v1/runs/{id}/transcript` (scope `read.io`), which returns `entries[].tool_calls[].input` and `entries[].tool_results[].value`.
+- `GET /v1/doctor` runs the `configuration`, `extension_trust`, `extension_signatures`, `providers`, `llama_tools`, and `distribution` checks. `extension_trust` is `ok` with the active `key_id`s and revoked count of `<config>/trust.yaml`, `warn` when the file is absent or has no active key (loaded extensions are rejected), and `fail` only when the file is present but invalid. `extension_signatures` reports a module the startup scan rejected with its id and reason as `warn`; only a loaded module that fails re-verification is `fail`.
 - Post-MVP and not implemented: `GET /v1/memory?q=`, `POST /v1/memory`, `PATCH /v1/memory/{id}`, `DELETE /v1/memory/{id}`, and the per-invocation `GET /v1/runs/{id}/invocations/{seq}/io`.
 
 ## 16.4 SSE

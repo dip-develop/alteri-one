@@ -257,7 +257,8 @@ void main() {
       expect(code, ExitCode.success);
       expect(out.toString(), contains('approval requested'));
       expect(out.toString(), contains('a-1'));
-      expect(out.toString(), contains('approve'));
+      expect(out.toString(), contains('POST /v1/approvals/a-1'));
+      expect(out.toString(), contains('{"approved":true}'));
     });
   });
 

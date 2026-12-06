@@ -8,9 +8,10 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 ///
 /// Seam: `runtime/core` must not import `tools/signing` (the dependency rules in
 /// docs/spec/architecture.md, section 6, forbid a core -> tools edge). The
-/// composition root wires a signing-backed implementation that reads the
-/// sidecar manifest, checks its Ed25519 signature and the module's sha256 over
-/// the contracts [canonicalJson], and returns the verified [ExtensionManifest].
+/// signing-backed implementation lives in `packages/extension_signing`; the
+/// composition root wires an adapter that reads the sidecar manifest, checks its
+/// Ed25519 signature and the module's sha256 over the contracts
+/// [canonicalJson], and returns the verified [ExtensionManifest].
 ///
 /// Implementations throw [ExtensionRejected] when the signature or the hash does
 /// not match, so the transport never registers routes for an unverified module.

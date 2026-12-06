@@ -13,6 +13,7 @@ import 'dart:io';
 
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
+import 'package:alteri_one_extension_signing/alteri_one_extension_signing.dart';
 import 'package:test/test.dart';
 
 import '../application/agent_fakes.dart';
@@ -440,10 +441,69 @@ void main() {
   });
 
   group('approvals through the API (M9 Step 7)', () {
-    test('a run blocked in waitingApproval resumes when decided over HTTP', () async {
+    test('the default API channel is listed and resumes on a decision', () async {
+      // No channel is injected: the daemon must build its default
+      // `ApiApprovalChannel`, so the `ask` stays `ask` and waits for the API
+      // instead of denying immediately (docs/adr/0045-api-approval-transport.md).
+      final tool = _OneCallTool(fakeSpec('save', risk: Risk.write), 'ok');
+      final daemon = Daemon(
+        paths: paths(),
+        config: const DaemonConfig(
+          layers: {},
+          profile: {
+            'id': 'assistant',
+            'model': 'local',
+            'prompt': 'assistant',
+            'tools': ['ext__save'],
+            'risk_rules': {'read': 'allow', 'write': 'ask'},
+          },
+        ),
+        serverInfo: ServerInfo(sdk: '3.14.0', capabilities: const ['sse']),
+      );
+      await daemon.start(
+        llm: _llmRequestingTool('ext__save'),
+        toolRegistry: _OneToolRegistry(tool),
+      );
+      addTearDown(daemon.stop);
+
+      final token = TokenStore(paths().config).readExisting()!;
+
+      final view = await daemon.runs.createRun(
+        const RunCreateRequest(profile: 'assistant', input: 'hi'),
+      );
+      // The run blocks in `waitingApproval` until the owner answers over HTTP.
+      final approvalId = await _awaitPendingApproval(daemon.port, token);
+
+      final decided = await _request(
+        daemon.port,
+        'POST',
+        'v1/approvals/$approvalId',
+        token: token,
+        body: {'approved': true},
+      );
+      expect(decided.status, 200);
+
+      final done = await _awaitState(daemon.runs, view.id, RunState.completed);
+      expect(done.state, RunState.completed);
+      // The approved tool actually ran, exactly once.
+      expect(tool.calls, 1);
+
+      // The decision is delivered once: a second one is a conflict.
+      final second = await _request(
+        daemon.port,
+        'POST',
+        'v1/approvals/$approvalId',
+        token: token,
+        body: {'approved': false},
+      );
+      expect(second.status, 409);
+    });
+
+    test('a silent injected channel lets the API decision resume the run', () async {
       // A write-risk tool and a profile that answers `ask`, so the run blocks
-      // in `waitingApproval`. The interactive channel never answers, so only
-      // the HTTP decision can resume the run.
+      // in `waitingApproval`. The injected channel never answers; the API
+      // decision still resumes the run through the bloc, proving the HTTP path
+      // does not depend on the injected channel returning.
       final tool = _OneCallTool(fakeSpec('save', risk: Risk.write), 'ok');
       final daemon = Daemon(
         paths: paths(),
@@ -540,6 +600,83 @@ void main() {
       );
       expect(second.status, 409);
     });
+  });
+
+  group('extension signing wired at startup', () {
+    test('the real verifier and approval reader are installed', () async {
+      final configDir = Directory('${home.path}/.config/alterione');
+      await configDir.create(recursive: true);
+      final signer = ExtensionSigner();
+      final pair = await signer.generateKeyPair();
+      await File('${configDir.path}/trust.yaml').writeAsString(
+        'keys:\n  - key_id: owner\n    public_key: ${pair.publicKey}\n',
+      );
+      final extensionsDir = Directory('${configDir.path}/extensions');
+      await extensionsDir.create(recursive: true);
+      await File('${extensionsDir.path}/weather.yaml')
+          .writeAsString('permissions:\n  - net:api.open-meteo.com\n');
+
+      final daemon = Daemon(
+        paths: paths(),
+        config: config(),
+        serverInfo: ServerInfo(sdk: '3.14.0', capabilities: const ['sse']),
+      );
+      await daemon.start(llm: _llmRequestingTool('ext__echo'));
+      addTearDown(daemon.stop);
+
+      expect(getIt<ManifestVerifier>(), isA<SignedManifestVerifier>());
+      expect(getIt<ApprovalReader>(), isA<ApprovalLoader>());
+      expect(
+        daemon.extensionTrustStatus?.state,
+        ExtensionTrustState.configured,
+      );
+
+      // The real verifier checks a signed sidecar against the trust file.
+      final moduleDir = await Directory.systemTemp.createTemp('daemon_ext_');
+      addTearDown(() async {
+        if (moduleDir.existsSync()) await moduleDir.delete(recursive: true);
+      });
+      final bytes = utf8.encode('module bytes');
+      final module = File('${moduleDir.path}/weather.aot')
+        ..writeAsBytesSync(bytes);
+      final manifestJson = _extensionManifestJson(
+        id: 'weather',
+        sha256: sha256Hex(bytes),
+        keyId: 'owner',
+      );
+      manifestJson['signature'] = await signer.sign(
+        manifestJson,
+        privateKey: pair.privateKey,
+      );
+      File('${module.path}.json').writeAsStringSync(jsonEncode(manifestJson));
+
+      final manifest = await getIt<ManifestVerifier>().verify(module.uri);
+      expect(manifest.id, 'weather');
+
+      // The real approval reader reads `extensions/<id>.yaml`.
+      final approval = getIt<ApprovalReader>().read(manifest);
+      expect(approval.permissions.granted, {'net:api.open-meteo.com'});
+    });
+
+    test(
+      'a daemon without extension files still starts, fail-closed',
+      () async {
+        final daemon = Daemon(
+          paths: paths(),
+          config: config(),
+          serverInfo: ServerInfo(sdk: '3.14.0', capabilities: const ['sse']),
+        );
+        await daemon.start(llm: _llmRequestingTool('ext__echo'));
+        addTearDown(daemon.stop);
+
+        expect(daemon.isAcceptingRuns, isTrue);
+        expect(getIt<ManifestVerifier>(), isA<SignedManifestVerifier>());
+        expect(
+          daemon.extensionTrustStatus?.state,
+          ExtensionTrustState.notConfigured,
+        );
+      },
+    );
   });
 }
 
@@ -680,3 +817,28 @@ final class _ControllerStopSignal implements StopSignal {
     if (!_controller.isClosed) await _controller.close();
   }
 }
+
+/// A complete manifest JSON for the daemon's real-verifier test.
+Map<String, Object?> _extensionManifestJson({
+  required String id,
+  required String sha256,
+  required String keyId,
+}) => <String, Object?>{
+  'id': id,
+  'version': '1.0.0',
+  'contract': '2.0.0',
+  'sdk': '3.14.0',
+  'target': 'linux-x64',
+  'provides': <String, Object?>{
+    'tools': <String>['forecast'],
+    'triggers': <String>[],
+    'channels': <String>[],
+    'context': <String>[],
+    'memory_backend': false,
+    'skills': <String>[],
+  },
+  'permissions': <String>['net:api.open-meteo.com'],
+  'sha256': sha256,
+  'signature': '',
+  'key_id': keyId,
+};
