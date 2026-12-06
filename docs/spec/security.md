@@ -8,7 +8,9 @@
 | Threat | Mitigation |
 |---|---|
 | Prompt injection through web pages, email, or files | untrusted block with a random boundary; `PolicyGate` does not depend on the model; tool output is truncated and labeled |
-| Malicious extension | Ed25519 signature, sha256 hash, owner approval in `extensions/*.yaml`, permissions checked on every call |
+| Malicious extension | Ed25519 signature and sha256 over the canonical manifest, verified against the trust anchor at `<config>/trust.yaml`; the anchor is a privileged config file, so writing it is equivalent to authorising extension code; owner approval in `extensions/*.yaml`; permissions checked on every call |
+| Prompt injection reaching the trust anchor | the anchor lives outside every tool's reach: no tool writes the configuration directory, and the model cannot request a configuration write; a change needs the owner's own file access |
+| Forged or unapproved approval decision | `POST /v1/approvals/{id}` requires the `approve` scope; the first answer wins and later ones get `409`; the ask is journalled before the prompt, and a timeout refuses |
 | Compromised local LLM server | `base_url` on loopback by default; `doctor` verifies that the server's tools are disabled |
 | Another local user or a browser page | loopback binding, token file `0600`, `Host` check, `SameSite=Strict` cookie |
 | Secret leakage into logs or context | `${env:}` only; the provider never logs response bodies and errors carry the HTTP status only; secrets never enter the prompt. A redacting decorator (`RedactingLlm`) is designed but deferred (section 12.2 of `providers.md`) |
@@ -24,6 +26,7 @@
 ## 17.2 Known limits
 
 - An isolate is not a sandbox: an extension in the same process can see the host's memory. For untrusted code, use a separate process under a separate OS user, with cgroups.
+- Extension revocation is offline: the trust anchor is read once at startup and held in memory, so removing a key from `<config>/trust.yaml` (or changing its `status`) takes effect on the next verification after a daemon restart, not on the next verification after the edit. A `not_after` already in the anchor still expires with time at the next verification, without a restart. `key_id` is an owner-assigned label, not a certificate identity, and the `0600` key file remains the T19 fallback until the OS keyring lands.
 - `llama-server` with its tool flags enabled can act outside `PolicyGate`. Therefore the server's tools are disabled and checked (section 12.3).
 - Data in Hive without encryption can be read by anyone with access to the owner's files. Encryption is enabled for personal memory (section 15.4).
 - The local OS user is trusted. Protection against that user is out of scope for the MVP.

@@ -10,7 +10,10 @@ import '../application/agent/daily_spend_ledger.dart';
 import '../application/approval/approval_channel.dart';
 import '../application/approval/channel_approval_service.dart';
 import '../application/bloc_defaults.dart';
+import '../application/host_api.dart';
+import '../domain/ports/extension_transport.dart';
 import '../domain/ports/journal_port.dart';
+import '../domain/ports/manifest_verifier.dart';
 import '../domain/ports/transcript_port.dart';
 import '../domain/ports/trigger_run_starter_port.dart';
 import '../domain/ports/trigger_store_port.dart';
@@ -105,6 +108,56 @@ Future<void> registerTriggerRunStarter(TriggerRunStarterPort starter) async {
   getIt.registerSingleton<TriggerRunStarterPort>(starter);
 }
 
+/// Installs the real extension signing and approval ports
+/// (docs/spec/extensions.md, section 11.4; issue #220).
+///
+/// Replaces the fail-closed [ManifestVerifier] and [ApprovalReader] defaults of
+/// [configureCore] with [verifier] and [approvals]. The ports are replaced with
+/// the same unregister/re-register idiom as [registerJournal]: a lazy singleton
+/// that was never resolved is replaced silently, and one already built is
+/// unregistered first, so a fail-closed default cannot survive. Call this
+/// before the first `ExtensionsBloc` is resolved, because the bloc captures the
+/// transport and its approval reader at build time.
+///
+/// Throws a [StateError] when extension signing is already registered.
+Future<void> registerExtensionSigning({
+  required ManifestVerifier verifier,
+  required ApprovalReader approvals,
+}) async {
+  if (getIt.isRegistered<_ExtensionSigningInstalled>()) {
+    throw StateError('Extension signing is already registered');
+  }
+  if (getIt.isRegistered<ManifestVerifier>()) {
+    // ignore: discarded_futures
+    await getIt.unregister<ManifestVerifier>();
+  }
+  if (getIt.isRegistered<ApprovalReader>()) {
+    // ignore: discarded_futures
+    await getIt.unregister<ApprovalReader>();
+  }
+  getIt
+    ..registerSingleton<ManifestVerifier>(verifier)
+    ..registerSingleton<ApprovalReader>(approvals)
+    ..registerSingleton<_ExtensionSigningInstalled>(
+      const _ExtensionSigningInstalled(),
+    );
+}
+
+/// Replaces the fail-closed [ExtensionTransport] default with [transport], the
+/// daemon's `Isolate.spawnUri` transport (docs/spec/extensions.md, section
+/// 11.3).
+///
+/// A lazy singleton that was never resolved is replaced silently; one already
+/// built is unregistered and rebuilt, so the fail-closed transport cannot
+/// survive. Call this before the first `ExtensionsBloc` is resolved.
+void registerExtensionTransport(ExtensionTransport transport) {
+  if (getIt.isRegistered<ExtensionTransport>()) {
+    // ignore: discarded_futures
+    getIt.unregister<ExtensionTransport>();
+  }
+  getIt.registerSingleton<ExtensionTransport>(transport);
+}
+
 /// Installs [profile] as the active configuration of the container.
 ///
 /// Replaces the fail-closed defaults of [configureCore] with
@@ -120,6 +173,13 @@ Future<void> registerTriggerRunStarter(TriggerRunStarterPort starter) async {
 /// stays: `DenyAllApprovals` refuses every request and `PolicyGate` is
 /// installed with `hasInteractiveChannel: false`, so an `ask` rule denies
 /// instead of reaching an approval service that would silently refuse.
+///
+/// The daemon always passes a channel: with no caller-supplied one it builds
+/// the `ApiApprovalChannel` over the shared `ApprovalDecisionSink`, so `ask`
+/// waits for `POST /v1/approvals/{id}`
+/// (docs/adr/0045-api-approval-transport.md). The fail-closed branch below is
+/// for a caller that predates that wiring (for example a test building the
+/// container directly).
 ///
 /// Throws a [StateError] when a profile is already installed. Call this after
 /// [configureCore] and before `AgentDepsFactory` or `RunService` is first
@@ -187,4 +247,11 @@ void registerDailySpendLimit(int? limit) {
   getIt.registerLazySingleton<DailySpendLedger>(
     () => DailySpendLedger(limit: limit),
   );
+}
+
+/// Marks that [registerExtensionSigning] installed the real ports, so a second
+/// call can be rejected even though the fail-closed defaults also register the
+/// same port types.
+final class _ExtensionSigningInstalled {
+  const new();
 }

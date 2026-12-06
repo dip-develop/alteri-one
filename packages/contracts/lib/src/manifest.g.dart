@@ -207,6 +207,7 @@ base class ExtensionManifest {
     required List<String> permissions,
     required String sha256,
     required String signature,
+    String? keyId,
     List<String>? observes,
   }) {
     _json = {
@@ -219,6 +220,7 @@ base class ExtensionManifest {
       'permissions': permissions,
       'sha256': sha256,
       'signature': signature,
+      'key_id': ?keyId,
       'observes': ?observes,
     };
   }
@@ -321,6 +323,20 @@ base class ExtensionManifest {
     _json['signature'] = value;
   }
 
+  /// Trust-entry identifier that selects the verifying key (`trust.yaml`).
+  String? get keyId {
+    return _json['key_id'] as String?;
+  }
+
+  /// Trust-entry identifier that selects the verifying key (`trust.yaml`).
+  set keyId(String? value) {
+    if (value == null) {
+      _json.remove('key_id');
+    } else {
+      _json['key_id'] = value;
+    }
+  }
+
   /// State topics the extension observes (`StateTopic` names), default empty.
   List<String>? get observes {
     return (_json['observes'] as List?)?.cast<String>();
@@ -373,6 +389,7 @@ base class _ExtensionManifestTypeFactory
         },
         'sha256': <String, Object?>{'type': 'string'},
         'signature': <String, Object?>{'type': 'string'},
+        'key_id': <String, Object?>{'type': 'string'},
         'observes': <String, Object?>{
           'type': 'array',
           'default': [],

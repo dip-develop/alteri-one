@@ -9,9 +9,10 @@ environment:
   sdk: ^3.14.0
 resolution: workspace
 dependencies:
-  alteri_one_contracts: ^0.7.0
+  alteri_one_contracts: ^0.8.0
   alteri_one_client: ^0.1.0
   alteri_one_core: ^0.0.1
+  alteri_one_extension_signing: ^0.1.0
   alteri_one_ext_lsp: ^0.3.0
   alteri_one_ext_mcp: ^0.3.0
   alteri_one_ext_weather: ^0.1.0

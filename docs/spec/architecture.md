@@ -33,7 +33,7 @@ Minimum versions as of the date of writing. Check the current version on pub.dev
 | http | current | client in `alteri_one_client` and providers |
 | args | `^2.7.0` | command-line parsing in `runtime/cli` |
 | material_ui | `^1.11.1` | Flutter Material Design library, replacement for the deprecated `package:flutter/material.dart`; only in the client |
-| cryptography | `^2.9.0` | pure-Dart Ed25519 + SHA-256 for extension signing in `tools/signing` |
+| cryptography | `^2.9.0` | pure-Dart Ed25519 + SHA-256 for extension signing; used by `packages/extension_signing` (and the `tools/signing` CLI through it) |
 | mcp_dart | `^2.4.4` | MCP client SDK for `alteri_one_ext_mcp` (ADR-0002, spike T16); stdio and Streamable HTTP transports |
 
 All workspace members resolve together. Version conflicts appear immediately. Keep one schemantic line across the workspace and run `dart pub outdated` after every addition.
@@ -50,6 +50,7 @@ alteri-one/
 │
 ├── packages/                    # public pub.dev libraries (semver, changelog)
 │   ├── contracts/               alteri_one_contracts        protocol, DTOs, events, ToolSpec, manifest
+│   ├── extension_signing/       alteri_one_extension_signing  Ed25519 signing, SHA-256, trust anchor, verification
 │   ├── provider_api/            alteri_one_provider_api     LlmPort, ModelProvider, LlmCapabilities
 │   ├── sdk/                     alteri_one_sdk              API for extension authors
 │   ├── client/                  alteri_one_client           HTTP and SSE client
@@ -169,6 +170,7 @@ Generated files (`*.g.dart`, `*.schemantic.dart`, `*.config.dart`) are never edi
 | Package | May depend on | Forbidden |
 |---|---|---|
 | `packages/contracts` | schemantic, meta | runtime, client, Flutter, `dart:io`, genkit |
+| `packages/extension_signing` | contracts, cryptography (`^2.9.0`, pure-Dart Ed25519 + SHA-256), meta | runtime, client, Flutter, `dart:io`, yaml, genkit |
 | `packages/provider_api` | contracts, meta | core, genkit, http |
 | `packages/sdk` | contracts, meta | core, client, provider_api, genkit |
 | `packages/client` | contracts, http | core, Flutter |
@@ -177,13 +179,13 @@ Generated files (`*.g.dart`, `*.schemantic.dart`, `*.config.dart`) are never edi
 | `packages/testkit` | provider_api, contracts, test | core |
 | `providers/*` | provider_api, http | core, sdk, genkit, schemantic |
 | `extensions/*` | sdk, contracts, and their own dependencies | core, client, provider_api, genkit, bin |
-| `runtime/core` | contracts, provider_api, sdk, prompts, bloc, bloc_concurrency, genkit*, hive_ce, injectable, get_it, shelf, yaml, schemantic | Flutter, client, cli, bin, extensions |
+| `runtime/core` | contracts, extension_signing, provider_api, sdk, prompts, bloc, bloc_concurrency, genkit*, hive_ce, injectable, get_it, shelf, yaml, schemantic | Flutter, client, cli, bin, extensions |
 | `runtime/cli` | contracts, client, args | core |
 | `runtime/bin` | core, cli | extensions directly (only through a personal build) |
 | `clients/app` | contracts, client, design, bloc, injectable, Flutter, material_ui | core |
 | `clients/site` | design, jaspr | everything else |
 | `e2e` | any workspace member | — |
 | `tools/*` | any dev dependencies | must not become runtime dependencies |
-| `tools/signing` | contracts, cryptography (`^2.9.0`, pure-Dart Ed25519 + SHA-256) | must not become a runtime dependency of the shipped product |
+| `tools/signing` | contracts, alteri_one_extension_signing, yaml | must not become a runtime dependency of the shipped product |
 
 The rules for `extensions/*` apply in both loading modes (section 11.6). `tools/arch_check` verifies the dependency rules from each `pubspec.yaml`. The e2e suite builds the reference extension in both modes and compares behavior.

@@ -30,8 +30,8 @@ String describeEvent(AgentEvent event) => switch (event) {
         '${event.result == null ? '' : ' — ${event.result}'}',
   ApprovalRequested() =>
     'approval requested: tool ${event.tool} (id ${event.approvalId}, '
-        'run ${event.runId}) — `alterione approvals approve '
-        '${event.approvalId}`',
+        'run ${event.runId}) — POST /v1/approvals/${event.approvalId} '
+        '{"approved":true}',
   ApprovalResolved() =>
     'approval ${event.granted ? 'granted' : 'denied'}: ${event.approvalId}',
   ExtensionStateChanged() => 'extension ${event.extensionId}: ${event.state}',

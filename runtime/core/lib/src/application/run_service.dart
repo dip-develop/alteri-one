@@ -715,8 +715,10 @@ final class _RunApprovalBridge implements ApprovalService {
 
       _pending = id;
       // Register before the request is published, so an API decision that
-      // arrives the moment the approval is listed is delivered, not lost.
-      final sinkDecision = _decisionSink.register(id);
+      // arrives the moment the approval is listed is delivered, not lost. The
+      // registration carries the asking run: a subtask has its own id, and the
+      // API channel matches its prompt exactly.
+      final sinkDecision = _decisionSink.register(id, runId: run.id);
       _bloc.add(RunRequestApprovalEvent(id));
       _approvalsBloc.add(
         ApprovalRequestedEvent(

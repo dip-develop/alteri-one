@@ -1,6 +1,6 @@
 # 0016. An interactive approval channel, an approval record, and serialized approvals
 
-- Status: Accepted; refined by 0038 (timeout policy)
+- Status: Accepted; refined by 0038 (timeout policy) and 0045 (the HTTP API is the daemon's interactive approval transport; the M4-transport prediction is refined by 0045)
 - Date: 2026-11-19
 
 ## Context

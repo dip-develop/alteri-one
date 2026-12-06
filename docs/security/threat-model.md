@@ -18,6 +18,7 @@ not protect against.
 | Memory | The `memory_hive` backend | Long-lived personal facts and their provenance. A poisoned entry outlives the run that wrote it. |
 | Tokens | The `0600` token file and the client configuration | Bearer tokens and pairing codes grant API access to the daemon. |
 | Keys | The `0600` signing key and, later, the keyring/secret store | A signing key authenticates loaded extensions; an encryption key protects memory. |
+| Trust anchor | `<config>/trust.yaml` | Names the public keys that may authorise loaded extension code; writing it is equivalent to authorising an extension. |
 | Workspace files | The task-mode workspace roots | Read and write access to the owner's code, documents, and configuration. |
 
 ## Adversaries
@@ -69,9 +70,15 @@ not protect against.
   it runs; run state is a projection of the journal. A crash cannot leave an
   unrecorded effect behind.
 - **Signing.** A loaded extension is verified against an Ed25519 signature over
-  the canonical manifest JSON and the sha256 of its module, then approved by the
-  owner in `extensions/*.yaml`. See [`signing.md`](signing.md) and
-  [`key-rotation.md`](key-rotation.md).
+  the canonical manifest JSON and the sha256 of its module, using the trust
+  anchor at `<config>/trust.yaml`, and then approved by the owner in
+  `extensions/*.yaml`. The anchor is a privileged config file: no tool writes
+  the config directory, so prompt injection cannot add a key. A module the
+  startup scan rejects is never served, and `doctor` reports it with its reason.
+  See [`signing.md`](signing.md) and [`key-rotation.md`](key-rotation.md).
+- **Approval.** A risky action waits for the owner through the API when no
+  other channel is supplied. `POST /v1/approvals/{id}` requires the `approve`
+  scope; the first answer wins, and a timeout refuses.
 
 ## Known limits
 
@@ -85,6 +92,13 @@ not protect against.
   the OS keyring lands. Memory is encrypted only when the `memory_hive` backend
   is configured with a key; the keyring is deferred and the `0600` file is the
   current fallback for key material on POSIX.
+- **Extension revocation is offline.** The trust anchor is read once at startup
+  and held in memory, so removing a key from `<config>/trust.yaml` (or changing
+  its `status`) takes effect on the next verification after a daemon restart;
+  there is no online revocation check. A `not_after` already in the anchor still
+  expires with time at the next verification, without a restart. `key_id` is an
+  owner-assigned label, not a certificate identity, and the `0600` signing-key
+  file remains the T19 fallback until the OS keyring lands.
 - **The shell allowlist is not a sandbox.** It rejects shell metacharacters and
   runs only allowlisted argv prefixes after an exact, element-wise match. A
   matching command still runs with risk `destructive`, and the risk downgrade

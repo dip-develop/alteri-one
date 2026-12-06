@@ -21,6 +21,8 @@
 | Loops | a trigger that reacts to its own event stops at `depth` (implemented, M9) | every PR |
 | Triggers | cron/interval/Webhook config load, missed-run collapse, HMAC valid/tampered/missing, `max_per_hour`, `/v1/triggers` (implemented, M9) | every PR |
 | SSE | replay, deduplication, subscription order | every PR |
+| Extension signing and trust | negative paths: missing `key_id`, unknown key, expired key, sha256 mismatch, bad signature; `doctor` reports a rejected module and its reason | every PR |
+| Approval transport | a decision resumes a blocked run over `POST /v1/approvals/{id}`; with no client the ask waits the window then refuses | every PR |
 | Personal builds | `minimal` builds; the reference extension behaves the same in `built_in` and `runtime` modes | every PR (generate/validate); full compile manually, before a release (no scheduled workflow exists) |
 | Remote mode (post-MVP, ADR-0041) | TLS, fingerprint pinning, pairing rate limit, refusal to start without TLS | not scheduled (post-MVP) |
 | Leaks | 100 load and unload cycles of an extension, RSS measured | planned, not implemented |

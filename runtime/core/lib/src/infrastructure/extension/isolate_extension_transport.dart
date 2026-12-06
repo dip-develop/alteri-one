@@ -4,12 +4,16 @@
 /// The concrete [ExtensionTransport] over `Isolate.spawnUri`
 /// (docs/spec/extensions.md, sections 11.1–11.3; ADR-0007).
 ///
-/// The host spawns the module with its own reply [ReceivePort] and an `onExit`
-/// port, then performs the handshake: the extension's `runExtension` (M5 Step 3)
-/// replies with a `hello` frame carrying its own [SendPort]. Only after `hello`
-/// is the manifest verified (through the injected [ManifestVerifier]) and are
-/// routes live. A [handshakeTimeout] that elapses first kills the isolate and
-/// throws [ExtensionTimeout]; a first frame that is not `hello` throws
+/// The module's sidecar manifest and bytes are verified through the injected
+/// [ManifestVerifier] **before** spawning: `Isolate.spawnUri` runs the module's
+/// `main` immediately, so a module with a missing sidecar, a bad hash or a bad
+/// signature must be rejected before its top-level code can execute. The host
+/// then spawns the module with its own reply [ReceivePort] and an `onExit`
+/// port and performs the handshake: the extension's `runExtension` (M5 Step 3)
+/// replies with a `hello` frame carrying its own [SendPort]. After `hello` the
+/// manifest is verified again (identity and TOCTOU defence) before routes are
+/// live. A [handshakeTimeout] that elapses first kills the isolate and throws
+/// [ExtensionTimeout]; a first frame that is not `hello` throws
 /// [ExtensionRejected].
 ///
 /// Framing is native Dart messages over the ports, not newline-delimited JSON:
@@ -83,6 +87,12 @@ final class IsolateExtensionTransport implements ExtensionTransport {
     required Duration handshakeTimeout,
     Map<String, Object?> configBlocks = const {},
   }) async {
+    // `Isolate.spawnUri` runs the module's `main` immediately, so verify the
+    // sidecar and module bytes before spawning: an invalid key, hash or
+    // signature must never execute the module. The handshake re-verifies after
+    // `hello` to catch a sidecar swapped in between (TOCTOU).
+    await verifier.verify(uri);
+
     final replies = ReceivePort();
     final onExit = ReceivePort();
     final Isolate isolate;

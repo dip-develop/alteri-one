@@ -15,10 +15,11 @@ LLM providers are not extensions (section 12).
 
 ## 11.2 Handshake
 
-1. The host calls `Isolate.spawnUri(aotUri, [], hostPort, onExit: exitPort, errorsAreFatal: true)`.
-2. The extension replies with `hello`: its own `SendPort`, its manifest, and the list of `ToolSpec`, triggers, and channels.
-3. The host checks the manifest against its signature and against the permissions in `extensions/*.yaml`. It registers only what the manifest declares and the owner has approved.
-4. Routes to the extension are not registered until `hello` has been received.
+1. The host reads the module's sidecar manifest and module bytes and verifies the signature, the sha256 hash, and the trust anchor **before** spawning. `Isolate.spawnUri` runs the module's `main` immediately, so a module that does not verify is rejected without executing.
+2. The host calls `Isolate.spawnUri(aotUri, [], hostPort, onExit: exitPort, errorsAreFatal: true)`.
+3. The extension replies with `hello`: its own `SendPort` and the list of `ToolSpec`, triggers, and channels.
+4. The host verifies the manifest again after `hello` (identity and TOCTOU defence) and checks the permissions in `extensions/*.yaml`. It registers only what the manifest declares and the owner has approved.
+5. Routes to the extension are not registered until the pre-spawn verification, the `hello`, and the post-`hello` re-verification have all passed.
 
 ## 11.3 Lifecycle
 
@@ -28,7 +29,7 @@ discovered → verified → spawned → active → draining → stopped
              rejected   handshake-timeout   crashed → restart (backoff) or stopped
 ```
 
-- **Load.** Verify the signature and the sha256 hash, spawn, receive `hello` within 10 seconds, then admit: before registering the extension the registry re-checks the profile's `tool_risks` overrides against the declared risk of each tool the manifest provides (every loaded tool is `Risk.external` until the manifest carries a per-tool risk; [section 14.3](prompts-config.md), [ADR-0043](../adr/0043-extension-load-risk-admission.md)). A rejected admission kills the module before anything is registered, so no tool is served and the load is reported `crashed`. After admission it publishes a new routing snapshot. The reference swap is atomic: Dart is single-threaded within an isolate.
+- **Load.** Verify the signature and the sha256 hash against the sidecar, then spawn, receive `hello` within 10 seconds, re-verify the manifest, and admit: before registering the extension the registry re-checks the profile's `tool_risks` overrides against the declared risk of each tool the manifest provides (every loaded tool is `Risk.external` until the manifest carries a per-tool risk; [section 14.3](prompts-config.md), [ADR-0043](../adr/0043-extension-load-risk-admission.md)). A rejected admission kills the module before anything is registered, so no tool is served and the load is reported `crashed`. After admission it publishes a new routing snapshot. The reference swap is atomic: Dart is single-threaded within an isolate.
 - **Unload.** Remove the routes from the new snapshot. Wait for in-flight calls up to 5 seconds. Then kill the isolate.
 - **Update.** AOT modules are not patched in place. A new version is a new file. Loading v2 next to v1, switching the routes, and draining v1 is a design target, not implemented today: a load of an id that is already registered is rejected.
 - **Name conflict.** Two extensions declaring the same tool name: loading the second one is rejected.
@@ -40,6 +41,9 @@ discovered → verified → spawned → active → draining → stopped
 - Permissions: `net:<host>`, `host.memory.read`, `host.memory.write`, `host.secret:<NAME>`, `host.fs:<path>`. The host API checks the permission on every call; the effective set is `manifest.permissions ∩ extensions/<id>.yaml`, and a denied call is journalled and returns `call.error` `forbidden` (ADR-0023).
 - Secrets never enter the model context. An extension receives a secret value through `host.secret` only when it holds the permission.
 - The signing algorithm is Ed25519 over the canonical JSON of the manifest, using the `cryptography` package; the private key is a `0600` file outside the repository (T19 fallback, OS keyring deferred). For personal builds, the signing key belongs to the owner. The procedure for issuing, rotating, and revoking keys for public releases is described in [`docs/security/signing.md`](../security/signing.md) (ADR-0026).
+- A loaded module is the AOT snapshot `<module>` plus a sidecar manifest `<module>.json`, for example `weather.aot` and `weather.aot.json`. The extension id comes from the verified manifest, never from the file name.
+- The trust set is `<config>/trust.yaml`; a manifest `key_id` selects exactly one entry. A missing file, malformed YAML, an unknown key, a duplicate `key_id`, a public key that is not 32 hex bytes, or an unparsable `not_after` leaves the verifier trusting nothing (fail closed) and records the secret-free reason for `doctor`. A `status: revoked` entry stays in the anchor with a past `not_after`, so a manifest that still names it fails `revokedKey`; removing the entry fails `unknownKey` (docs/security/signing.md, [ADR-0044](../adr/0044-extension-trust-anchor-and-verifier-package.md)).
+- At startup the daemon installs the signing-backed verifier, the owner-approval reader, and the isolate transport **before** the first `ExtensionsBloc` is built, then scans `<data>/extensions` for sidecar/module pairs. A sidecar without a module, or a pair whose hash, signature, key id, or expiry does not verify, is skipped and recorded; it is never handed to the bloc or served. A missing or invalid trust file never aborts startup: the daemon starts in a fail-closed state.
 
 ## 11.5 Author SDK
 
@@ -144,7 +148,7 @@ The command `alterione build distributions/home` (in `runtime/bin`, [ADR-0025](.
 2. Generates `pubspec.yaml` and `bin/main.dart` in `build/distributions/home/`. The generated `bin/main.dart` is the only place the built-in extensions and providers are named; `runtime/bin` itself never imports an extension.
 3. Resolves dependencies. A version conflict between built-in packages is reported with a clear message.
 4. Compiles the binary (`dart build cli`, with `dart compile exe` as the T11 fallback where `dart build cli` is unavailable).
-5. Compiles the loaded extensions to AOT and signs them (`tools/signing`, [ADR-0026](../adr/0026-ed25519-signing-key-storage-canonical-json.md)).
+5. Compiles the loaded extensions to AOT and signs each module's sidecar `<module>.json` (`tools/signing`, [ADR-0026](../adr/0026-ed25519-signing-key-storage-canonical-json.md)).
 
 The `minimal` build contains only chat and no extensions. The `official` build ships the built-in `workspace`, `memory_hive`, `weather` (a reference example), `mcp`, and `lsp` ([ADR-0040](../adr/0040-official-build-contents.md)).
 

@@ -70,6 +70,60 @@ void main() {
     });
   });
 
+  group('checkExtensionTrust', () {
+    test('ok names the active key ids and the revoked count', () async {
+      final check = await checkExtensionTrust(
+        trust: const ExtensionTrustFacts(
+          trustFilePath: '/home/me/.config/alterione/trust.yaml',
+          filePresent: true,
+          activeKeyIds: ['owner-2026'],
+          revokedKeyCount: 1,
+        ),
+      );
+      expect(check.status, DoctorStatus.ok);
+      expect(check.detail, contains('1 active key(s) (owner-2026)'));
+      expect(check.detail, contains('1 revoked'));
+    });
+
+    test('an absent file is a warning that loads are rejected', () async {
+      final check = await checkExtensionTrust(
+        trust: const ExtensionTrustFacts(
+          trustFilePath: '/home/me/.config/alterione/trust.yaml',
+          filePresent: false,
+        ),
+      );
+      expect(check.status, DoctorStatus.warn);
+      expect(check.detail, contains('no trust anchor at'));
+      expect(check.detail, contains('loaded extensions are rejected'));
+    });
+
+    test('an invalid file fails with the loader reason', () async {
+      final check = await checkExtensionTrust(
+        trust: const ExtensionTrustFacts(
+          trustFilePath: '/home/me/.config/alterione/trust.yaml',
+          filePresent: true,
+          invalidReason: 'duplicate key_id "owner-2026"',
+        ),
+      );
+      expect(check.status, DoctorStatus.fail);
+      expect(check.detail, contains('duplicate key_id'));
+    });
+
+    test('warn when the file has no active key', () async {
+      final check = await checkExtensionTrust(
+        trust: const ExtensionTrustFacts(
+          trustFilePath: '/home/me/.config/alterione/trust.yaml',
+          filePresent: true,
+          revokedKeyCount: 2,
+        ),
+      );
+      expect(check.status, DoctorStatus.warn);
+      expect(check.detail, contains('0 active key(s)'));
+      expect(check.detail, contains('2 revoked'));
+      expect(check.detail, contains('loaded extensions are rejected'));
+    });
+  });
+
   group('checkExtensionSignatures', () {
     final modules = [
       ExtensionModuleRef(
@@ -89,7 +143,7 @@ void main() {
       expect(check.detail, contains('acme: ok'));
     });
 
-    test('fail when a module is rejected', () async {
+    test('fail when a loaded module is rejected', () async {
       final check = await checkExtensionSignatures(
         modules: modules,
         verifier: _RejectingVerifier('acme'),
@@ -113,6 +167,28 @@ void main() {
       );
       expect(check.status, DoctorStatus.skipped);
       expect(check.detail, contains('no manifest verifier'));
+    });
+
+    test('warn lists the modules the startup scan rejected', () async {
+      final check = await checkExtensionSignatures(
+        modules: const [],
+        verifier: _AcceptingVerifier(),
+        rejected: const [
+          (id: 'weather', reason: 'hashMismatch: sha256 does not match'),
+        ],
+      );
+      expect(check.status, DoctorStatus.warn);
+      expect(check.detail, contains('weather: rejected'));
+      expect(check.detail, contains('hashMismatch'));
+    });
+
+    test('a loaded module failing re-verification is still a fail', () async {
+      final check = await checkExtensionSignatures(
+        modules: modules,
+        verifier: _RejectingVerifier('acme'),
+        rejected: const [(id: 'weather', reason: 'unknownKey')],
+      );
+      expect(check.status, DoctorStatus.fail);
     });
   });
 

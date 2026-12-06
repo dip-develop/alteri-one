@@ -175,28 +175,108 @@ final class ExtensionModuleRef {
   final Uri uri;
 }
 
+/// The trust-anchor facts the `extension_trust` check reports
+/// (docs/spec/extensions.md, section 11.4; docs/security/signing.md).
+final class ExtensionTrustFacts {
+  /// Creates the facts read from `<config>/trust.yaml`.
+  const new({
+    required this.trustFilePath,
+    required this.filePresent,
+    this.activeKeyIds = const <String>[],
+    this.revokedKeyCount = 0,
+    this.invalidReason,
+  });
+
+  /// The path of the anchor file, for the absent-file warning.
+  final String trustFilePath;
+
+  /// Whether the anchor file exists; a missing file fails closed.
+  final bool filePresent;
+
+  /// The `key_id`s still trusted; ids only, never key material.
+  final List<String> activeKeyIds;
+
+  /// The number of keys past their `not_after`.
+  final int revokedKeyCount;
+
+  /// Why an existing file was rejected, or `null` when it is valid.
+  final String? invalidReason;
+}
+
+/// The extension trust-anchor check (docs/spec/extensions.md, section 11.4;
+/// docs/spec/api.md, section 16.3).
+///
+/// Reports `ok` for a valid anchor with at least one active key (the active key
+/// ids and revoked count), `warn` when the file is absent or has no active key
+/// (the verifier trusts nothing, so loaded extensions are rejected), and `fail`
+/// only when the file exists but is invalid. A `warn` never fails `alterione
+/// doctor`; a wrong anchor the owner can still fix is not the same as a broken
+/// installation.
+Future<DoctorCheck> checkExtensionTrust({
+  required ExtensionTrustFacts trust,
+}) async {
+  const String name = 'extension_trust';
+  if (!trust.filePresent) {
+    return DoctorCheck(
+      name: name,
+      status: DoctorStatus.warn,
+      detail:
+          'no trust anchor at ${trust.trustFilePath}; '
+          'loaded extensions are rejected',
+    );
+  }
+  final String? reason = trust.invalidReason;
+  if (reason != null) {
+    return DoctorCheck(name: name, status: DoctorStatus.fail, detail: reason);
+  }
+  if (trust.activeKeyIds.isEmpty) {
+    return DoctorCheck(
+      name: name,
+      status: DoctorStatus.warn,
+      detail:
+          '0 active key(s), ${trust.revokedKeyCount} revoked; '
+          'loaded extensions are rejected',
+    );
+  }
+  final String ids = trust.activeKeyIds.join(', ');
+  final String active =
+      '${trust.activeKeyIds.length} active key(s)'
+      '${ids.isEmpty ? '' : ' ($ids)'}';
+  return DoctorCheck(
+    name: name,
+    status: DoctorStatus.ok,
+    detail: '$active, ${trust.revokedKeyCount} revoked',
+  );
+}
+
 /// The extension-signature check (docs/spec/extensions.md, sections 11.2 and
 /// 11.4; docs/spec/clients-cli.md, section 19).
 ///
 /// Re-verifies every loaded extension's module through [verifier] (the
 /// signing-backed `ManifestVerifier` the composition root wires) and reports
-/// `ok` only when every module verifies, `fail` when any is rejected, and
-/// `skipped` — never a faked `ok` — when there is nothing to verify or no
-/// verifier is wired. The [modules] are the loaded extensions in registration
-/// order; the detail names each one's outcome.
+/// `ok` only when every module verifies, `fail` when any loaded module is
+/// rejected, and `skipped` — never a faked `ok` — when there is nothing to
+/// verify or no verifier is wired. The [modules] are the loaded extensions in
+/// registration order; the detail names each one's outcome.
+///
+/// [rejected] carries the pairs the startup scan skipped, with the reason each
+/// failed. They never reached the registry, so presenting them here is the only
+/// way the operator sees why a module they expected is missing. They make the
+/// check `warn`, not `fail`: the daemon is not broken, the module is.
 Future<DoctorCheck> checkExtensionSignatures({
   required List<ExtensionModuleRef> modules,
   required ManifestVerifier? verifier,
+  List<({String id, String reason})> rejected = const [],
 }) async {
   const String name = 'extension_signatures';
-  if (modules.isEmpty) {
+  if (modules.isEmpty && rejected.isEmpty) {
     return const DoctorCheck(
       name: name,
       status: DoctorStatus.skipped,
       detail: 'no loaded extensions to verify',
     );
   }
-  if (verifier == null) {
+  if (verifier == null && rejected.isEmpty) {
     return const DoctorCheck(
       name: name,
       status: DoctorStatus.skipped,
@@ -205,21 +285,32 @@ Future<DoctorCheck> checkExtensionSignatures({
   }
   final results = <String>[];
   var failed = false;
-  for (final module in modules) {
-    try {
-      await verifier.verify(module.uri);
-      results.add('${module.id}: ok');
-    } on ExtensionRejected catch (error) {
-      failed = true;
-      results.add('${module.id}: rejected (${error.reason})');
-    } on Object catch (error) {
-      failed = true;
-      results.add('${module.id}: error ($error)');
+  if (verifier == null) {
+    results.add('no manifest verifier wired in the composition root');
+  } else {
+    for (final module in modules) {
+      try {
+        await verifier.verify(module.uri);
+        results.add('${module.id}: ok');
+      } on ExtensionRejected catch (error) {
+        failed = true;
+        results.add('${module.id}: rejected (${error.reason})');
+      } on Object catch (error) {
+        failed = true;
+        results.add('${module.id}: error ($error)');
+      }
     }
+  }
+  for (final entry in rejected) {
+    results.add('${entry.id}: rejected (${entry.reason})');
   }
   return DoctorCheck(
     name: name,
-    status: failed ? DoctorStatus.fail : DoctorStatus.ok,
+    status: failed
+        ? DoctorStatus.fail
+        : rejected.isEmpty
+        ? DoctorStatus.ok
+        : DoctorStatus.warn,
     detail: results.join('; '),
   );
 }

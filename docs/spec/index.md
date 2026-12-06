@@ -1,8 +1,10 @@
 # AlteriOne specification: reading map
 
-Version 1.4. This is the source of truth for the current decisions. Decision history is kept in `docs/adr/`.
+Version 1.5. This is the source of truth for the current decisions. Decision history is kept in `docs/adr/`.
 
-Reconciled with `main` on 2026-12-05; spec version 1.4.
+Reconciled with `main` on 2026-12-05; spec version 1.5.
+
+Version 1.5 (2026-12-05) reconciles issue #220: the extension trust anchor, signature checks, and API approval transport; section numbers are unchanged.
 
 Version 1.4 (2026-12-05) reconciles the specification with `main`; section numbers are unchanged.
 

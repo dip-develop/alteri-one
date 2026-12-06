@@ -4,6 +4,16 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.8.0
+
+- **Additive change**: add optional `key_id` to `ExtensionManifest` — the
+  trust-entry identifier that selects the verifying key in `trust.yaml`
+  (docs/spec/contracts.md, §10.5). It is omitted from JSON when absent, so an
+  older manifest still parses. Because canonical JSON excludes only
+  `signature`, `key_id` is part of the signed payload and therefore bound to the
+  signature. The schema keeps the field optional; the verifier requires it
+  (issue #220).
+
 ## 0.7.0
 
 - **Additive change**: add the trigger protocol events `TriggerStateChanged`

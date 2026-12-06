@@ -14,6 +14,7 @@ import 'package:yaml/yaml.dart';
 import '../../application/agent/checkpoint_recorder.dart';
 import '../../application/agent/run_result.dart';
 import '../../application/agent/tool_set.dart';
+import '../../application/approval/api_approval_channel.dart';
 import '../../application/approval/approval_channel.dart';
 import '../../application/approval/approval_decision_sink.dart';
 import '../../application/approvals_bloc.dart';
@@ -42,6 +43,8 @@ import '../../domain/ports/trigger_store_port.dart';
 import '../../domain/profile.dart';
 import '../../domain/run.dart';
 import '../../domain/trigger.dart';
+import '../extension/extension_installer.dart';
+import '../extension/isolate_extension_transport.dart';
 import '../journal/hive_journal.dart';
 import '../journal/hive_trigger_store.dart';
 import '../paths.dart';
@@ -107,11 +110,25 @@ final class Daemon {
   bool _shuttingDown = false;
   StopSignal? _stopSignal;
   StreamSubscription<void>? _stopSubscription;
+
+  /// The API channel [start] built when the caller injected none, disposed in
+  /// [stop]. An injected channel belongs to the caller and is never stored
+  /// here.
+  ApiApprovalChannel? _apiChannel;
+
   final Completer<void> _stopped = Completer<void>();
 
   /// The profile the daemon runs, loaded from the merged config.
   Profile get profile => _profile!;
   Profile? _profile;
+
+  /// The extension trust/install status after [start], for `_serve` to print.
+  ///
+  /// `null` before [start]. After start it is the trust anchor state the daemon
+  /// installed (configured, not configured, or invalid); the detail is
+  /// secret-free.
+  ExtensionTrustStatus? get extensionTrustStatus => _installer?.status;
+  ExtensionInstaller? _installer;
 
   /// The port the server listens on, available after [start].
   int get port => _server?.port ?? 0;
@@ -229,8 +246,11 @@ final class Daemon {
   /// Throws [StateError] when the lock is held by another instance (the
   /// message is clear and the caller exits non-zero), when the daemon is
   /// already started, or when [registerLlmPort] is required but no port was
-  /// bound. [llm] is the model port the runs use; [approvalChannel], when
-  /// given, lets an `ask` rule reach the owner; [toolRegistry], when given,
+  /// bound. [llm] is the model port the runs use; [approvalChannel] overrides
+  /// the interactive approval transport, and when it is `null` the daemon
+  /// builds an `ApiApprovalChannel` over the shared `ApprovalDecisionSink`, so
+  /// an `ask` rule waits for `POST /v1/approvals/{id}`
+  /// (docs/adr/0045-api-approval-transport.md). [toolRegistry], when given,
   /// replaces the empty default so a run can call tools (the e2e and daemon
   /// tests inject one; production builds it from the loaded extensions).
   /// [stopSignal], when given, is the platform stop source (section 18.7,
@@ -264,8 +284,41 @@ final class Daemon {
       // The trigger last-fire/next-fire box opens next to the journal, with the
       // same durability (docs/spikes/m9-triggers-services.md, decision 1).
       await registerTriggerStore(directory: _paths.journalDirectory);
+      // Install the real trust anchor, verifier, approval reader, and transport
+      // before the first `ExtensionsBloc` is built (it captures the transport
+      // and approvals at construction). A missing or invalid `trust.yaml` fails
+      // closed: the verifier trusts nothing and the status names the reason.
+      final installer = ExtensionInstaller(
+        configDir: Directory(_paths.config),
+        dataExtensionsDir: Directory('${_paths.data}/extensions'),
+      );
+      _installer = installer;
+      await registerExtensionSigning(
+        verifier: installer.verifier,
+        approvals: installer.approvals,
+      );
+      registerExtensionTransport(
+        IsolateExtensionTransport(
+          verifier: installer.verifier,
+          publisher: getIt<StatePublisher>(),
+          approvals: installer.approvals,
+        ),
+      );
       _profile ??= ProfileLoader(env: _environment).parse(_config.profile);
-      registerProfile(profile: _profile!, channel: approvalChannel);
+      // The API is the default interactive transport: `null` means the daemon
+      // builds the channel that waits for `POST /v1/approvals/{id}`
+      // (docs/adr/0045-api-approval-transport.md). `registerProfile` still
+      // derives `hasInteractiveChannel` from the channel, so policy is
+      // unchanged.
+      final ApprovalChannel channel;
+      if (approvalChannel != null) {
+        channel = approvalChannel;
+      } else {
+        channel = _apiChannel = ApiApprovalChannel(
+          getIt<ApprovalDecisionSink>(),
+        );
+      }
+      registerProfile(profile: _profile!, channel: channel);
       registerLlmPort(llm);
       _registerMemoryBackends(memoryBackends, memoryBackendResolver);
       if (toolRegistry != null) {
@@ -303,6 +356,16 @@ final class Daemon {
         'mcp': mcpBlockFromSpecs(_config.mcpServers),
         'lsp': lspBlockFromSpecs(_config.lspServers),
       });
+
+      // Enqueue the verified modules after the transport, approvals, host API,
+      // and config blocks are in place. A pair that failed verification was
+      // already skipped by `install()` and is recorded in `rejected`, so it is
+      // never handed to the bloc.
+      for (final module in await installer.install()) {
+        getIt<ExtensionsBloc>().add(
+          ExtensionLoadRequestedEvent(extensionId: module.id, uri: module.uri),
+        );
+      }
 
       final service = getIt<RunService>();
       final publisher = getIt<StatePublisher>();
@@ -372,6 +435,8 @@ final class Daemon {
           registry: getIt<ProviderRegistry>(),
           extensions: getIt<ExtensionsBloc>(),
           verifier: getIt<ManifestVerifier>(),
+          trust: _trustFacts(installer),
+          rejected: installer.rejected,
           fetch: _defaultToolsFetch,
         ),
         publisher: publisher,
@@ -406,6 +471,12 @@ final class Daemon {
       // release and container reset always run.
       try {
         try {
+          final api = _apiChannel;
+          if (api != null) await api.dispose();
+          _apiChannel = null;
+          if (getIt.isRegistered<ApprovalDecisionSink>()) {
+            getIt<ApprovalDecisionSink>().close();
+          }
           if (getIt.isRegistered<ExtensionsBloc>()) {
             await getIt<ExtensionsBloc>().close();
           }
@@ -564,6 +635,16 @@ final class Daemon {
     // Close the server so new connections are refused.
     await _server?.close(force: true);
     _server = null;
+
+    // Deny any ask that still waits for a decision and stop the default API
+    // channel observing the sink, so no run waits past shutdown
+    // (docs/adr/0045-api-approval-transport.md).
+    final api = _apiChannel;
+    if (api != null) await api.dispose();
+    _apiChannel = null;
+    if (getIt.isRegistered<ApprovalDecisionSink>()) {
+      getIt<ApprovalDecisionSink>().close();
+    }
 
     // 6. Flush Hive and release the lock.
     if (getIt.isRegistered<HiveJournal>()) {
@@ -934,6 +1015,9 @@ final class _ExtensionsResource implements ExtensionResourcePort {
     if (!module.existsSync()) {
       return const ExtensionUnavailable();
     }
+    // The transport verifies the sidecar and module bytes before spawning, so
+    // a missing or invalid sidecar rejects the module without running it; the
+    // route does not duplicate that check.
     _bloc.add(ExtensionLoadRequestedEvent(extensionId: id, uri: module.uri));
     return ExtensionActionApplied(ExtensionView(id: id, state: 'loaded'));
   }
@@ -966,12 +1050,16 @@ final class _DoctorResource implements DoctorResourcePort {
     required this.registry,
     required this.extensions,
     required this.verifier,
+    required this.trust,
+    required this.rejected,
     required this.fetch,
   });
   final DaemonConfig config;
   final ProviderRegistry registry;
   final ExtensionsBloc extensions;
   final ManifestVerifier? verifier;
+  final ExtensionTrustFacts trust;
+  final List<({String id, String reason})> rejected;
   final ToolsFetcher fetch;
 
   @override
@@ -982,12 +1070,14 @@ final class _DoctorResource implements DoctorResourcePort {
         status: DoctorStatus.ok,
         detail: 'configuration loaded (mode: ${config.mode})',
       ),
+      await checkExtensionTrust(trust: trust),
       await checkExtensionSignatures(
         modules: [
           for (final module in extensions.loadedModules)
             ExtensionModuleRef(id: module.id, uri: module.uri),
         ],
         verifier: verifier,
+        rejected: rejected,
       ),
       _providerCheck(),
       await checkLlamaServerTools(baseUrl: _providerBaseUrl(), fetch: fetch),
@@ -1027,6 +1117,20 @@ final class _DoctorResource implements DoctorResourcePort {
     }
     return null;
   }
+}
+
+/// The trust-anchor facts `_DoctorResource` projects from the installer.
+ExtensionTrustFacts _trustFacts(ExtensionInstaller installer) {
+  final status = installer.status;
+  return ExtensionTrustFacts(
+    trustFilePath: installer.trustFilePath,
+    filePresent: status.state != ExtensionTrustState.notConfigured,
+    activeKeyIds: status.activeKeyIds,
+    revokedKeyCount: status.revokedKeyCount,
+    invalidReason: status.state == ExtensionTrustState.invalid
+        ? status.detail
+        : null,
+  );
 }
 
 /// The default [ToolsFetcher]: a one-shot `dart:io` `GET` (docs/spec/providers.md,

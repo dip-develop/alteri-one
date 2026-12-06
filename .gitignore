@@ -44,3 +44,7 @@ build/distributions/
 
 # Coverage
 coverage/
+
+# e2e temp ALTERIONE_HOME dirs (the tests delete them; a failed teardown must
+# never stage a fixture home)
+e2e/.tmp_home_*/
