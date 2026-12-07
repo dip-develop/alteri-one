@@ -53,7 +53,9 @@ final class ModelConfig {
   ///
   /// The `provider` selector is not part of the provider options; the
   /// composition root uses [provider] to pick the provider from the registry.
-  /// A key that is unset keeps the provider's own default by being omitted.
+  /// Only `api_key` is omitted when unset; `timeout_seconds`, `retry`, and
+  /// `capabilities` are always emitted with the provider's defaults, so the
+  /// map has the same shape as a fully configured entry.
   Map<String, Object?> get options => {
     'base_url': baseUrl,
     'model': model,

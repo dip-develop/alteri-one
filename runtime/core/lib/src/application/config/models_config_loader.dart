@@ -20,6 +20,14 @@ import '../../domain/model_config.dart';
 import 'configuration_exception.dart';
 import 'profile_loader.dart' show substituteEnvRefs;
 
+/// The `capabilities.native_tools` tokens and the override each selects;
+/// `auto` (`null`) lets the probe decide.
+const Map<String, bool?> _nativeToolsValues = {
+  'auto': null,
+  'true': true,
+  'false': false,
+};
+
 /// Loads [ModelConfig] entries from the `models` block (section 12.3).
 final class ModelsConfigLoader {
   /// The variables `${env:NAME}` resolves to.
@@ -77,6 +85,21 @@ final class ModelsConfigLoader {
     if (baseUrl.isEmpty) {
       throw ConfigurationException('model "$id" has an empty "base_url"');
     }
+    final Uri baseUri;
+    try {
+      baseUri = Uri.parse(baseUrl);
+    } on FormatException {
+      // Mirror the provider's normalizeBaseUrl: a malformed URL must fail here
+      // rather than in a probe, and credentials must never reach doctor output
+      // or a request (N5).
+      throw ConfigurationException('model "$id" has an invalid "base_url"');
+    }
+    if (baseUri.userInfo.isNotEmpty) {
+      throw ConfigurationException(
+        'model "$id" has credentials in "base_url"; '
+        'use the "api_key" option instead',
+      );
+    }
     final model = entry.model.trim();
     if (model.isEmpty) {
       throw ConfigurationException('model "$id" has an empty "model"');
@@ -96,15 +119,16 @@ final class ModelsConfigLoader {
     }
 
     final nativeTools = entry.capabilities?.nativeTools;
-    final bool? nativeToolsOverride = switch (nativeTools) {
-      null || 'auto' => null,
-      'true' => true,
-      'false' => false,
-      _ => throw ConfigurationException(
+    if (nativeTools != null && !_nativeToolsValues.containsKey(nativeTools)) {
+      final expected = _nativeToolsValues.keys
+          .map((token) => "'$token'")
+          .join(', ');
+      throw ConfigurationException(
         'model "$id" sets capabilities.native_tools to "$nativeTools"; '
-        "expected 'auto', 'true', or 'false'",
-      ),
-    };
+        'expected $expected',
+      );
+    }
+    final nativeToolsOverride = _nativeToolsValues[nativeTools];
 
     final apiKey = entry.apiKey?.trim();
 

@@ -150,6 +150,15 @@ Future<int> _serve({
     // never a secret.
     err.writeln('serve: ${error.message}');
     return ExitCode.configuration;
+  } on LlmUnavailable catch (error) {
+    // The provider reports an unreachable or unready server at probe time. The
+    // message is bounded and secret-free by the provider contract; the status
+    // is `null` for a transport error.
+    err.writeln(
+      'serve: model provider unavailable '
+      '(${error.status ?? 'transport'}): ${error.message}',
+    );
+    return ExitCode.failure;
   }
   final llm = model.llm;
   if (llm == null) {
@@ -225,11 +234,10 @@ Future<int> _serve({
 /// The profile's `model` selects an entry from the validated `models` block
 /// (docs/spec/providers.md, section 12.3); that entry's [ModelConfig.options]
 /// is passed to `probe` and `create` instead of the empty map that made a
-/// served daemon fail with "base_url is required". With no profile model, the
-/// single configured entry is used. A model that is not configured, or one
-/// whose `provider` kind is not registered, throws [ConfigurationException]
-/// before any provider is called; the message names the model and never a
-/// secret. The provider packages are never imported here
+/// served daemon fail with "base_url is required". A model that is not
+/// configured, or one whose `provider` kind is not registered, throws
+/// [ConfigurationException] before any provider is called; the message names
+/// the model and never a secret. The provider packages are never imported here
 /// (docs/spec/architecture.md, section 6).
 ///
 /// The returned `contextTokens` is the provider's reported context window
@@ -238,28 +246,18 @@ Future<int> _serve({
 Future<({LlmPort? llm, int? contextTokens})> _llmFromProviders(
   List<ModelProvider> providers,
   Map<String, ModelConfig> models,
-  String? profileModel,
+  String profileModel,
 ) async {
   if (providers.isEmpty) return (llm: null, contextTokens: null);
 
-  final ModelConfig modelConfig;
-  if (profileModel != null) {
-    final found = models[profileModel];
-    if (found == null) {
-      throw ConfigurationException(
-        'the profile model "$profileModel" has no entry under "models" in '
-        'alterione.yaml',
-      );
-    }
-    modelConfig = found;
-  } else if (models.length == 1) {
-    modelConfig = models.values.single;
-  } else {
-    throw const ConfigurationException(
-      'the profile names no model and "models" does not have exactly one '
-      'entry',
+  final found = models[profileModel];
+  if (found == null) {
+    throw ConfigurationException(
+      'the profile model "$profileModel" has no entry under "models" in '
+      'alterione.yaml',
     );
   }
+  final modelConfig = found;
 
   final registry = ProviderRegistry()..registerAll(providers);
   if (!registry.isRegistered(modelConfig.provider)) {

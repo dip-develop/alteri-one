@@ -38,6 +38,24 @@ final class _RecordingProvider implements ModelProvider {
   }
 }
 
+/// A [ModelProvider] whose probe reports an unavailable server.
+final class _UnavailableProvider implements ModelProvider {
+  @override
+  String get kind => 'fake';
+
+  @override
+  Map<String, Object?> get optionsSchema => const <String, Object?>{};
+
+  @override
+  Future<LlmCapabilities> probe(Map<String, Object?> options) async {
+    throw const LlmUnavailable(503, 'health check failed');
+  }
+
+  @override
+  LlmPort create(Map<String, Object?> options, LlmCapabilities capabilities) =>
+      _FakeLlm();
+}
+
 /// A [LlmPort] that finishes every turn with no tool calls.
 final class _FakeLlm implements LlmPort {
   @override
@@ -163,6 +181,54 @@ void main() {
         'serve: the profile model "missing-model" has no entry under "models" '
         'in alterione.yaml',
       ),
+    );
+    expect(err.toString(), isNot(contains('super-secret-value')));
+  });
+
+  test('an unknown provider kind fails closed naming the model', () async {
+    await File('${configDir.path}/alterione.yaml').writeAsString(
+      'models:\n'
+      '  local:\n'
+      '    provider: unknown\n'
+      '    base_url: http://127.0.0.1:8080/v1\n'
+      '    model: served\n'
+      '    api_key: super-secret-value\n',
+    );
+
+    final StringBuffer err = StringBuffer();
+    final int code = await runAlteriOne(
+      <String>['serve'],
+      environment: environment,
+      out: StringBuffer(),
+      err: err,
+      providers: <ModelProvider>[_RecordingProvider()],
+    );
+
+    expect(code, ExitCode.configuration);
+    expect(
+      err.toString(),
+      contains(
+        'serve: model "local" uses provider "unknown", which this build does '
+        'not register',
+      ),
+    );
+    expect(err.toString(), isNot(contains('super-secret-value')));
+  });
+
+  test('a probe failure is a clean, secret-free error', () async {
+    final StringBuffer err = StringBuffer();
+    final int code = await runAlteriOne(
+      <String>['serve'],
+      environment: environment,
+      out: StringBuffer(),
+      err: err,
+      providers: <ModelProvider>[_UnavailableProvider()],
+    );
+
+    expect(code, ExitCode.failure);
+    expect(
+      err.toString(),
+      contains('serve: model provider unavailable (503): health check failed'),
     );
     expect(err.toString(), isNot(contains('super-secret-value')));
   });

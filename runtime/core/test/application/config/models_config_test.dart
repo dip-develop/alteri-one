@@ -115,7 +115,11 @@ void main() {
           isA<ConfigurationException>().having(
             (error) => error.message,
             'message',
-            contains('invalid models block'),
+            allOf(
+              contains('invalid models block'),
+              contains('timeout_seconds'),
+              contains('integer'),
+            ),
           ),
         ),
       );
@@ -171,6 +175,25 @@ void main() {
             (error) => error.message,
             'message',
             contains('timeout_seconds'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects base_url credentials', () async {
+      expect(
+        () => loader.load(<String, Object?>{
+          'local': {
+            'provider': 'llama_cpp',
+            'base_url': 'http://user:pass@127.0.0.1:8080/v1',
+            'model': 'local',
+          },
+        }),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('credentials'), contains('api_key')),
           ),
         ),
       );

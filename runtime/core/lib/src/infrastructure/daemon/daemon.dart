@@ -233,10 +233,17 @@ final class Daemon {
     // core-owned values; an absent block yields an empty map. Substitution of
     // `${env:NAME}` happens inside the loader, before validation.
     final modelsBlock = config.layers['models'];
-    final models = modelsBlock is Map
-        ? await ModelsConfigLoader(env: env)
-              .load(Map<String, Object?>.from(modelsBlock))
-        : const <String, ModelConfig>{};
+    final Map<String, ModelConfig> models;
+    if (modelsBlock == null) {
+      models = const <String, ModelConfig>{};
+    } else if (modelsBlock is Map) {
+      models = await ModelsConfigLoader(env: env)
+          .load(Map<String, Object?>.from(modelsBlock));
+    } else {
+      throw const ConfigurationException(
+        'the "models" block must be a mapping',
+      );
+    }
     final mergedConfig = DaemonConfig(
       layers: config.layers,
       profile: config.profile,

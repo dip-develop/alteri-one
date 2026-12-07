@@ -27,15 +27,18 @@ validated configuration on 2026-12-07.
 - `ModelsConfigLoader` maps each entry to a pure `ModelConfig` value. The
   `provider` selector stays on `ModelConfig`; `ModelConfig.options` is the
   provider option map passed to `probe` and `create` and contains no selector
-  key, so it validates against the provider's `optionsSchema`.
+  key, so the provider's `fromMap` accepts it (its `optionsSchema` describes the
+  same shape). A `base_url` carrying credentials is rejected at load time, so it
+  cannot reach doctor output or a probe.
 - `DaemonConfigLoader`/`Daemon.load` validate the block and expose
-  `Map<String, ModelConfig> models`; an absent block is an empty map.
+  `Map<String, ModelConfig> models`; an absent block is an empty map. The
+  schema requires `model` even though `LlamaCppOptions` defaults it to `local`,
+  so the journal name is explicit in configuration.
 - The composition root resolves `models[profile.model]` and passes that
   entry's options to the provider registered under its `provider` kind. A
   profile model with no entry, or an entry whose provider kind is not in the
   build, fails closed before the daemon starts, with a message naming the model
-  and never a secret. When the profile names no model and exactly one entry
-  exists, that entry is used.
+  and never a secret.
 - `doctor` reads the typed `models` value for its `base_url` check instead of
   walking the raw merged layers.
 - This replaces the "post-MVP" statements in `docs/spec/prompts-config.md`
@@ -48,8 +51,8 @@ validated configuration on 2026-12-07.
 - Keep reading the first raw `base_url` and defer the mapping: it leaves the
   served daemon unable to construct a provider, the defect this ADR fixes.
 - Pass the raw `models` entry, including `provider`, as the option map: the
-  provider's `optionsSchema` rejects the unknown `provider` key, so the selector
-  must be separated from the options.
+  provider's `fromMap` rejects the unknown `provider` key, so the selector must
+  be separated from the options.
 - Give `base_url` a default: the spec makes it required and the provider
   declares no default, so an absent value must fail closed instead of silently
   pointing at a wrong server.

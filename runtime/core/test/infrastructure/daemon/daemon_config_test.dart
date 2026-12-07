@@ -36,6 +36,26 @@ void main() {
     );
   }
 
+  group('Daemon.load models block', () {
+    test('rejects a non-mapping models block naming it', () async {
+      writeProfile();
+      File('${paths().config}/alterione.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('models:\n  - local\n');
+
+      expect(
+        () => Daemon.load(paths: paths(), environment: const {}),
+        throwsA(
+          isA<ConfigurationException>().having(
+            (error) => error.message,
+            'message',
+            contains('"models" block must be a mapping'),
+          ),
+        ),
+      );
+    });
+  });
+
   group('Daemon.load triggers directory', () {
     test('loads and merges every triggers/*.yaml file', () async {
       writeProfile();
