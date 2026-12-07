@@ -196,9 +196,8 @@ void main() {
 
     test('the rate limit drops the excess (2 allowed, 3rd is 429)', () async {
       final starter = _RecordingStarter();
-      final cubit = TriggersCubit(starter: starter)
-        ..useClock(() => now)
-        ..useTriggers([webhookSpec('hook', maxPerHour: 2)]);
+      final cubit = TriggersCubit(starter: starter)..useClock(() => now);
+      await cubit.useTriggers([webhookSpec('hook', maxPerHour: 2)]);
       addTearDown(cubit.close);
       final api = newApi(cubit, [webhookSpec('hook', maxPerHour: 2)]);
       final body = utf8.encode('{"event":"ping"}');

@@ -213,10 +213,10 @@ This sketch lists the ports and their central methods, not every method of each 
 ### 8.7 Triggers and loops
 
 - `TriggerEvent` carries `chainId` and `depth`. An event produced by a run receives `depth + 1` and the same `chainId`.
-- The default depth limit is 3. Exceeding it rejects the event and writes a journal record.
-- A rate limit is set per trigger with `max_per_hour`. A `null` value means unlimited; there is no default. An over-limit event is dropped and recorded.
+- The default depth limit is 3. Exceeding it rejects the event and records it in the durable rejection log.
+- A rate limit is set per trigger with `max_per_hour`. A `null` value means unlimited; there is no default. An over-limit event is dropped and recorded in the same log.
 - The time zone is the system time zone. Runs missed while the daemon was down produce a single run at startup. Webhooks verify an HMAC-SHA256 signature over the raw body.
-- A run-produced event goes out at `depth + 1` with the same `chainId`; an event at or over the depth limit is rejected and its rejection is recorded in `TriggersState.rejections` and logged. The configuration surface, persistence, missed-run collapse, and webhook HMAC are [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md); the triggered-run mode is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md).
+- A run-produced event goes out at `depth + 1` with the same `chainId`; an event at or over the depth limit is rejected and its rejection is recorded in `TriggersState.rejections` and logged. The rejection is persisted in the `rejections` box through `TriggerRejectionStorePort` (newest 200 per trigger), and `useTriggers` seeds the in-memory log from it on startup, so a rejection survives a restart (section 15.1, [ADR-0047](../adr/0047-durable-trigger-rejection-records.md)). The configuration surface, persistence, missed-run collapse, and webhook HMAC are [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md); the triggered-run mode is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md).
 
 ### 8.8 Context and channels
 
@@ -257,7 +257,7 @@ Rules:
 8. `RunService` drives `ApprovalsBloc`: it adds an `ApprovalRequestedEvent` before it asks the channel and an `ApprovalDecidedEvent` after, and it writes the request to the journal before the prompt and the decision, with its reason, after the answer (section 15.2). The bloc is a projection, not the source of truth; the `approvals` box is.
 9. Approvals of one run are serialized through a per-run `SerialQueue`: a turn's tool calls run with `Future.wait`, so two `ask` calls can overlap, and the second request is journalled, published, and asked only after the first one is resolved (`open-questions.md`). `RunBloc` therefore never holds two pending approvals.
 
-`SchedulerBloc` (`droppable`) evaluates due cron/interval triggers on a tick, starts a run through `TriggerRunStarterPort`, and skips a tick while the previous one is still running. `TriggersCubit` holds the enabled flags, the last-firing time, and the rejection list, and enforces the depth limit and `max_per_hour`. Both are driven by the daemon over `TriggerStorePort` and hold no policy and no `dart:io` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md), [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
+`SchedulerBloc` (`droppable`) evaluates due cron/interval triggers on a tick, starts a run through `TriggerRunStarterPort`, and skips a tick while the previous one is still running. `TriggersCubit` holds the enabled flags, the last-firing time, and the rejection list, and enforces the depth limit and `max_per_hour`. Both are driven by the daemon over `TriggerStorePort`; `TriggersCubit` also persists and restores its rejection list through `TriggerRejectionStorePort` (section 15.1, [ADR-0047](../adr/0047-durable-trigger-rejection-records.md)), and neither holds policy or `dart:io` ([ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md), [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
 
 ### 8.11 State observation by extensions
 
