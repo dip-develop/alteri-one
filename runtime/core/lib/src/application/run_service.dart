@@ -22,6 +22,7 @@ import 'agent/context_compaction.dart';
 import 'agent/run_result.dart';
 import 'agent/subtask_spawn_tool.dart';
 import 'agent/tool_set.dart';
+import 'agent/untrusted_wrap.dart';
 import 'approval/approval_decision_sink.dart';
 import 'approval/approval_outcome.dart';
 import 'approval/channel_approval_service.dart';
@@ -113,12 +114,16 @@ final class RunService {
   /// docs/spec/domain.md). [initialMessages] replaces the built base context
   /// and [initialRecorded] seeds the compactable transcript tail; a resume
   /// passes the pieces rebuilt from the transcript so the loop continues from
-  /// the last completed step (ADR-0031).
+  /// the last completed step (ADR-0031). [boundary] reuses the boundary a
+  /// resume built its base context with, so the seeded untrusted blocks and
+  /// the resumed run's tool output share one nonce; a fresh run leaves it
+  /// `null` and [AgentDepsFactory.forRun] generates one.
   Future<RunResult> run(
     Run run, {
     PauseSignal? pause,
     List<Message>? initialMessages,
     List<CompactionEntry>? initialRecorded,
+    UntrustedBoundary? boundary,
   }) async {
     final bloc = _blocFactory(run.id);
     // A cryptographically random token unique to this execution and stable for
@@ -150,6 +155,7 @@ final class RunService {
       registry: _registryFor(run, approvals, ledger, pause),
       budget: ledger,
       pause: pause,
+      boundary: boundary,
     );
 
     // The error that is on its way out of `run`. A `bloc.close` failure must
@@ -236,12 +242,16 @@ final class RunService {
   /// [pause] is a fresh, cleared signal so the resumed run is not paused again
   /// on its first step.
   Future<RunResult> resume(Run run, {PauseSignal? pause}) async {
-    final state = await _deps.resumedState(run);
+    // The boundary is not journalled (ADR-0017), so a resume generates one and
+    // uses it for both the rebuilt base context and the resumed run.
+    final boundary = UntrustedBoundary.generate();
+    final state = await _deps.resumedState(run, boundary: boundary);
     return await this.run(
       run,
       pause: pause,
       initialMessages: state.base,
       initialRecorded: state.recorded,
+      boundary: boundary,
     );
   }
 

@@ -76,10 +76,18 @@ abstract class CoreModule {
   @lazySingleton
   ApprovalService get approvalService => const DenyAllApprovals();
 
-  /// Starting conversation; lists the owner-approved skills (M5 Step 15).
+  /// Starting conversation; renders the installed profile's `.prompt` file
+  /// from the configuration `prompts/` directory when one is installed, and
+  /// falls back to the prompt plus the approved-skills listing otherwise
+  /// (docs/spec/prompts-config.md, sections 13–14).
   @lazySingleton
-  ContextBuilder contextBuilder(SkillRegistry skills) =>
-      PromptContextBuilder(skills: skills);
+  ContextBuilder contextBuilder(SkillRegistry skills, RuntimeConfig config) =>
+      PromptContextBuilder(
+        skills: skills,
+        profileReader: () => config.profile,
+        promptDirectory: config.promptDirectory,
+        onWarning: config.promptWarning ?? logPromptWarning,
+      );
 
   /// Loaded tools: the built-in `skill.load` tool plus the loaded extensions
   /// (docs/spec/extensions.md, section 11.5; M5 Step 15). Empty of extension

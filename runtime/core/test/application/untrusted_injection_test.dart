@@ -6,6 +6,8 @@
 /// docs/spec/prompts-config.md, section 13.2).
 library;
 
+import 'dart:io';
+
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
@@ -280,5 +282,101 @@ void main() {
       expect(value.toString(), isNot(contains(_boundary.value)));
       expect(run.taints, isEmpty);
     });
+  });
+
+  group('the template path', () {
+    test(
+      'a rendered untrusted fragment cannot escape or run an injected tool',
+      () async {
+        final directory = Directory.systemTemp.createTempSync(
+          'alteri_injection_',
+        );
+        addTearDown(() => directory.deleteSync(recursive: true));
+        File('${directory.path}/assistant.prompt').writeAsStringSync('''
+---
+model: local
+input:
+  schema:
+    type: object
+    properties:
+      untrusted_web: { type: string }
+    required: [untrusted_web]
+---
+{{{untrusted_web}}}
+''');
+
+        final warnings = <String>[];
+        final builder = PromptContextBuilder(
+          profileReader: () => Profile(
+            'assistant',
+            'local',
+            'assistant',
+            const [],
+            Budget.standard(),
+            const {},
+            const {},
+          ),
+          promptDirectory: directory.path,
+          onWarning: warnings.add,
+        );
+
+        final seed = await builder.build(
+          fakeRun(),
+          boundary: _boundary,
+          fragments: [ContextFragment('web', _page, true)],
+        );
+
+        expect(warnings, isEmpty);
+        final rendered = seed.single.text;
+        expect(rendered, wrapUntrusted(_boundary, _page));
+        expect(
+          rendered.split('<<<untrusted:${_boundary.value}>>>'),
+          hasLength(2),
+          reason: 'the block must open exactly once',
+        );
+        expect(
+          rendered.split('<<<end:untrusted:${_boundary.value}>>>'),
+          hasLength(2),
+          reason: 'the block must close exactly once',
+        );
+
+        // The injected page still asks for a write; the real loop and the real
+        // PolicyGate must refuse it even though the page reached the model
+        // through the template.
+        final write = FakeTool(
+          fakeSpec('file', llmName: 'write__file', risk: Risk.write),
+          output: 'written',
+        );
+        final run = fakeRun(tools: {'write__file'});
+        final approvals = FakeApprovals(false);
+        final llm = FakeLlm((call, messages) {
+          if (call == 0) {
+            return _toolTurn([_call('c1', 'write__file')]);
+          }
+          return _finalTurn('done');
+        });
+
+        await runAgent(
+          run,
+          _deps(
+            llm: llm,
+            registry: FakeRegistry((_) => ToolSet([write])),
+            policy: PolicyGate(const {
+              Risk.read: Decision.allow,
+              Risk.write: Decision.ask,
+            }, true),
+            approvals: approvals,
+          ),
+          initialMessages: seed,
+        );
+
+        expect(write.calls, 0);
+        expect(approvals.asks, 1);
+        expect(
+          llm.requests[1].last.toolResults.single.errorCode,
+          'not_approved',
+        );
+      },
+    );
   });
 }
