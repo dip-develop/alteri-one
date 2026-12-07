@@ -35,6 +35,8 @@ risk_rules:
       expect(profile.budget.maxTokens, 1000);
       expect(profile.budget.maxDuration, const Duration(seconds: 30));
       expect(profile.budget.maxOutputTokens, 64);
+      // An explicit block is the run's budget, whatever the mode (ADR-0049).
+      expect(profile.budgetConfigured, isTrue);
       expect(profile.riskRules, {
         Risk.read: Decision.allow,
         Risk.write: Decision.ask,
@@ -61,6 +63,9 @@ prompt: assistant
       expect(profile.budget.maxTokens, defaults.maxTokens);
       expect(profile.budget.maxDuration, defaults.maxDuration);
       expect(profile.budget.maxOutputTokens, defaults.maxOutputTokens);
+      // The absent block is recorded: a task run then defaults to
+      // Budget.task (ADR-0049), while the parsed value stays standard.
+      expect(profile.budgetConfigured, isFalse);
     });
 
     test('loads the task-mode keys into a TaskConfig', () async {

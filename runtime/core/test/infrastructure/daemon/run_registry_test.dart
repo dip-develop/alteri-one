@@ -603,6 +603,103 @@ void main() {
 
       expect(context.lastRun?.mode, RunMode.task);
     });
+
+    test('a task run without a budget block gets Budget.task', () async {
+      final context = FakeContext();
+      // The loader marks an absent `budget` block, and the parsed value stays
+      // Budget.standard (ADR-0049).
+      final registry = buildCapturingRegistry(
+        Profile(
+          'assistant',
+          'local',
+          'task',
+          const [],
+          Budget.standard(),
+          const {Risk.read: Decision.allow},
+          const {},
+          MemoryRights.propose,
+          null,
+          false,
+        ),
+        context,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'assistant', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      final budget = context.lastRun!.budget;
+      expect(budget.maxSteps, 200);
+      expect(budget.maxDuration, const Duration(hours: 8));
+      expect(budget.maxTokens, 60_000);
+      expect(budget.maxOutputTokens, 2_048);
+    });
+
+    test('an explicit budget wins', () async {
+      final context = FakeContext();
+      final explicit = Budget(24, 10_000, const Duration(minutes: 5), 512);
+      final registry = buildCapturingRegistry(
+        Profile(
+          'assistant',
+          'local',
+          'task',
+          const [],
+          explicit,
+          const {Risk.read: Decision.allow},
+          const {},
+          // A profile built in code supplies its budget explicitly: the
+          // default `budgetConfigured: true` makes it win.
+        ),
+        context,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'assistant', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      final budget = context.lastRun!.budget;
+      expect(budget.maxSteps, 24);
+      expect(budget.maxTokens, 10_000);
+      expect(budget.maxDuration, const Duration(minutes: 5));
+      expect(budget.maxOutputTokens, 512);
+    });
+
+    test('a chat run keeps Budget.standard', () async {
+      final context = FakeContext();
+      final profileBudget = Budget(7, 1_234, const Duration(seconds: 9), 64);
+      final registry = buildCapturingRegistry(
+        Profile(
+          'assistant',
+          'local',
+          'chat',
+          const [],
+          profileBudget,
+          const {Risk.read: Decision.allow},
+          const {},
+          MemoryRights.propose,
+          null,
+          false,
+        ),
+        context,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(
+          profile: 'assistant',
+          input: 'hi',
+          mode: RunMode.chat,
+        ),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      final budget = context.lastRun!.budget;
+      expect(budget.maxSteps, 7);
+      expect(budget.maxTokens, 1_234);
+      expect(budget.maxDuration, const Duration(seconds: 9));
+      expect(budget.maxOutputTokens, 64);
+    });
   });
 
   group('DaemonHostFileReader', () {

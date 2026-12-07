@@ -10,6 +10,7 @@ import '../../application/agent/run_result.dart';
 import '../../application/run_host_scope.dart';
 import '../../application/run_service.dart';
 import '../../application/state_publisher.dart';
+import '../../domain/budget.dart';
 import '../../domain/cancel_token.dart';
 import '../../domain/checkpoint.dart';
 import '../../domain/host_effect.dart';
@@ -122,15 +123,16 @@ final class RunRegistry implements RunResourcePort {
     final fsRoots = taskConfig == null
         ? const <String>[]
         : <String>[taskConfig.workspace.root];
+    // Default `task` keeps the HTTP `POST /v1/runs` path unchanged; a
+    // triggered run passes the trigger profile's mode
+    // (docs/spikes/m9-triggers-services.md, decision 3).
+    final mode = request.mode ?? RunMode.task;
     final run = Run(
       id: runId,
       profile: request.profile,
-      // Default `task` keeps the HTTP `POST /v1/runs` path unchanged; a
-      // triggered run passes the trigger profile's mode
-      // (docs/spikes/m9-triggers-services.md, decision 3).
-      mode: request.mode ?? RunMode.task,
+      mode: mode,
       prompt: request.input,
-      budget: profile.budget,
+      budget: _budgetFor(mode),
       capabilities: RunCapabilities(
         profile.tools.toSet(),
         const {},
@@ -157,6 +159,16 @@ final class RunRegistry implements RunResourcePort {
     );
     return await _viewOf(entry);
   }
+
+  /// The budget of a run in [mode] (docs/spec/domain.md, section 8.3).
+  ///
+  /// A `task` run whose profile has no explicit `budget` block defaults to
+  /// [Budget.task]; an explicit block wins, and `chat`/`resident` keep the
+  /// profile budget (ADR-0049).
+  Budget _budgetFor(RunMode mode) =>
+      mode == RunMode.task && !profile.budgetConfigured
+      ? Budget.task()
+      : profile.budget;
 
   @override
   Future<List<RunView>> listRuns({RunState? state, int? limit}) async {
