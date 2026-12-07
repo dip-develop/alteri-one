@@ -70,6 +70,7 @@ export 'src/domain/approval_record.dart';
 export 'src/domain/budget.dart';
 export 'src/domain/cancel_token.dart';
 export 'src/domain/checkpoint.dart';
+export 'src/domain/compaction.dart';
 export 'src/domain/context.dart';
 export 'src/domain/extension_tool_risk.dart';
 export 'src/domain/host_effect.dart';

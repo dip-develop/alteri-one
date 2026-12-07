@@ -8,6 +8,7 @@ import 'package:hive_ce/hive.dart';
 
 import '../../domain/approval_record.dart';
 import '../../domain/checkpoint.dart';
+import '../../domain/compaction.dart';
 import '../../domain/host_effect.dart';
 import '../../domain/ids.dart';
 import '../../domain/invocation.dart';
@@ -21,10 +22,11 @@ import 'hive_transcript_store.dart';
 
 /// Hive-backed implementation of [JournalPort].
 ///
-/// One `steps` box holds tool-invocation, model-call, and run-lifecycle
-/// records, told apart by a `kind` discriminator and ordered by the shared
-/// `seq` counter (docs/spec/storage.md, section 15.1). The `approvals` box
-/// holds one [ApprovalRecord] per approval request, keyed `appr:{id}`.
+/// One `steps` box holds tool-invocation, model-call, run-lifecycle,
+/// host-effect, and compaction records, told apart by a `kind` discriminator
+/// and ordered by the shared `seq` counter (docs/spec/storage.md, section
+/// 15.1). The `approvals` box holds one [ApprovalRecord] per approval
+/// request, keyed `appr:{id}`.
 final class HiveJournal implements JournalPort {
   new _(this._meta, this._steps, this._approvals, this._transcripts);
 
@@ -42,6 +44,9 @@ final class HiveJournal implements JournalPort {
 
   /// Kind discriminator for host-effect records (invariant 5).
   static const String _hostEffectKind = 'host_effect';
+
+  /// Kind discriminator for context-compaction records (section 15.7).
+  static const String _compactionKind = 'compaction';
 
   /// Metadata box (sequence counter).
   final Box<String> _meta;
@@ -510,6 +515,73 @@ final class HiveJournal implements JournalPort {
   @override
   Future<List<TranscriptEntry>> transcriptForRun(RunId runId) =>
       _transcripts.transcriptForRun(runId);
+
+  @override
+  Future<int> appendCompaction({
+    required RunId runId,
+    required int fromSeq,
+    required int toSeq,
+    required String summary,
+    required Set<UntrustedSource> taints,
+  }) async {
+    final seq = await _nextSeq();
+    final record = <String, Object?>{
+      'v': 1,
+      'kind': _compactionKind,
+      'seq': seq,
+      'runId': runId.value,
+      'fromSeq': fromSeq,
+      'toSeq': toSeq,
+      'summary': summary,
+      'taints': [for (final taint in taints) taint.value],
+      'at': DateTime.now().toUtc().toIso8601String(),
+    };
+    // Flushed before the next model record, so a resume reads the same summary
+    // the loop used (docs/spec/storage.md, section 15.7).
+    await _steps.put(_key(runId, seq), jsonEncode(record));
+    await _steps.flush();
+    return seq;
+  }
+
+  @override
+  Future<List<CompactionRecord>> compactionsForRun(RunId runId) async {
+    final prefix = '${runId.value}:';
+    final result = <CompactionRecord>[];
+    for (final key in _steps.keys) {
+      final keyStr = key as String;
+      if (!keyStr.startsWith(prefix)) continue;
+      final raw = await _steps.get(keyStr);
+      if (raw == null) continue;
+      final record = _tryCompaction(raw);
+      if (record != null) result.add(record);
+    }
+    result.sort((a, b) => a.seq.compareTo(b.seq));
+    return result;
+  }
+
+  /// Parses [raw] as a compaction record, or returns `null` for any other
+  /// payload so one malformed record cannot break a resume read.
+  static CompactionRecord? _tryCompaction(String raw) {
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      if (json['kind'] != _compactionKind) return null;
+      return CompactionRecord(
+        RunId(json['runId'] as String),
+        json['seq'] as int,
+        json['fromSeq'] as int,
+        json['toSeq'] as int,
+        json['summary'] as String,
+        {
+          for (final taint in json['taints'] as List<dynamic>)
+            UntrustedSource(taint as String),
+        },
+        DateTime.parse(json['at'] as String),
+      );
+    } on Object {
+      // The payload is on-disk data; a corrupt one must not throw here.
+      return null;
+    }
+  }
 
   @override
   Future<void> putCheckpoint(Checkpoint checkpoint) =>

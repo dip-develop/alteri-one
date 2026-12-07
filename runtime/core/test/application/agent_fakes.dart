@@ -388,6 +388,40 @@ final class FakeJournal implements JournalPort {
   Future<List<TranscriptEntry>> transcriptForRun(RunId runId) =>
       Future.value(List.of(_transcripts[runId] ?? const []));
 
+  /// Compaction records by run, in write order.
+  final Map<RunId, List<CompactionRecord>> _compactions = {};
+
+  @override
+  Future<int> appendCompaction({
+    required RunId runId,
+    required int fromSeq,
+    required int toSeq,
+    required String summary,
+    required Set<UntrustedSource> taints,
+  }) {
+    final seq = _nextSeq++;
+    _compactions
+        .putIfAbsent(runId, () => [])
+        .add(
+          CompactionRecord(
+            runId,
+            seq,
+            fromSeq,
+            toSeq,
+            summary,
+            Set.of(taints),
+            now(),
+          ),
+        );
+    records.add('compaction $fromSeq..$toSeq');
+    log?.add('journal.compaction $fromSeq..$toSeq');
+    return Future.value(seq);
+  }
+
+  @override
+  Future<List<CompactionRecord>> compactionsForRun(RunId runId) =>
+      Future.value(List.of(_compactions[runId] ?? const []));
+
   @override
   Future<void> putCheckpoint(Checkpoint checkpoint) {
     _checkpoints.putIfAbsent(checkpoint.runId, () => {})[checkpoint.cpId] =

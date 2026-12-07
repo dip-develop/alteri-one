@@ -283,6 +283,129 @@ void main() {
       expect(next, seq + 1);
     });
 
+    test(
+      'writes a compaction record before the next model record and flushes',
+      () async {
+        final run = RunId('run-compact');
+        final compactSeq = await journal.appendCompaction(
+          runId: run,
+          fromSeq: 1,
+          toSeq: 6,
+          summary: 'older turns',
+          taints: {UntrustedSource('web__fetch')},
+        );
+        final modelSeq = await journal.modelStarted(run);
+        expect(modelSeq, compactSeq + 1);
+
+        // Closing flushes everything; a reopen sees the summary the resume
+        // path reads before the next model call.
+        await journal.close();
+        journal = await HiveJournal.open(dir.path);
+
+        final record = (await journal.compactionsForRun(run)).single;
+        expect(record.runId, run);
+        expect(record.seq, compactSeq);
+        expect(record.fromSeq, 1);
+        expect(record.toSeq, 6);
+        expect(record.summary, 'older turns');
+        expect(record.taints, {UntrustedSource('web__fetch')});
+      },
+    );
+
+    test('forRun and modelCallsForRun skip compaction records', () async {
+      final run = RunId('run-compact-skip');
+      final tool = await journal.started(run, 'ext__a', Risk.read);
+      await journal.appendCompaction(
+        runId: run,
+        fromSeq: 1,
+        toSeq: 2,
+        summary: 'summary',
+        taints: const {},
+      );
+      final model = await journal.modelStarted(run);
+
+      expect(await journal.forRun(run), hasLength(1));
+      expect((await journal.forRun(run)).single.seq, tool);
+      expect((await journal.modelCallsForRun(run)).single.seq, model);
+    });
+
+    test('reopen keeps the compaction seq order', () async {
+      final run = RunId('run-compact-order');
+      final first = await journal.appendCompaction(
+        runId: run,
+        fromSeq: 1,
+        toSeq: 4,
+        summary: 'first',
+        taints: const {},
+      );
+      final second = await journal.appendCompaction(
+        runId: run,
+        fromSeq: 5,
+        toSeq: 9,
+        summary: 'second',
+        taints: {UntrustedSource('workspace__read')},
+      );
+      expect(first, lessThan(second));
+
+      await journal.close();
+      journal = await HiveJournal.open(dir.path);
+
+      final records = await journal.compactionsForRun(run);
+      expect(records.map((r) => r.seq), [first, second]);
+      expect(records.map((r) => r.fromSeq), [1, 5]);
+      expect(records.map((r) => r.summary), ['first', 'second']);
+    });
+
+    test(
+      'skips a corrupt or non-compaction record instead of throwing',
+      () async {
+        final run = RunId('run-corrupt');
+        await journal.close();
+        Hive.init(dir.path);
+        final steps = await Hive.openLazyBox<String>('steps');
+        await steps.put('run-corrupt:000000000001', 'not json');
+        await steps.put(
+          'run-corrupt:000000000002',
+          jsonEncode(<String, Object?>{'v': 1, 'kind': 'unknown', 'seq': 2}),
+        );
+        await steps.put(
+          'run-corrupt:000000000003',
+          jsonEncode(<String, Object?>{
+            'v': 1,
+            'kind': 'compaction',
+            'seq': 3,
+            'runId': 'run-corrupt',
+            'fromSeq': 1,
+            'toSeq': 2,
+            'taints': <Object?>[],
+            'at': DateTime.utc(2026).toIso8601String(),
+          }),
+        );
+        await steps.put(
+          'run-corrupt:000000000004',
+          jsonEncode(<String, Object?>{
+            'v': 1,
+            'kind': 'compaction',
+            'seq': 4,
+            'runId': 'run-corrupt',
+            'fromSeq': 3,
+            'toSeq': 6,
+            'summary': 'kept',
+            'taints': <Object?>['web__fetch'],
+            'at': DateTime.utc(2026, 1, 2).toIso8601String(),
+          }),
+        );
+        await steps.flush();
+        await steps.close();
+        journal = await HiveJournal.open(dir.path);
+
+        final records = await journal.compactionsForRun(run);
+        expect(records, hasLength(1));
+        expect(records.single.seq, 4);
+        expect(records.single.summary, 'kept');
+      },
+    );
+
     test('run lifecycle records round-trip with their payload', () async {
       final run = RunId('run-life');
       final started = await journal.runStarted(run, 'chat');

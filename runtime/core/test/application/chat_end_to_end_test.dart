@@ -130,6 +130,25 @@ final class _RecordingJournal implements JournalPort {
       _inner.transcriptForRun(runId);
 
   @override
+  Future<int> appendCompaction({
+    required RunId runId,
+    required int fromSeq,
+    required int toSeq,
+    required String summary,
+    required Set<UntrustedSource> taints,
+  }) => _inner.appendCompaction(
+    runId: runId,
+    fromSeq: fromSeq,
+    toSeq: toSeq,
+    summary: summary,
+    taints: taints,
+  );
+
+  @override
+  Future<List<CompactionRecord>> compactionsForRun(RunId runId) =>
+      _inner.compactionsForRun(runId);
+
+  @override
   Future<void> putCheckpoint(Checkpoint checkpoint) =>
       _inner.putCheckpoint(checkpoint);
 
@@ -252,6 +271,25 @@ final class _FailOnModelStarted implements JournalPort {
   @override
   Future<List<TranscriptEntry>> transcriptForRun(RunId runId) =>
       _inner.transcriptForRun(runId);
+
+  @override
+  Future<int> appendCompaction({
+    required RunId runId,
+    required int fromSeq,
+    required int toSeq,
+    required String summary,
+    required Set<UntrustedSource> taints,
+  }) => _inner.appendCompaction(
+    runId: runId,
+    fromSeq: fromSeq,
+    toSeq: toSeq,
+    summary: summary,
+    taints: taints,
+  );
+
+  @override
+  Future<List<CompactionRecord>> compactionsForRun(RunId runId) =>
+      _inner.compactionsForRun(runId);
 
   @override
   Future<void> putCheckpoint(Checkpoint checkpoint) =>
