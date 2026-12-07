@@ -1,6 +1,6 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1 done; B2–B9 not started)
+- Status: In progress (B1 in progress; B2–B9 not started)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
 - ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
 - Tracking issue: #218

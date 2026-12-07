@@ -72,6 +72,11 @@ Future<RunResult> runAgent(
   // daily ledger is charged the same amount (section 29.5).
   var tokensUsed = 0;
 
+  // The estimate at the last applied compaction. Hysteresis: the next one runs
+  // only after the estimate has grown by a fraction of the window since then
+  // (docs/spec/storage.md, section 15.7).
+  var tokensAtLastCompaction = 0;
+
   // The effective budget is read fresh every step: a `task__spawn` reserves its
   // share from the ledger mid-loop, so the parent's remaining steps and output
   // tokens drop and it stops at `budgetExceeded` sooner (section 29.4). A run
@@ -106,14 +111,17 @@ Future<RunResult> runAgent(
     // window.
     final compaction = run.mode == RunMode.task ? d.compaction : null;
     if (compaction != null) {
-      final summaryUsage = await _compactIfNeeded(
+      final outcome = await _compactIfNeeded(
         run,
         d,
         compaction,
         messages,
         recorded,
         seed.length,
+        tokensAtLastCompaction,
       );
+      tokensAtLastCompaction = outcome.tokensAtLastCompaction;
+      final summaryUsage = outcome.usage;
       if (summaryUsage != null) {
         // The summary call spends tokens like a main turn; charge it to the
         // same per-run and daily limits (section 29.5).
@@ -212,31 +220,50 @@ Future<RunResult> runAgent(
 /// record is journaled before the loop's next model call, so a resume rebuilds
 /// the same context; the transcript itself is never rewritten (ADR-0029).
 ///
-/// Returns the summary call's usage for the loop to charge, or `null` when no
-/// summary call was made. Every failure path leaves [messages] unchanged: no
-/// transcript recorder, a tail that does not match the recorded entries, a
-/// summary that produced no event, or a journal write that threw. All of them
-/// are safe because the full transcript remains the source of truth for a
-/// resume.
-Future<TokenUsage?> _compactIfNeeded(
+/// Returns the summary call's usage for the loop to charge and the estimate at
+/// the applied compaction (or [tokensAtLastCompaction] when none ran). Every
+/// failure path leaves [messages] unchanged: no transcript recorder, a tail
+/// that does not match the recorded entries, a summary that produced no event,
+/// or a journal write that threw. All of them are safe because the full
+/// transcript remains the source of truth for a resume.
+Future<({TokenUsage? usage, int tokensAtLastCompaction})> _compactIfNeeded(
   Run run,
   AgentDeps d,
   CompactionPolicy policy,
   List<Message> messages,
   List<CompactionEntry> recorded,
   int seedLength,
+  int tokensAtLastCompaction,
 ) async {
-  if (d.transcript == null) return null;
+  ({TokenUsage? usage, int tokensAtLastCompaction}) unchanged(
+    TokenUsage? usage,
+  ) => (usage: usage, tokensAtLastCompaction: tokensAtLastCompaction);
+
+  if (d.transcript == null) return unchanged(null);
   // Compaction only rewrites a tail that the transcript also holds, so the
   // event's seq range and the kept messages agree.
-  if (recorded.length != messages.length - seedLength) return null;
+  if (recorded.length != messages.length - seedLength) return unchanged(null);
   if (!compactionTriggered(
     messages,
     policy.windowTokens,
     policy.triggerFraction,
   )) {
-    return null;
+    return unchanged(null);
   }
+  // Hysteresis: new material must be worth a summary. The estimate has to have
+  // grown by a fraction of the window since the last compaction, and the
+  // eligible range itself must be at least that large so it removes enough.
+  final hysteresis = (policy.windowTokens * compactionHysteresisFraction)
+      .ceil();
+  if (estimatedTokens(messages) - tokensAtLastCompaction < hysteresis) {
+    return unchanged(null);
+  }
+  final split = recorded.length - policy.keepRecent;
+  if (split <= 1) return unchanged(null);
+  final rangeEstimate = estimatedTokens([
+    for (final entry in recorded.take(split)) entry.message,
+  ]);
+  if (rangeEstimate < hysteresis) return unchanged(null);
 
   final compacted = await compact(
     messages: recorded,
@@ -244,10 +271,11 @@ Future<TokenUsage?> _compactIfNeeded(
     windowTokens: policy.windowTokens,
     keepRecent: policy.keepRecent,
     triggerFraction: policy.triggerFraction,
+    triggerMessages: messages,
   );
   final event = compacted.event;
   final usage = compacted.usage;
-  if (event == null) return usage;
+  if (event == null) return unchanged(usage);
 
   try {
     await d.journal.appendCompaction(
@@ -260,7 +288,7 @@ Future<TokenUsage?> _compactIfNeeded(
   } catch (_) {
     // Invariant 5: an unrecorded compaction is not used, so a resume rebuilds
     // the complete transcript instead of a summary no record refers to.
-    return usage;
+    return unchanged(usage);
   }
 
   recorded
@@ -270,7 +298,7 @@ Future<TokenUsage?> _compactIfNeeded(
   messages
     ..clear()
     ..addAll(rebuilt);
-  return usage;
+  return (usage: usage, tokensAtLastCompaction: estimatedTokens(messages));
 }
 
 /// The budget the loop must honor for [run]: the ledger's remaining budget when

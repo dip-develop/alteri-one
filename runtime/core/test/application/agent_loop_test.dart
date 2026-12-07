@@ -1263,13 +1263,18 @@ void main() {
     test('a compaction charges its summary tokens', () async {
       final journal = FakeJournal();
       final transcript = FakeTranscriptStore();
-      final run = fakeRun(maxSteps: 6, tools: {'ext__read'});
+      // The summary's 100 tokens exhaust the per-run token budget (100), so
+      // the run stops at the next step only if they were charged.
+      final run = fakeRun(
+        maxSteps: 8,
+        tools: {'ext__read'},
+        budget: Budget(8, 100, const Duration(seconds: 30), 2_048),
+      );
       final tool = FakeTool(fakeSpec('read'), output: 'x' * 400);
       final daily = DailySpendLedger(limit: 1000);
       var mainCalls = 0;
       final llm = FakeLlm((call, messages) {
-        final isSummary = _isSummaryRequest(messages);
-        if (isSummary) {
+        if (_isSummaryRequest(messages)) {
           return Turn(
             'summary',
             Message.assistant('summary'),
@@ -1278,7 +1283,7 @@ void main() {
           );
         }
         mainCalls++;
-        if (mainCalls <= 2) {
+        if (mainCalls <= 3) {
           return _toolTurn([_call('c$mainCalls', 'ext__read')]);
         }
         return _finalTurn('done');
@@ -1298,10 +1303,10 @@ void main() {
         ),
       );
 
-      expect(result, isA<RunCompleted>());
+      expect(result, isA<RunBudgetExceeded>());
       expect(await journal.compactionsForRun(run.id), hasLength(1));
-      // The summary call's usage follows the same daily-spend path as a main
-      // turn.
+      // The summary call's usage follows the same budget and daily-spend paths
+      // as a main turn.
       expect(daily.spentToday, 100);
     });
 
@@ -1345,6 +1350,46 @@ void main() {
       // The step after the failed write sent the uncompacted context.
       expect(llm.requests.last.map((m) => m.text), ['hello', '', '', '', '']);
       expect(llm.requests.last.map((m) => m.text), isNot(contains('SUM')));
+    });
+
+    test('hysteresis bounds the compaction records of a long tool run', () async {
+      final journal = FakeJournal();
+      final transcript = FakeTranscriptStore();
+      final run = fakeRun(maxSteps: 20, tools: {'ext__read'});
+      final tool = FakeTool(fakeSpec('read'), output: 'x' * 400);
+      var mainCalls = 0;
+      final llm = FakeLlm((call, messages) {
+        if (_isSummaryRequest(messages)) return _finalTurn('summary');
+        mainCalls++;
+        if (mainCalls <= 10) {
+          return _toolTurn([_call('c$mainCalls', 'ext__read')]);
+        }
+        return _finalTurn('done');
+      });
+
+      final result = await runAgent(
+        run,
+        _deps(
+          llm: llm,
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+          // A large base context puts the compacted estimate near the trigger,
+          // so per-step growth is small relative to the window.
+          context: FakeContext([Message.user('x' * 5200)]),
+          compaction: CompactionPolicy(2100, compactionFraction, 4),
+          transcript: TranscriptRecorder(transcript, run.id),
+        ),
+      );
+
+      expect(result, isA<RunCompleted>());
+      final records = await journal.compactionsForRun(run.id);
+      expect(records, isNotEmpty, reason: 'it still compacts at least once');
+      expect(
+        records.length,
+        4,
+        reason: 'the growth hysteresis keeps it well under one per step',
+      );
     });
 
     test('does not compact outside task mode', () async {

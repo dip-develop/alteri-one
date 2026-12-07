@@ -1973,6 +1973,48 @@ void main() {
       expect(texts(await svc.rebuildContext(run)), texts(rebuilt));
     });
 
+    test('an inverted compaction record is treated as corrupt', () async {
+      final journal = FakeJournal();
+      final transcript = FakeTranscriptStore();
+      final run = fakeRun();
+      for (var seq = 1; seq <= 4; seq++) {
+        await transcript.appendTranscript(
+          run.id,
+          Message.assistant('entry $seq'),
+          taints: const {},
+        );
+      }
+      await journal.appendCompaction(
+        runId: run.id,
+        fromSeq: 4,
+        toSeq: 2,
+        summary: 'inverted',
+        taints: const {},
+      );
+      final svc = service(
+        deps: factory(
+          llm: FakeLlm((call, messages) => _finalTurn('ok')),
+          journal: journal,
+          transcript: transcript,
+        ),
+        factory: (id) => RunBloc(runId: id),
+      );
+
+      final rebuilt = await svc.rebuildContext(run);
+      final base = await const PromptContextBuilder().build(run);
+      // The full transcript, with no summary and no duplicated overlap.
+      expect(
+        [for (final message in rebuilt) message.text],
+        [
+          for (final message in base) message.text,
+          'entry 1',
+          'entry 2',
+          'entry 3',
+          'entry 4',
+        ],
+      );
+    });
+
     test(
       'resume preserves entries before the compaction record fromSeq',
       () async {

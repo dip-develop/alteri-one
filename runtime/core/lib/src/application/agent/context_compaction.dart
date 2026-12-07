@@ -27,6 +27,13 @@ const int summaryMaxOutputTokens = 1024;
 /// How many recent transcript entries compaction keeps verbatim (ADR-0031).
 const int compactionKeepRecent = 4;
 
+/// The fraction of the context window used as hysteresis (section 15.7).
+///
+/// After a compaction, another runs only when the estimate has grown by at
+/// least this fraction of the window, and only when the eligible range is at
+/// least this large, so a summary is worth producing.
+const double compactionHysteresisFraction = 0.10;
+
 /// The longest tool-result snippet the extractive summary keeps.
 const int _summarySnippetChars = 120;
 
@@ -51,10 +58,10 @@ final class CompactionPolicy(
 /// Carrying the covered range on the summary is what lets a later compaction
 /// extend the coverage instead of summarizing only the summary (ADR-0031).
 final class CompactionEntry(
-  /// The message the context carries for this item.
+  /// The item's message.
   final Message message,
 
-  /// The untrusted labels active for this item.
+  /// The item's taint labels.
   final Set<UntrustedSource> taints,
 
   /// First transcript `seq` this item covers.
@@ -216,7 +223,6 @@ final class CompactionResult(
   /// made or the provider reported none.
   final TokenUsage? usage,
 ) {
-  /// The messages the loop sends next.
   List<Message> get messages => [for (final entry in entries) entry.message];
 }
 
@@ -235,6 +241,10 @@ final class CompactionResult(
 /// summary failure never fails the run (ADR-0031). The returned [TokenUsage]
 /// is the summary call's usage, for the loop to charge.
 ///
+/// [triggerMessages] is the full in-memory context for the trigger estimate;
+/// the loop passes it because the fixed seed also counts toward the window.
+/// It defaults to the messages of [messages].
+///
 /// The returned [CompactionEvent] carries exactly the union of the taint labels
 /// of the summarized range, and the caller applies that union to the summary
 /// entry it records, so a later compaction or policy decision still sees the
@@ -247,9 +257,10 @@ Future<CompactionResult> compact({
   required int windowTokens,
   int keepRecent = 4,
   double triggerFraction = compactionFraction,
+  List<Message>? triggerMessages,
 }) async {
   if (!compactionTriggered(
-    [for (final entry in messages) entry.message],
+    triggerMessages ?? [for (final entry in messages) entry.message],
     windowTokens,
     triggerFraction,
   )) {

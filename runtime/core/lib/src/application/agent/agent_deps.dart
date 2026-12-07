@@ -289,9 +289,10 @@ final class AgentDepsFactory {
     }
     final last = records.last;
     final maxSeq = entries.isEmpty ? 0 : entries.last.seq;
-    if (last.toSeq > maxSeq) {
-      // Corrupt record: it references transcript positions that do not exist,
-      // so the full transcript is the only safe rebuild.
+    // A record whose fromSeq is not a real transcript position, whose range is
+    // inverted, or whose toSeq is past the stored transcript is corrupt: the
+    // full transcript is the only safe rebuild.
+    if (last.fromSeq < 1 || last.fromSeq > last.toSeq || last.toSeq > maxSeq) {
       return ResumedState(base, [
         for (final entry in entries) CompactionEntry.recorded(entry),
       ]);

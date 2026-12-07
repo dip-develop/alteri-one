@@ -212,6 +212,49 @@ void main() {
       expect(long.length, lessThan(400));
     });
 
+    test('a second merge keeps the earlier summary taints', () async {
+      final llm = _ScriptedLlm('summary');
+      final transcript = [
+        _item(1, Message.user('one' * 200), taints: {UntrustedSource('alpha')}),
+        _item(2, Message.user('two' * 200)),
+        _item(3, Message.user('three' * 200)),
+        _item(4, Message.user('four' * 200)),
+        _item(5, Message.user('five' * 200), taints: {UntrustedSource('beta')}),
+        _item(6, Message.user('six' * 200)),
+      ];
+
+      final first = await compact(
+        messages: transcript,
+        llm: llm,
+        windowTokens: 100,
+        keepRecent: 2,
+      );
+      expect(first.event!.taints.map((t) => t.value), ['alpha']);
+
+      final second = await compact(
+        messages: [
+          ...first.entries,
+          _item(7, Message.user('seven' * 200)),
+          _item(8, Message.user('eight' * 200)),
+        ],
+        llm: llm,
+        windowTokens: 100,
+        keepRecent: 2,
+      );
+
+      expect(second.event, isNotNull);
+      // The second range contains the first summary, so its taint union must
+      // keep the earlier label as well as the newer one.
+      expect(
+        second.event!.taints.map((t) => t.value),
+        unorderedEquals(['alpha', 'beta']),
+      );
+      expect(
+        second.entries.first.taints.map((t) => t.value),
+        unorderedEquals(['alpha', 'beta']),
+      );
+    });
+
     test(
       'does not re-summarize when only the previous summary is eligible',
       () async {
