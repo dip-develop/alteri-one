@@ -141,7 +141,7 @@ final class Budget(
 }
 ```
 
-The effective budget of a run is the profile's `budget` (default `Budget.standard()`). `Budget.task()` is intended for task mode but is not wired: the daemon uses the profile budget for every mode. The 200-step and 8-hour limits are post-MVP unless a profile configures `max_steps` and `max_seconds`. In the YAML the wall clock is `max_seconds`; it maps to `Budget.maxDuration`.
+The effective budget of a run is the profile's `budget`. A `task` run whose profile has no explicit `budget` block uses `Budget.task()`; an explicit block wins. `chat` and `resident` runs keep the profile budget, defaulting to `Budget.standard()`, and `max_tokens` still comes from the profile ([ADR-0049](../adr/0049-task-mode-default-budget.md)). In the YAML the wall clock is `max_seconds`; it maps to `Budget.maxDuration`.
 
 All four limits are enforced by the loop ([ADR-0032](../adr/0032-token-usage-budget.md)); `max_tokens` and the global daily limit are enforced once the provider reports `Turn.usage`. Budgets are set per run. A global daily spending limit is configured as well (section 14.3). Exceeding a budget moves the run to `budgetExceeded`.
 

@@ -1,6 +1,6 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1–B3 done; B4–B9 not started)
+- Status: In progress (B1–B4 done; B5–B9 not started)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
 - ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
 - Tracking issue: #218
@@ -8,9 +8,9 @@
 ## Goal
 
 Issue #218 records the features the M0–M9 plans list as in scope but deferred
-without being wired: context compaction, `Budget.task()`, dotprompt rendering,
-the provider decorator chain, durable trigger rejections, a per-run host for
-loaded extensions, and the call-time risk downgrade. Each batch either
+without being wired. B1–B4 are implemented; what remains is dotprompt rendering
+(B5, B6), `models.*` mapping and the provider decorator chain (B7a, B7b), the
+post-MVP ADRs (B8), and the call-time risk downgrade (B9). Each batch either
 implements its feature with a test covering the negative path or moves it to an
 explicit post-MVP decision with an ADR. Batches marked **needs owner approval**
 must not start until the owner agrees.
@@ -60,10 +60,13 @@ Done in [ADR-0048](../adr/0048-run-time-host-grant-resolution.md).
 
 ### B4 — Wire `Budget.task()` as the task-mode default
 
-**Needs owner approval; not started.** `Budget.task()` is dead code today:
-`profile_loader.dart` always uses `Budget.standard()`, and
-`docs/spec/domain.md:144` admits the task budget is not wired. Wiring it
-contradicts that spec line, so the owner decides first.
+Done in [ADR-0049](../adr/0049-task-mode-default-budget.md). The owner approved
+the change on 2026-12-07, which reverses the "not wired / post-MVP" statement in
+`docs/spec/domain.md` section 8.3 and `docs/spec/task-mode.md` section 29.5.
+
+- [x] Step 1: Record an absent `budget` block on `Profile` (`budgetConfigured`); `Profile.budget` keeps its parsed standard value. Tests: `runtime/core/test/application/config/profile_loader_test.dart`.
+- [x] Step 2: Select the budget by run mode in `RunRegistry`: a `task` run without a block gets `Budget.task()`, an explicit block wins, and `chat`/`resident` keep the profile budget. Tests: `runtime/core/test/infrastructure/daemon/run_registry_test.dart`.
+- [x] Step 3: Update `docs/spec/domain.md` section 8.3, `docs/spec/task-mode.md` section 29.5, and the M6 plan.
 
 ### B5 — Implement `packages/prompts` (dotprompt, T8/ADR-0017)
 
@@ -115,6 +118,8 @@ last record. B2 landed (PR #225): the bounded durable rejection store behind
 `TriggerRejectionStorePort`, seeded into the in-memory log on startup. B3 landed
 on `feat/218-b3-per-run-host`: every run publishes a host scope, and a loaded
 extension's host call is resolved from the call's run with the static
-owner-approved grant and the run's confinement (ADR-0048). B4–B9 are not
-started. What landed, what was postponed, and any decision that changed is
+owner-approved grant and the run's confinement (ADR-0048). B4 landed: a task run
+whose profile has no `budget` block defaults to `Budget.task()`, an explicit
+block wins, and `chat`/`resident` keep the profile budget (ADR-0049). B5–B9 are
+not started. What landed, what was postponed, and any decision that changed is
 recorded here as each batch closes.

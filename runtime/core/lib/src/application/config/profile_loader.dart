@@ -120,6 +120,7 @@ final class ProfileLoader {
     _mapToolRisks(config.toolRisks),
     _mapMemory(config.memory),
     _mapTaskConfig(config, json),
+    config.budget != null,
   );
 
   TaskConfig? _mapTaskConfig(ProfileConfig config, Map<String, Object?> json) {
@@ -181,6 +182,9 @@ final class ProfileLoader {
   }
 
   Budget _mapBudget(BudgetConfig? config) {
+    // An absent block keeps the standard values in the profile; the run
+    // registry substitutes Budget.task() for a task run whose profile did not
+    // configure one (docs/spec/domain.md, section 8.3; ADR-0049).
     final defaults = Budget.standard();
     if (config == null) return defaults;
 

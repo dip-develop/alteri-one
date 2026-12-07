@@ -31,8 +31,13 @@ final class Profile {
   /// profile by mutating the list it passed in.
   final List<String> tools;
 
-  /// The budget of a run started from this profile.
+  /// The parsed `budget` block; a task run substitutes `Budget.task()` when
+  /// [budgetConfigured] is false (docs/spec/domain.md, section 8.3).
   final Budget budget;
+
+  /// Whether the profile's YAML set a `budget` block; a task run without one
+  /// uses `Budget.task()` (ADR-0049).
+  final bool budgetConfigured;
 
   /// The decision for each risk, in the profile (section 14.5). A risk without
   /// a rule is denied by [PolicyGate].
@@ -68,7 +73,9 @@ final class Profile {
   /// Creates the profile.
   ///
   /// Copies [tools] into an unmodifiable view and both maps into unmodifiable
-  /// copies, matching how `Run` exposes its taint labels.
+  /// copies, matching how `Run` exposes its taint labels. A profile built in
+  /// code passes [budget] explicitly, so [budgetConfigured] defaults to `true`;
+  /// only the YAML loader marks an absent `budget` block.
   new(
     this.id,
     this.model,
@@ -79,6 +86,7 @@ final class Profile {
     Map<String, Risk> toolRisks, [
     this.memory = MemoryRights.propose,
     this.taskConfig,
+    this.budgetConfigured = true,
   ]) : tools = List.unmodifiable(tools),
        riskRules = Map.unmodifiable(riskRules),
        toolRisks = Map.unmodifiable(toolRisks);
