@@ -21,6 +21,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 ## 29.1 Workspace
 
 - A workspace is a root directory and a list of allowed paths inside it. They are set at launch or in the profile and become `RunCapabilities.fsRoots` (section 8.2).
+- Every run publishes a host scope for its duration, whether or not it has a workspace (ADR-0048). The root may be absent, as in a chat run. A loaded extension in a run without a workspace keeps its static owner-approved grant and gets no file-system root, so an operation that reaches the file system answers `invalid_path`; the run can narrow a static `host.fs` grant but never widen it.
 - Every path is normalized and resolved through symbolic links. A path that leaves the root is rejected. This protects against `..` and against symlinks that point outside.
 - Tools of the `workspace` extension (`alteri_one_ext_workspace`):
 
@@ -45,6 +46,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 ## 29.2 Checkpoints
 
 - Before every action with risk `write` or higher, a checkpoint is created. It records the affected files: their hashes and their contents as artifacts (section 15.6).
+- A loaded extension's host effects are journalled and checkpointed under the run that called it, so they appear in the changed-file list and the run's checkpoints like a built-in workspace tool (ADR-0048).
 - The checkpoint is written to the journal before the action. It also records the position in the transcript, so that resuming continues from the right point.
 - The owner performs the rollback: `alterione runs restore <id> <checkpoint>` or the API with confirmation. The model cannot start a rollback. A rollback is also written to the journal.
 - Files above the size threshold are not restored (section 15.6). The owner sees this in the checkpoint list.

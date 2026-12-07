@@ -21,6 +21,8 @@ import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:alteri_one_extension_signing/alteri_one_extension_signing.dart';
 import 'package:test/test.dart';
 
+import '../../application/agent_fakes.dart';
+
 /// A module that greets, echoes `call` as `call.result`, can emit one
 /// observation `event` on demand, and closes on `exit`.
 const _echoModule = r'''
@@ -120,9 +122,9 @@ void main(List<String> args, SendPort host) {
 
 /// A module that, on a `call` frame, sends a `host.request` to the host and
 /// replies to the original call with the host's `host.result`/`host.error`
-/// payload, so the test can assert the round-trip through the attached
-/// [HostCallPort] (ADR-0030). The op and args come from the call's tool and
-/// input.
+/// payload, so the test can assert the round-trip through the run's host
+/// (ADR-0030, ADR-0048). The op and args come from the call's tool and input;
+/// the request and reply reuse the call id so concurrent calls stay correlated.
 const _hostCallModule = r'''
 import 'dart:isolate';
 
@@ -135,20 +137,20 @@ void main(List<String> args, SendPort host) {
       case 'call':
         host.send(<String, Object?>{
           'kind': 'host.request',
-          'id': 'h1',
+          'id': message['id'],
           'op': message['tool'],
           'args': message['input'],
         });
       case 'host.result':
         host.send(<String, Object?>{
           'kind': 'call.result',
-          'id': 'c0',
+          'id': message['id'],
           'output': <String, Object?>{'ok': message['result']},
         });
       case 'host.error':
         host.send(<String, Object?>{
           'kind': 'call.result',
-          'id': 'c0',
+          'id': message['id'],
           'output': <String, Object?>{'err': message['code']},
         });
     }
@@ -206,13 +208,14 @@ Future<File> _writeModule(String source) async {
 
 /// A [ManifestVerifier] that accepts every module and returns a fixed manifest.
 final class _AcceptingVerifier implements ManifestVerifier {
-  new({this.observes = const <String>[]});
+  new({this.id = 'test', this.observes = const <String>[]});
 
+  final String id;
   final List<String> observes;
 
   @override
   Future<ExtensionManifest> verify(Uri module) async => ExtensionManifest(
-    id: 'test',
+    id: id,
     version: '1.0.0',
     contract: '0.3.0',
     sdk: '3.14.0',
@@ -245,6 +248,101 @@ final class _GrantingApprovals implements ApprovalReader {
     _granted,
     const <String>{},
   );
+}
+
+/// A [HostApiFactory] that records each build and returns a `dart:io`-backed
+/// host rooted at [root], so a test can assert which run and grant served a
+/// request and whether a replaced host was closed.
+final class _RecordingHostFactory implements HostApiFactory {
+  new(this.root);
+
+  final String? root;
+  final List<({String id, Set<String> granted})> builds = [];
+  final List<_CloseProbe> probes = [];
+
+  @override
+  HostApi build(String extensionId, EffectiveApproval approval) {
+    builds.add((id: extensionId, granted: approval.permissions.granted));
+    final probe = _CloseProbe();
+    probes.add(probe);
+    return DaemonHostApiFactory(
+      root: root,
+      secrets: const FailClosedSecretStore(),
+      net: const FailClosedHostNet(),
+      memory: const FailClosedMemoryPort(),
+      journal: FakeJournal(),
+      http: probe,
+    ).build(extensionId, approval);
+  }
+}
+
+/// A [HostHttpClient] that only records [closeAll], so a test can observe a
+/// cached host being closed when its scope changes.
+final class _CloseProbe implements HostHttpClient {
+  int closeAllCount = 0;
+
+  @override
+  Future<({HostHttpHandle handle, HostHttpResponse response})> request(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    List<int>? body,
+    bool stream = false,
+  }) => Future.error(const InvalidRequestException('no http configured'));
+
+  @override
+  Future<HostHttpRead> readBody(
+    HostHttpHandle handle, {
+    int maxBytes = 65536,
+  }) => Future.error(const InvalidRequestException('no http configured'));
+
+  @override
+  Future<void> close(HostHttpHandle handle) =>
+      Future.error(const InvalidRequestException('no http configured'));
+
+  @override
+  void closeAll() => closeAllCount++;
+}
+
+RunHostScope _scope({
+  required HostApiFactory factory,
+  String? root,
+  String runId = 'run-0',
+}) => RunHostScope(
+  runId: RunId(runId),
+  root: root,
+  factory: factory,
+  builtInExtensionId: 'workspace',
+  builtInApproval: workspaceHostApproval(
+    root: root ?? '/repo',
+    shellAllowlist: const <List<String>>[],
+  ),
+);
+
+Future<Object?> _callInScope(
+  LoadedExtension loaded,
+  RunHostScope scope,
+  String tool, [
+  Map<String, Object?> input = const {},
+]) => RunHostScope.run(
+  scope: scope,
+  body: () => loaded.call(tool, input, CancelToken()),
+);
+
+Future<LoadedExtension> _spawnHost(File module, {String id = 'test'}) async {
+  final transport = IsolateExtensionTransport(
+    verifier: _AcceptingVerifier(id: id),
+  );
+  return await transport.spawn(
+    uri: module.uri,
+    handshakeTimeout: const Duration(seconds: 5),
+  );
+}
+
+Future<Directory> _tempDir(String label) async {
+  final dir = await Directory.systemTemp.createTemp('host_scope_$label');
+  addTearDown(() => dir.delete(recursive: true));
+  return dir;
 }
 
 void main() {
@@ -498,99 +596,328 @@ void main() {
   });
 
   group('IsolateExtensionTransport host channel', () {
-    test('an attached grant alone does not serve a host.request', () async {
+    test("a host.request inside a run is served by that run's host", () async {
+      final dir = await _tempDir('in_run');
+      File('${dir.path}/a.txt').writeAsStringSync('hello');
       final module = await _writeModule(_hostCallModule);
-      final transport = IsolateExtensionTransport(
-        verifier: _AcceptingVerifier(),
+      final loaded = await _spawnHost(module);
+      final factory = _RecordingHostFactory(dir.path);
+      loaded.attachHostGrant({'host.fs:${dir.path}'});
+
+      final output = await _callInScope(
+        loaded,
+        _scope(root: dir.path, factory: factory),
+        'read',
+        {'path': '${dir.path}/a.txt'},
       );
-      final loaded = await transport.spawn(
-        uri: module.uri,
-        handshakeTimeout: const Duration(seconds: 5),
-      );
-      loaded.attachHostGrant(const {'host.fs:/data'});
+
+      expect(output, {'ok': 'hello'});
+      expect(factory.builds, hasLength(1));
+      expect(factory.builds.single.id, 'test');
+      expect(factory.builds.single.granted, {'host.fs:${dir.path}'});
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('a host.request outside any call answers forbidden', () async {
+      final module = await _writeModule(_hostCallModule);
+      final loaded = await _spawnHost(module);
+      final factory = _RecordingHostFactory('/repo');
+      loaded.attachHostGrant(const {'host.fs:/repo'});
 
       final output = await loaded.call('read', {
-        'path': '/data/a.txt',
+        'path': '/repo/a',
       }, CancelToken());
+
       expect(output, {'err': 'forbidden'});
+      expect(factory.builds, isEmpty);
 
       await loaded.kill();
       await module.parent.delete(recursive: true);
     });
 
-    test('a denied host-call is answered host.error forbidden', () async {
+    test('a host.request after the run ended answers forbidden', () async {
+      final dir = await _tempDir('after_run');
+      File('${dir.path}/a.txt').writeAsStringSync('hello');
       final module = await _writeModule(_hostCallModule);
-      final transport = IsolateExtensionTransport(
-        verifier: _AcceptingVerifier(),
-      );
-      final loaded = await transport.spawn(
-        uri: module.uri,
-        handshakeTimeout: const Duration(seconds: 5),
-      );
-      loaded.attachHostGrant(const {'host.fs:/data'});
+      final loaded = await _spawnHost(module);
+      final factory = _RecordingHostFactory(dir.path);
+      loaded.attachHostGrant({'host.fs:${dir.path}'});
 
-      final output = await loaded.call('boom', const {}, CancelToken());
+      final inside = await _callInScope(
+        loaded,
+        _scope(root: dir.path, factory: factory),
+        'read',
+        {'path': '${dir.path}/a.txt'},
+      );
+      expect(inside, {'ok': 'hello'});
+      expect(factory.builds, hasLength(1));
+
+      final after = await loaded.call('read', {'path': 'a.txt'}, CancelToken());
+      expect(after, {'err': 'forbidden'});
+      expect(factory.builds, hasLength(1));
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('no grant attached answers forbidden', () async {
+      final module = await _writeModule(_hostCallModule);
+      final loaded = await _spawnHost(module);
+      final factory = _RecordingHostFactory('/repo');
+
+      final output = await _callInScope(
+        loaded,
+        _scope(root: '/repo', factory: factory),
+        'read',
+        {'path': '/repo/a'},
+      );
+
       expect(output, {'err': 'forbidden'});
+      expect(factory.builds, isEmpty);
 
       await loaded.kill();
       await module.parent.delete(recursive: true);
     });
 
     test(
-      'an unknown op stays fail-closed without per-run resolution',
+      'a loaded extension never receives the run\'s built-in workspace grant',
       () async {
         final module = await _writeModule(_hostCallModule);
-        final transport = IsolateExtensionTransport(
-          verifier: _AcceptingVerifier(),
+        final loaded = await _spawnHost(module);
+        final factory = _RecordingHostFactory('/repo');
+        loaded.attachHostGrant(const <String>{});
+        final scope = RunHostScope(
+          runId: RunId('run-0'),
+          root: '/repo',
+          factory: factory,
+          builtInExtensionId: 'workspace',
+          builtInApproval: workspaceHostApproval(
+            root: '/repo',
+            shellAllowlist: const [
+              ['echo'],
+            ],
+          ),
         );
-        final loaded = await transport.spawn(
-          uri: module.uri,
-          handshakeTimeout: const Duration(seconds: 5),
-        );
-        loaded.attachHostGrant(const {'host.fs:/data'});
 
-        final output = await loaded.call('bogus', const {}, CancelToken());
+        final output = await _callInScope(loaded, scope, 'read', {
+          'path': '/repo/a.txt',
+        });
+
         expect(output, {'err': 'forbidden'});
+        expect(factory.builds, hasLength(1));
+        expect(factory.builds.single.id, 'test');
+        expect(factory.builds.single.granted, isEmpty);
+        expect(
+          factory.builds.map((build) => build.id),
+          isNot(contains('workspace')),
+        );
 
         await loaded.kill();
         await module.parent.delete(recursive: true);
       },
     );
+
+    test('a host.request is not served across runs', () async {
+      final a = await _tempDir('a');
+      final b = await _tempDir('b');
+      File('${a.path}/f.txt').writeAsStringSync('A');
+      File('${b.path}/f.txt').writeAsStringSync('B');
+      final module = await _writeModule(_hostCallModule);
+      final loaded = await _spawnHost(module);
+      loaded.attachHostGrant({'host.fs:${a.path}', 'host.fs:${b.path}'});
+      final factoryA = _RecordingHostFactory(a.path);
+      final factoryB = _RecordingHostFactory(b.path);
+
+      final callA = _callInScope(
+        loaded,
+        _scope(root: a.path, factory: factoryA),
+        'read',
+        {'path': '${a.path}/f.txt'},
+      );
+      final callB = _callInScope(
+        loaded,
+        _scope(root: b.path, factory: factoryB),
+        'read',
+        {'path': '${b.path}/f.txt'},
+      );
+      final concurrent = await Future.wait([callA, callB]);
+      // Two scopes are open with a call in flight: neither is attributable.
+      expect(concurrent, [
+        {'err': 'forbidden'},
+        {'err': 'forbidden'},
+      ]);
+      expect(factoryA.builds, isEmpty);
+      expect(factoryB.builds, isEmpty);
+
+      final after = await loaded.call('read', {'path': 'f.txt'}, CancelToken());
+      expect(after, {'err': 'forbidden'});
+
+      final single = await _callInScope(
+        loaded,
+        _scope(root: b.path, factory: factoryB),
+        'read',
+        {'path': '${b.path}/f.txt'},
+      );
+      expect(single, {'ok': 'B'});
+      expect(factoryB.builds, hasLength(1));
+      expect(factoryB.builds.single.granted, {
+        'host.fs:${a.path}',
+        'host.fs:${b.path}',
+      });
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('two loaded extensions each reach their own host', () async {
+      final a = await _tempDir('alpha');
+      final b = await _tempDir('beta');
+      File('${a.path}/f.txt').writeAsStringSync('A');
+      File('${b.path}/f.txt').writeAsStringSync('B');
+      final module = await _writeModule(_hostCallModule);
+      final alpha = await _spawnHost(module, id: 'alpha');
+      final beta = await _spawnHost(module, id: 'beta');
+      alpha.attachHostGrant({'host.fs:${a.path}'});
+      beta.attachHostGrant(const <String>{});
+      final factoryA = _RecordingHostFactory(a.path);
+      final factoryB = _RecordingHostFactory(b.path);
+
+      final alphaResult = await _callInScope(
+        alpha,
+        _scope(root: a.path, factory: factoryA),
+        'read',
+        {'path': '${a.path}/f.txt'},
+      );
+      final betaResult = await _callInScope(
+        beta,
+        _scope(root: b.path, factory: factoryB),
+        'read',
+        {'path': '${b.path}/f.txt'},
+      );
+
+      expect(alphaResult, {'ok': 'A'});
+      expect(betaResult, {'err': 'forbidden'});
+      expect(factoryA.builds.single.id, 'alpha');
+      expect(factoryA.builds.single.granted, {'host.fs:${a.path}'});
+      expect(factoryB.builds.single.id, 'beta');
+      expect(factoryB.builds.single.granted, isEmpty);
+
+      await alpha.kill();
+      await beta.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('a resumed run (same run id, new scope) rebuilds the host and closes '
+        'the old one', () async {
+      final dir = await _tempDir('resume');
+      File('${dir.path}/a.txt').writeAsStringSync('hello');
+      final module = await _writeModule(_hostCallModule);
+      final loaded = await _spawnHost(module);
+      final factory = _RecordingHostFactory(dir.path);
+      loaded.attachHostGrant({'host.fs:${dir.path}'});
+
+      final first = await _callInScope(
+        loaded,
+        _scope(root: dir.path, factory: factory),
+        'read',
+        {'path': '${dir.path}/a.txt'},
+      );
+      final second = await _callInScope(
+        loaded,
+        _scope(root: dir.path, factory: factory),
+        'read',
+        {'path': '${dir.path}/a.txt'},
+      );
+
+      expect(first, {'ok': 'hello'});
+      expect(second, {'ok': 'hello'});
+      expect(factory.builds, hasLength(2));
+      expect(factory.probes[0].closeAllCount, 1);
+      expect(factory.probes[1].closeAllCount, 0);
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
 
     test(
-      'a path escape stays fail-closed without per-run resolution',
+      'a chat run (no root) serves the static grant with no filesystem root',
       () async {
         final module = await _writeModule(_hostCallModule);
-        final transport = IsolateExtensionTransport(
-          verifier: _AcceptingVerifier(),
-        );
-        final loaded = await transport.spawn(
-          uri: module.uri,
-          handshakeTimeout: const Duration(seconds: 5),
-        );
-        loaded.attachHostGrant(const {'host.fs:/data'});
+        final loaded = await _spawnHost(module);
+        final factory = _RecordingHostFactory(null);
+        loaded.attachHostGrant(const {'host.fs:/etc'});
 
-        final output = await loaded.call('escape', const {}, CancelToken());
-        expect(output, {'err': 'forbidden'});
+        final output = await _callInScope(
+          loaded,
+          _scope(factory: factory),
+          'read',
+          {'path': '/etc/x'},
+        );
+
+        expect(output, {'err': 'invalid_path'});
+        expect(factory.builds.single.id, 'test');
+        expect(factory.builds.single.granted, {'host.fs:/etc'});
 
         await loaded.kill();
         await module.parent.delete(recursive: true);
       },
     );
 
-    test('an unattached grant answers forbidden (fail-closed)', () async {
+    test('a denied filesystem path is answered forbidden', () async {
+      final dir = await _tempDir('denied');
       final module = await _writeModule(_hostCallModule);
-      final transport = IsolateExtensionTransport(
-        verifier: _AcceptingVerifier(),
-      );
-      final loaded = await transport.spawn(
-        uri: module.uri,
-        handshakeTimeout: const Duration(seconds: 5),
-      );
-      // No attachHostGrant: the default is fail-closed.
+      final loaded = await _spawnHost(module);
+      final factory = _RecordingHostFactory(dir.path);
+      loaded.attachHostGrant({'host.fs:${dir.path}'});
 
-      final output = await loaded.call('read', {'path': '/x'}, CancelToken());
+      final output = await _callInScope(
+        loaded,
+        _scope(root: dir.path, factory: factory),
+        'read',
+        {'path': '/elsewhere/x'},
+      );
+
       expect(output, {'err': 'forbidden'});
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('an unknown op is answered invalid_request', () async {
+      final dir = await _tempDir('unknown_op');
+      final module = await _writeModule(_hostCallModule);
+      final loaded = await _spawnHost(module);
+      final factory = _RecordingHostFactory(dir.path);
+      loaded.attachHostGrant({'host.fs:${dir.path}'});
+
+      final output = await _callInScope(
+        loaded,
+        _scope(root: dir.path, factory: factory),
+        'bogus',
+      );
+
+      expect(output, {'err': 'invalid_request'});
+
+      await loaded.kill();
+      await module.parent.delete(recursive: true);
+    });
+
+    test('a path escape is answered invalid_path', () async {
+      final module = await _writeModule(_hostCallModule);
+      final loaded = await _spawnHost(module);
+      final factory = _RecordingHostFactory('/repo');
+      loaded.attachHostGrant(const {'host.fs:/repo'});
+
+      final output = await _callInScope(
+        loaded,
+        _scope(root: '/repo', factory: factory),
+        'read',
+        {'path': '/repo/../etc/passwd'},
+      );
+
+      expect(output, {'err': 'invalid_path'});
 
       await loaded.kill();
       await module.parent.delete(recursive: true);
