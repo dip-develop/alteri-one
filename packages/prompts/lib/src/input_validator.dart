@@ -75,11 +75,16 @@ final class InputValidator {
     String path,
     List<String> errors,
   ) {
-    final properties =
-        (schema['properties'] as Map?)?.cast<String, Object?>() ??
-        const <String, Object?>{};
-    final required =
-        (schema['required'] as List?)?.cast<String>() ?? const <String>[];
+    final rawProperties = schema['properties'];
+    final properties = rawProperties is Map
+        ? rawProperties.map<String, Object?>(
+            (key, value) => MapEntry(key.toString(), value),
+          )
+        : const <String, Object?>{};
+    final rawRequired = schema['required'];
+    final required = rawRequired is List
+        ? rawRequired.whereType<String>()
+        : const <String>[];
 
     for (final name in required) {
       if (!value.containsKey(name)) {

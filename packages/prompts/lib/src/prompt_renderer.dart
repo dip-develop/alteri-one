@@ -36,6 +36,8 @@ final class RenderedMessage {
 /// because dotprompt 2.0.1 has no strict mode and renders a missing variable as
 /// an empty string (spike T8). Untrusted fragments arrive already wrapped by
 /// the caller; the renderer places them verbatim and never builds a delimiter.
+///
+/// Rendering is text-only: media and other non-text parts are dropped.
 final class PromptRenderer {
   /// Creates a renderer.
   const new([this._validator = const InputValidator()]);

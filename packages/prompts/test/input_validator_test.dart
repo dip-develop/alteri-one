@@ -99,6 +99,21 @@ void main() {
       expect(errors, contains("field 'context[0].source' is required"));
     });
 
+    test('ignores non-string required entries instead of throwing', () {
+      final errors = validator.validate(
+        input: const {},
+        schema: const {
+          'type': 'object',
+          'properties': {
+            'user_name': {'type': 'string'},
+          },
+          'required': ['user_name', 42],
+        },
+      );
+
+      expect(errors, contains("field 'user_name' is required"));
+    });
+
     test('never echoes the rejected value', () {
       final errors = validator.validate(
         input: const {'user_name': 'super-secret-token'},

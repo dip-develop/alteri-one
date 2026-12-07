@@ -116,5 +116,19 @@ Hello {{user_name}}.
 
       expect(messages.single.text, 'Hello Ada.');
     });
+
+    test('is text-only and drops non-text parts', () async {
+      final messages = await renderer.render(
+        PromptFile.parse('''
+---
+model: local
+---
+A{{media url="https://example.com/x.png"}}B
+'''),
+        const {},
+      );
+
+      expect(messages.single.text, 'AB');
+    });
   });
 }

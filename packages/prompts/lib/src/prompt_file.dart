@@ -23,7 +23,8 @@ final class PromptFile {
   /// Throws [PromptFormatException] for a missing or non-map frontmatter, an
   /// unsupported input schema, an empty template, or a linter violation.
   factory parse(String source) {
-    if (!source.trimLeft().startsWith('---')) {
+    final normalized = source.trimLeft();
+    if (!normalized.startsWith('---')) {
       throw const PromptFormatException(
         'missing frontmatter: a .prompt file must start with ---',
       );
@@ -31,7 +32,7 @@ final class PromptFile {
 
     final Prompt parsed;
     try {
-      parsed = Parser.parse(source);
+      parsed = Parser.parse(normalized);
     } on ParseException catch (error) {
       throw PromptFormatException('invalid frontmatter: ${error.message}');
     } on Object {

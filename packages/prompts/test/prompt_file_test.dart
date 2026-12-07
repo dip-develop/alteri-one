@@ -32,6 +32,15 @@ void main() {
       expect(file.template, contains('{{user_name}}'));
     });
 
+    test('parses a file that starts with a blank line', () {
+      final file = PromptFile.parse('\n$_valid');
+
+      expect(file.model, 'local');
+      expect((file.inputSchema['properties'] as Map)['user_name'], {
+        'type': 'string',
+      });
+    });
+
     test('accepts a prompt without a model or an input schema', () {
       final file = PromptFile.parse('''
 ---
@@ -102,6 +111,38 @@ input:
           - { type: string }
 ---
 Hello {{name}}.
+'''),
+        throwsA(isA<PromptFormatException>()),
+      );
+    });
+
+    test('rejects properties without an explicit object type', () {
+      expect(
+        () => PromptFile.parse('''
+---
+model: local
+input:
+  schema:
+    properties:
+      user_name: { type: string }
+---
+Hello {{user_name}}.
+'''),
+        throwsA(isA<PromptFormatException>()),
+      );
+    });
+
+    test('rejects items without an explicit array type', () {
+      expect(
+        () => PromptFile.parse('''
+---
+model: local
+input:
+  schema:
+    items:
+      type: string
+---
+Hello.
 '''),
         throwsA(isA<PromptFormatException>()),
       );
