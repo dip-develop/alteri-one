@@ -19,4 +19,4 @@ dependencies:
   http: ^1.6.0
 dev_dependencies:
   alteri_one_testkit: ^0.2.0
-  test: ^1.33.0
+  test: ^1.32.0

@@ -162,6 +162,8 @@ class ArchChecker {
         return false;
       case 'app':
         return dep == 'bloc' ||
+            dep == 'flutter_bloc' ||
+            dep == 'get_it' ||
             dep == 'injectable' ||
             dep == 'flutter' ||
             dep == 'material_ui';

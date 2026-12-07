@@ -3,26 +3,21 @@
 
 import 'package:material_ui/material_ui.dart';
 
-void main() {
-  // TODO(m10): the real client (ConnectionCubit, ChatBloc, ApprovalsBloc, ...)
-  // follows the milestones in docs/spec/roadmap.md. This placeholder only
-  // proves that the build works.
-  runApp(const AlteriOnePlaceholderApp());
-}
+import 'app.dart';
+import 'data/config_source.dart';
+import 'di/injection.dart';
+import 'domain/app_config.dart';
 
-/// Placeholder entry point until the real client is implemented (see M10).
-final class AlteriOnePlaceholderApp extends StatelessWidget {
-  /// Creates the placeholder application shell.
-  const new({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(
-      title: 'AlteriOne',
-      home: ColoredBox(
-        color: Color(0xFF101418),
-        child: Center(child: Text('AlteriOne')),
-      ),
-    );
-  }
+/// Loads the config, initializes the container, and runs the shell.
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final AppConfig config = await loadAppConfig();
+  configureApp(
+    environment: const String.fromEnvironment(
+      'ALTERIONE_ENV',
+      defaultValue: 'prod',
+    ),
+    config: config,
+  );
+  runApp(const AlteriOneApp());
 }
