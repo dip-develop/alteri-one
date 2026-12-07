@@ -171,7 +171,7 @@ provides:
 
 `id` must match `^[a-z][a-z0-9_]{0,31}$`, `entry` must be a Dart class name, and every permission must be one the host API checks. `provides` may carry `tools`, `triggers`, `channels`, `context`, `memory_backend`, and `skills`; the build compares `tools` and `memory_backend` against the record and fails on a mismatch, and takes `triggers`, `channels`, `context`, and `skills` from the declaration.
 
-The recording harness constructs `entry` and calls `register` on a context where `config(block)` throws and `workspaceRoot()` returns `null`, so `register` must be config-independent (section 11.5). A manifest therefore cannot describe per-configuration registrations: loaded-mode MCP and LSP stay unsupported (section 11.6).
+The recording harness constructs `entry` and calls `register` on a context where `config(block)` throws and `workspaceRoot()` returns `null`, so `register` must be config-independent (section 11.5). A manifest therefore cannot describe per-configuration registrations: loaded-mode MCP and LSP stay unsupported (section 11.6). A loaded extension's `workspaceRoot()` staying `null` is post-MVP ([ADR-0054](../adr/0054-loaded-workspace-root-post-mvp.md)).
 
 `--key-id <id>` is required as soon as the distribution has a `load: runtime` entry. The id selects the trust-anchor key and is part of the signed payload; `build-module` fails with exit 5 for a key id `<config>/trust.yaml` does not name, a revoked key, or a private key that does not match. `--install` is opt-in: after every module built and verified, the build copies `<id>.aot` and `<id>.aot.json` to `<data>/extensions`. It never creates `<config>/extensions/<id>.yaml`, which the owner writes to approve the extension; without `--install` the data directory is untouched.
 
@@ -179,7 +179,7 @@ A runtime module must be a workspace package: the build generates a module packa
 
 The `minimal` build contains only chat and no extensions. The `official` build ships the built-in `workspace`, `memory_hive`, `weather` (a reference example), `mcp`, and `lsp` ([ADR-0040](../adr/0040-official-build-contents.md)).
 
-`ExtensionContext` also exposes `workspaceRoot()` ([ADR-0035](../adr/0035-run-scoped-workspace-root-accessor.md)): it returns the current run's workspace root, or `null` outside a task run. The built-in context resolves it from the ambient `RunHostScope` (ADR-0030); the loaded context returns `null` (fail-closed). A built-in extension with a non-const constructor (for example `McpExtension`, `LspExtension`) is registered by the generated `bin/main.dart` without `const`.
+`ExtensionContext` also exposes `workspaceRoot()` ([ADR-0035](../adr/0035-run-scoped-workspace-root-accessor.md)): it returns the current run's workspace root, or `null` outside a task run. The built-in context resolves it from the ambient `RunHostScope` (ADR-0030); the loaded context returns `null` (fail-closed, post-MVP: [ADR-0054](../adr/0054-loaded-workspace-root-post-mvp.md)). A built-in extension with a non-const constructor (for example `McpExtension`, `LspExtension`) is registered by the generated `bin/main.dart` without `const`.
 
 `alterione doctor` reports the distribution check as `skipped` because the binary does not carry its build-time `distribution.yaml`, so the running daemon has nothing to compare against. Comparing the binary's contents with `distribution.yaml` and reporting a mismatch is not implemented.
 

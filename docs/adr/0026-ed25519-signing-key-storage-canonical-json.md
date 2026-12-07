@@ -1,6 +1,6 @@
 # 0026. Ed25519 signing, `0600` key storage, and canonical JSON
 
-- Status: Accepted
+- Status: Accepted; refined by 0052 (OS keyring is post-MVP)
 - Date: 2026-11-28
 
 ## Context
