@@ -261,10 +261,11 @@ final class AgentDepsFactory {
   /// transcript range it covers: the result is the base, the summary entry, and
   /// the entries outside `fromSeq`..`toSeq` (ADR-0031). Entries before
   /// `fromSeq` are not covered by the summary and are preserved. A record
-  /// whose `toSeq` is past the stored transcript is corrupt and is ignored, so
-  /// the full transcript is used instead. Replaying the same transcript twice
-  /// yields the same list, which is the determinism check section 29.3
-  /// requires.
+  /// whose `fromSeq` is below 1, whose `fromSeq` is greater than its `toSeq`,
+  /// or whose `toSeq` is greater than the transcript's last `seq` is corrupt
+  /// and is ignored, so the full transcript is used instead. Replaying the same
+  /// transcript twice yields the same list, which is the determinism check
+  /// section 29.3 requires.
   Future<List<Message>> resumedContext(Run run) async {
     final state = await resumedState(run);
     return [...state.base, for (final entry in state.recorded) entry.message];
