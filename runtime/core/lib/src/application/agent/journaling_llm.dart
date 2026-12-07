@@ -8,6 +8,7 @@ import '../../domain/invocation.dart';
 import '../../domain/messages.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/llm_port.dart';
+import 'llm_redaction.dart';
 
 /// An [LlmPort] that journals every model call of one run before it runs
 /// (docs/adr/0012-model-call-journaling.md).
@@ -21,20 +22,25 @@ import '../../domain/ports/llm_port.dart';
 /// often echo the prompt, so it is cut to [_maxErrorChars] characters
 /// (docs/adr/0012-model-call-journaling.md).
 ///
-/// There is no timeout: a provider that never returns hangs the run. Timeouts
-/// are open question Q11/Q14 territory and are not solved here.
+/// This decorator has no timeout of its own; the timed decorator around it
+/// bounds each call (docs/adr/0051-provider-decorator-chain.md). The configured
+/// secrets are redacted from the journaled error description too.
 final class JournalingLlm implements LlmPort {
   /// Wraps [inner] for [runId], journaling through [journal].
-  new(this._inner, this._journal, this._runId);
+  new(
+    this._inner,
+    this._journal,
+    this._runId, {
+    Iterable<String> redactionSecrets = const <String>[],
+  }) : _redactor = LlmRedactor(redactionSecrets);
 
-  /// The provider whose calls are journaled.
   final LlmPort _inner;
 
-  /// The journal that receives the start and outcome records.
   final JournalPort _journal;
 
-  /// The run the calls belong to.
   final RunId _runId;
+
+  final LlmRedactor _redactor;
 
   /// The longest provider-error description written to the journal.
   ///
@@ -46,11 +52,12 @@ final class JournalingLlm implements LlmPort {
   /// A bounded, marked description of [error] for the failure record.
   ///
   /// The description starts with the runtime type, which keeps bare errors
-  /// distinguishable, and keeps at most [_maxErrorChars] characters of the
-  /// message. Only this journal string is cut; [error] itself is rethrown
-  /// unchanged.
-  static String _describeError(Object error) {
-    final description = '${error.runtimeType}: $error';
+  /// distinguishable, redacts the configured secrets, and keeps at most
+  /// [_maxErrorChars] characters of the message. Only this journal string is
+  /// cut; [error] itself is rethrown unchanged (the outer redacting decorator
+  /// cleans it).
+  String _describeError(Object error) {
+    final description = _redactor.redact('${error.runtimeType}: $error');
     if (description.length <= _maxErrorChars) {
       return description;
     }

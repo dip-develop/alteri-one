@@ -15,6 +15,7 @@ import 'context_builder.dart';
 import 'context_compaction.dart';
 import 'daily_spend_ledger.dart';
 import 'journaling_llm.dart';
+import 'llm_decorators.dart';
 import 'subtask_spawn_tool.dart';
 import 'tool_set.dart';
 import 'transcript_recorder.dart';
@@ -117,10 +118,12 @@ final class AgentDeps(
 ///
 /// [LlmPort.complete] carries no [RunId], so the journaling decorator cannot be
 /// applied per call. The factory holds the raw provider and the collaborators
-/// in the same order as [AgentDeps], and wraps the provider in [JournalingLlm]
-/// for each run in [forRun]. It is the intended production path; constructing
-/// [AgentDeps] directly or resolving [LlmPort] from the container still
-/// bypasses the decorator, and enforcing that is deferred.
+/// in the same order as [AgentDeps], and wraps the provider for each run in
+/// [forRun]. The order is fixed by [forRun]: redaction outside retries, retries
+/// outside journaling, and the timeout innermost
+/// (docs/adr/0051-provider-decorator-chain.md). It is the intended production
+/// path; constructing [AgentDeps] directly or resolving [LlmPort] from the
+/// container still bypasses the decorators, and enforcing that is deferred.
 ///
 /// The journal is shared, not copied: the decorator and the tool path use the
 /// same instance, so both share one `seq` counter.
@@ -138,6 +141,9 @@ final class AgentDepsFactory {
     this._transcript, {
     this.daily,
     this.contextWindowTokens,
+    this.callTimeout,
+    this.retryAttempts = 0,
+    this.redactionSecrets = const <String>[],
   });
 
   /// The undecorated model provider.
@@ -175,6 +181,21 @@ final class AgentDepsFactory {
   /// A null window means every run compacts nothing: the loop makes no summary
   /// call and writes no compaction record.
   final int? contextWindowTokens;
+
+  /// The configured per-call timeout, or `null` when no [TimedLlm] is applied.
+  ///
+  /// `null` is the no-`models`-block default: the provider's own transport
+  /// timeout stays the only guard.
+  final Duration? callTimeout;
+
+  /// The extra calls [RetryingLlm] may make after the first; `0` makes exactly
+  /// one call.
+  final int retryAttempts;
+
+  /// The secrets [RedactingLlm] removes from thrown error messages.
+  ///
+  /// Empty when no `models` entry supplied an API key.
+  final Iterable<String> redactionSecrets;
 
   /// The journal every per-run decorator and the tool path write to.
   ///
@@ -229,8 +250,25 @@ final class AgentDepsFactory {
   }) {
     final transcript = _transcript;
     final window = contextWindowTokens;
+    // Fixed order: Redacting outside Retrying, which is outside Journaling,
+    // which is outside Timed. A timed-out attempt is therefore recorded as a
+    // failed model call before the retry makes the next one, and only the
+    // final error leaves the chain, already redacted (ADR-0051).
+    final timed = callTimeout == null ? _llm : TimedLlm(_llm, callTimeout!);
+    final llm = RedactingLlm(
+      RetryingLlm(
+        JournalingLlm(
+          timed,
+          _journal,
+          runId,
+          redactionSecrets: redactionSecrets,
+        ),
+        attempts: retryAttempts,
+      ),
+      secrets: redactionSecrets,
+    );
     return AgentDeps(
-      JournalingLlm(_llm, _journal, runId),
+      llm,
       registry ?? _registry,
       _journal,
       _policy,

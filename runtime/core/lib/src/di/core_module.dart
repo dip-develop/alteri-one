@@ -222,6 +222,9 @@ abstract class CoreModule {
     transcript,
     daily: daily,
     contextWindowTokens: runtime.llmContextTokens,
+    callTimeout: runtime.llmCallTimeout,
+    retryAttempts: runtime.llmRetryAttempts,
+    redactionSecrets: runtime.llmRedactionSecrets,
   );
 
   /// The shared delivery point for an owner's approval decision

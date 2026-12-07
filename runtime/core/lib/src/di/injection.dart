@@ -280,6 +280,26 @@ void registerLlmContextWindow(int? tokens) {
   getIt<RuntimeConfig>().setLlmContextTokens(tokens);
 }
 
+/// Installs the provider decorator settings of the active `models` entry
+/// (docs/adr/0051-provider-decorator-chain.md).
+///
+/// The values reach `AgentDepsFactory` when it is first resolved, so call it
+/// after [configureCore] and before `RunService` is resolved. A `null`
+/// [callTimeout], `0` [retryAttempts], and an empty [redactionSecrets] keep
+/// today's behaviour: the provider's own timeout is the only guard, one call
+/// is made, and no configured secret exists.
+void registerLlmTuning({
+  Duration? callTimeout,
+  int retryAttempts = 0,
+  Iterable<String> redactionSecrets = const <String>[],
+}) {
+  getIt<RuntimeConfig>().setLlmTuning(
+    callTimeout: callTimeout,
+    retryAttempts: retryAttempts,
+    redactionSecrets: redactionSecrets,
+  );
+}
+
 /// Marks that [registerExtensionSigning] installed the real ports, so a second
 /// call can be rejected even though the fail-closed defaults also register the
 /// same port types.

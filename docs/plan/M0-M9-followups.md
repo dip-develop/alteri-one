@@ -1,6 +1,6 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1–B4 and B7a done; B5–B9 otherwise not started)
+- Status: In progress (B1–B4, B7a and B7b done; B5–B9 otherwise not started)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
 - ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
 - Tracking issue: #218
@@ -8,9 +8,9 @@
 ## Goal
 
 Issue #218 records the features the M0–M9 plans list as in scope but deferred
-without being wired. B1–B4 and B7a are implemented; what remains is dotprompt
-rendering (B5, B6), the provider decorator chain (B7b), the post-MVP ADRs (B8),
-and the call-time risk downgrade (B9). Each batch either implements its feature
+without being wired. B1–B4, B7a and B7b are implemented; what remains is
+dotprompt rendering (B5, B6), the post-MVP ADRs (B8), and the call-time risk
+downgrade (B9). Each batch either implements its feature
 with a test covering the negative path or moves it to an explicit post-MVP
 decision with an ADR. Batches marked **needs owner approval** must not start
 until the owner agrees.
@@ -95,8 +95,15 @@ resolution; the provider decorator chain stays B7b.
 
 ### B7b — Provider decorator chain (`TimedLlm` / `RetryingLlm` / `RedactingLlm`)
 
-**Needs owner approval; not started.** The decorators are a design target;
-`retry.attempts` is inert and `base_url` has no default.
+Done in [ADR-0051](../adr/0051-provider-decorator-chain.md). The owner approved
+the chain, the fixed order, the retry policy, the redaction rule and its source,
+and keeping the provider timeout beside `TimedLlm` on 2026-12-07. `retry.attempts`
+is now effective.
+
+- [x] Step 1: Add `TimedLlm`, `RetryingLlm`, and `RedactingLlm` in `runtime/core/lib/src/application/agent/llm_decorators.dart`; export them from the core barrel. Tests: `runtime/core/test/application/llm_decorators_test.dart`.
+- [x] Step 2: Wire the fixed chain into `AgentDepsFactory.forRun` and add `registerLlmTuning` over `RuntimeConfig`. A timed-out attempt is journaled failed once per attempt. Tests: `runtime/core/test/application/journaling_llm_test.dart` and `runtime/core/test/di/injection_test.dart`.
+- [x] Step 3: Pass the profile's `models` entry `timeout_seconds`, `retry.attempts`, and `api_key` from the composition root through `Daemon.start`; with no `models` block there is no timeout decorator, one call, and no configured secret.
+- [x] Step 4: Record the decision and update `docs/spec/providers.md` section 12.2 and `docs/spec/security.md`.
 
 ### B8 — Post-MVP ADRs for OS keyring, shell risk downgrade, loaded-extension `workspaceRoot()`
 
@@ -131,6 +138,9 @@ whose profile has no `budget` block defaults to `Budget.task()`, an explicit
 block wins, and `chat`/`resident` keep the profile budget (ADR-0049). B7a landed:
 `models.*` is validated configuration, the profile's `model` selects an entry,
 its options reach the provider, and a missing entry fails closed with a
-model-naming message (ADR-0050). B5–B9 otherwise are not started. What landed,
+model-naming message (ADR-0050). B7b landed: `RetryingLlm` makes
+`retry.attempts` effective, `TimedLlm` bounds each attempt, and `RedactingLlm`
+removes the configured keys and bearer tokens from thrown errors (ADR-0051).
+B5–B9 otherwise are not started. What landed,
 what was postponed, and any decision that changed is recorded here as each batch
 closes.

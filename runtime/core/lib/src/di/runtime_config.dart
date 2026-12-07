@@ -18,6 +18,9 @@ final class RuntimeConfig {
   AgentConfig _agentConfig = const FailClosedAgentConfig();
   Profile? _profile;
   int? _llmContextTokens;
+  Duration? _llmCallTimeout;
+  int _llmRetryAttempts = 0;
+  List<String> _llmRedactionSecrets = const <String>[];
 
   /// The decision point of the active composition.
   PolicyGate get policy => _policy;
@@ -38,6 +41,31 @@ final class RuntimeConfig {
   /// window is invented.
   void setLlmContextTokens(int? tokens) {
     _llmContextTokens = tokens;
+  }
+
+  /// The configured per-call timeout, or `null` when none was configured.
+  Duration? get llmCallTimeout => _llmCallTimeout;
+
+  /// The configured retry budget; `0` makes exactly one call.
+  int get llmRetryAttempts => _llmRetryAttempts;
+
+  /// The configured secrets the redacting decorator removes from errors.
+  List<String> get llmRedactionSecrets => _llmRedactionSecrets;
+
+  /// Records the provider decorator settings of the active composition.
+  ///
+  /// The empty defaults keep today's behaviour: no timeout decorator, one
+  /// call, and no configured secret.
+  void setLlmTuning({
+    Duration? callTimeout,
+    int retryAttempts = 0,
+    Iterable<String> redactionSecrets = const <String>[],
+  }) {
+    _llmCallTimeout = callTimeout;
+    _llmRetryAttempts = retryAttempts;
+    _llmRedactionSecrets = List.unmodifiable(
+      redactionSecrets.where((secret) => secret.isNotEmpty),
+    );
   }
 
   /// Installs [profile] and rebuilds the policy and the agent config from it.

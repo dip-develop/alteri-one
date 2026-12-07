@@ -270,7 +270,7 @@ void main() {
       final deps = getIt<AgentDepsFactory>().forRun(RunId('run-a'));
 
       // The production path never hands out the bare provider.
-      expect(deps.llm, isA<JournalingLlm>());
+      expect(deps.llm, isA<RedactingLlm>());
       expect(identical(deps.llm, llm), isFalse);
       expect(identical(deps.journal, journal), isTrue);
       expect(identical(deps.registry, getIt<ToolRegistry>()), isTrue);
@@ -355,6 +355,62 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('the registered tuning reaches the factory and retries', () async {
+      configureCore(environment: 'test');
+      registerLlmTuning(
+        callTimeout: const Duration(seconds: 42),
+        retryAttempts: 3,
+        redactionSecrets: const ['sekret'],
+      );
+      final llm = FakeLlm((call, messages) {
+        if (call == 0) throw const LlmUnavailable(503, 'server unavailable');
+        return Turn('done', Message.assistant('done'), const []);
+      });
+      getIt
+        ..registerSingleton<LlmPort>(llm)
+        ..registerSingleton<JournalPort>(FakeJournal());
+
+      final factory = getIt<AgentDepsFactory>();
+
+      expect(factory.callTimeout, const Duration(seconds: 42));
+      expect(factory.retryAttempts, 3);
+      expect(factory.redactionSecrets, const ['sekret']);
+
+      await factory
+          .forRun(RunId('run-tuning'))
+          .llm
+          .complete(messages: const [], tools: const [], maxOutputTokens: 128);
+
+      expect(llm.requests, hasLength(2), reason: 'the first call was retried');
+    });
+
+    test('no registered tuning keeps no timeout and one call', () async {
+      configureCore(environment: 'test');
+      const error = LlmUnavailable(503, 'server unavailable');
+      final llm = FakeLlm((call, messages) => throw error);
+      getIt
+        ..registerSingleton<LlmPort>(llm)
+        ..registerSingleton<JournalPort>(FakeJournal());
+
+      final factory = getIt<AgentDepsFactory>();
+
+      expect(factory.callTimeout, isNull);
+      expect(factory.retryAttempts, 0);
+
+      await expectLater(
+        factory
+            .forRun(RunId('run-default'))
+            .llm
+            .complete(
+              messages: const [],
+              tools: const [],
+              maxOutputTokens: 128,
+            ),
+        throwsA(same(error)),
+      );
+      expect(llm.requests, hasLength(1), reason: 'attempts 0 makes one call');
     });
 
     test('the registered context window reaches the factory', () {
