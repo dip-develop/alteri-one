@@ -201,6 +201,7 @@ abstract class CoreModule {
     ContextBuilder context,
     TranscriptPort transcript,
     DailySpendLedger daily,
+    RuntimeConfig runtime,
   ) => AgentDepsFactory(
     llm,
     registry,
@@ -211,6 +212,7 @@ abstract class CoreModule {
     context,
     transcript,
     daily: daily,
+    contextWindowTokens: runtime.llmContextTokens,
   );
 
   /// The shared delivery point for an owner's approval decision

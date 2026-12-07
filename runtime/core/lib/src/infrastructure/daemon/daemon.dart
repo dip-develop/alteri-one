@@ -256,6 +256,11 @@ final class Daemon {
   /// [stopSignal], when given, is the platform stop source (section 18.7,
   /// T20): the daemon calls [stop] when it emits, so Windows stops without
   /// SIGTERM. On Linux/macOS the caller passes none and stops on SIGTERM.
+  ///
+  /// [contextWindowTokens] is the provider's reported context window
+  /// (ADR-0031). The composition root passes it after probing the provider;
+  /// `null` (the default, and the only value when the provider reports none)
+  /// turns context compaction off.
   Future<void> start({
     required LlmPort llm,
     ApprovalChannel? approvalChannel,
@@ -265,6 +270,7 @@ final class Daemon {
     MemoryBackendPortResolver? memoryBackendResolver,
     HostApiFactory? hostApiFactory,
     StopSignal? stopSignal,
+    int? contextWindowTokens,
   }) async {
     if (_started) throw StateError('The daemon is already started');
     final lock = InstanceLock.acquire(_paths.data);
@@ -280,6 +286,10 @@ final class Daemon {
       // Install the configured daily spending limit before any run is resolved,
       // so the agent deps capture the daemon-wide ledger (section 29.5).
       registerDailySpendLimit(_config.dailyTokenLimit);
+      // The provider's reported context window drives compaction (ADR-0031).
+      // A null window (including the default when the caller passes none) turns
+      // compaction off, exactly as before the feature landed.
+      registerLlmContextWindow(contextWindowTokens);
       await registerJournal(directory: _paths.journalDirectory);
       // The trigger last-fire/next-fire box opens next to the journal, with the
       // same durability (docs/spikes/m9-triggers-services.md, decision 1).

@@ -22,6 +22,24 @@ const double compactionFraction = 0.75;
 /// The output cap for the summarization call.
 const int summaryMaxOutputTokens = 1024;
 
+/// How many recent transcript entries compaction keeps verbatim (ADR-0031).
+const int compactionKeepRecent = 4;
+
+/// The context-window policy a run compacts under (ADR-0031).
+///
+/// A run without a policy (or with no window) compacts nothing: the provider
+/// reported no `contextTokens`, and no default window is invented.
+final class CompactionPolicy(
+  /// The provider's reported context window, in tokens.
+  final int windowTokens,
+
+  /// The fraction of [windowTokens] at which compaction fires.
+  final double triggerFraction,
+
+  /// How many recent entries are kept verbatim after the summary.
+  final int keepRecent,
+);
+
 /// The message text compaction estimates tokens from.
 ///
 /// Tool results carry the bulk of a long task's context, so their values count
@@ -41,18 +59,19 @@ String _messageText(Message message) {
 int estimateTokens(String text) => (text.length / 4).ceil();
 
 /// Total estimated tokens of [messages].
-int estimatedTokens(List<TranscriptEntry> messages) => messages.fold(
+int estimatedTokens(List<Message> messages) => messages.fold(
   0,
-  (sum, entry) => sum + estimateTokens(_messageText(entry.message)),
+  (sum, message) => sum + estimateTokens(_messageText(message)),
 );
 
-/// Whether [messages] have reached [fraction] of [windowTokens].
+/// Whether the in-memory [messages] of a run have reached [fraction] of
+/// [windowTokens].
 ///
 /// The caller passes the provider's declared `contextTokens` as [windowTokens].
 /// A provider that reports no window leaves no value to pass, so the caller
 /// skips compaction entirely rather than inventing a default (ADR-0031).
 bool compactionTriggered(
-  List<TranscriptEntry> messages,
+  List<Message> messages,
   int windowTokens, [
   double fraction = compactionFraction,
 ]) => estimatedTokens(messages) >= (windowTokens * fraction).ceil();
@@ -155,8 +174,13 @@ Future<CompactionResult> compact({
   required LlmPort llm,
   required int windowTokens,
   int keepRecent = 4,
+  double triggerFraction = compactionFraction,
 }) async {
-  if (!compactionTriggered(messages, windowTokens)) {
+  if (!compactionTriggered(
+    _messagesOf(messages),
+    windowTokens,
+    triggerFraction,
+  )) {
     return CompactionResult(_messagesOf(messages), null);
   }
   final split = messages.length - keepRecent;

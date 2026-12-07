@@ -1823,6 +1823,90 @@ void main() {
       expect(tool.calls, 1);
     });
 
+    test(
+      'resume rebuilds from the last compaction record and is deterministic',
+      () async {
+        final journal = FakeJournal();
+        final transcript = FakeTranscriptStore();
+        final run = fakeRun();
+        for (final text in ['one', 'two', 'three', 'four']) {
+          await transcript.appendTranscript(
+            run.id,
+            Message.assistant(text),
+            taints: const {},
+          );
+        }
+        await journal.appendCompaction(
+          runId: run.id,
+          fromSeq: 1,
+          toSeq: 2,
+          summary: 'earlier summary',
+          taints: {UntrustedSource('web__fetch')},
+        );
+        final svc = service(
+          deps: factory(
+            llm: FakeLlm((call, messages) => _finalTurn('ok')),
+            journal: journal,
+            transcript: transcript,
+          ),
+          factory: (id) => RunBloc(runId: id),
+        );
+
+        List<String> texts(List<Message> messages) => [
+          for (final message in messages) message.text,
+        ];
+        final first = await svc.rebuildContext(run);
+        final second = await svc.rebuildContext(run);
+        expect(texts(first), texts(second));
+
+        final base = await const PromptContextBuilder().build(run);
+        expect(texts(first), [
+          ...texts(base),
+          'earlier summary',
+          'three',
+          'four',
+        ]);
+        expect(first[base.length].role, MessageRole.assistant);
+      },
+    );
+
+    test('a compaction record past the transcript is ignored', () async {
+      final journal = FakeJournal();
+      final transcript = FakeTranscriptStore();
+      final run = fakeRun();
+      await transcript.appendTranscript(
+        run.id,
+        Message.assistant('one'),
+        taints: const {},
+      );
+      await transcript.appendTranscript(
+        run.id,
+        Message.assistant('two'),
+        taints: const {},
+      );
+      await journal.appendCompaction(
+        runId: run.id,
+        fromSeq: 1,
+        toSeq: 99,
+        summary: 'corrupt summary',
+        taints: const {},
+      );
+      final svc = service(
+        deps: factory(
+          llm: FakeLlm((call, messages) => _finalTurn('ok')),
+          journal: journal,
+          transcript: transcript,
+        ),
+        factory: (id) => RunBloc(runId: id),
+      );
+
+      final rebuilt = await svc.rebuildContext(run);
+      final texts = [for (final message in rebuilt) message.text];
+      final base = await const PromptContextBuilder().build(run);
+      expect(texts, [for (final message in base) message.text, 'one', 'two']);
+      expect(texts, isNot(contains('corrupt summary')));
+    });
+
     test('resumes from the transcript after a crash, with no process memory', () async {
       final transcript = FakeTranscriptStore();
       final signal = PauseSignal();

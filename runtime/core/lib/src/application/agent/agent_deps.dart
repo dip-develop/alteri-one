@@ -12,6 +12,7 @@ import '../../domain/run.dart';
 import 'agent_config.dart';
 import 'approval_service.dart';
 import 'context_builder.dart';
+import 'context_compaction.dart';
 import 'daily_spend_ledger.dart';
 import 'journaling_llm.dart';
 import 'subtask_spawn_tool.dart';
@@ -87,6 +88,14 @@ final class AgentDeps(
   /// outcome when it is set, so the run stops before the next model call. The
   /// registry owns the signal and flips it from `pauseRun`.
   PauseSignal? pause,
+
+  /// The run's context-compaction policy, or `null` when it does not compact
+  /// (docs/spec/storage.md, section 15.7; ADR-0031).
+  ///
+  /// A `null` policy is the no-op default: the provider reported no context
+  /// window, so the loop makes no summary call and writes no record. The
+  /// factory builds one only from a reported `contextTokens`.
+  CompactionPolicy? compaction,
 }) {
   /// The run's mutable budget pool, or `null` when it spawns no subtask.
   final BudgetLedger? budget = budget;
@@ -98,6 +107,9 @@ final class AgentDeps(
   /// The owner's pause signal for this run, or `null` when it cannot be
   /// paused.
   final PauseSignal? pause = pause;
+
+  /// The run's compaction policy, or `null` when it does not compact.
+  final CompactionPolicy? compaction = compaction;
 }
 
 /// Hands out [AgentDeps] for one run
@@ -125,6 +137,7 @@ final class AgentDepsFactory {
     this._context,
     this._transcript, {
     this.daily,
+    this.contextWindowTokens,
   });
 
   /// The undecorated model provider.
@@ -155,6 +168,13 @@ final class AgentDepsFactory {
   /// The daemon-wide daily spending ledger every run charges, or `null` when
   /// the daemon configured no daily limit.
   final DailySpendLedger? daily;
+
+  /// The provider's reported context window in tokens, or `null` when the
+  /// provider reported none (ADR-0031).
+  ///
+  /// A null window means every run compacts nothing: the loop makes no summary
+  /// call and writes no compaction record.
+  final int? contextWindowTokens;
 
   /// The journal every per-run decorator and the tool path write to.
   ///
@@ -208,6 +228,7 @@ final class AgentDepsFactory {
     PauseSignal? pause,
   }) {
     final transcript = _transcript;
+    final window = contextWindowTokens;
     return AgentDeps(
       JournalingLlm(_llm, _journal, runId),
       registry ?? _registry,
@@ -221,6 +242,9 @@ final class AgentDepsFactory {
       budget: budget,
       daily: daily,
       pause: pause,
+      compaction: window == null
+          ? null
+          : CompactionPolicy(window, compactionFraction, compactionKeepRecent),
     );
   }
 
@@ -231,14 +255,35 @@ final class AgentDepsFactory {
   /// followed by every message the transcript recorded, in `seq` order, so the
   /// resumed loop continues from the last completed step without relying on the
   /// memory of the process that paused. When the run has no transcript store
-  /// the base context is returned unchanged. Replaying the same transcript
-  /// twice yields the same list, which is the determinism check section 29.3
-  /// requires.
+  /// the base context is returned unchanged.
+  ///
+  /// When the run has a compaction record, the record's summary replaces the
+  /// transcript up to its `toSeq`: the result is the base, the summary entry,
+  /// and the entries after `toSeq` (ADR-0031). A record whose `toSeq` is past
+  /// the stored transcript is corrupt and is ignored, so the full transcript is
+  /// used instead. Replaying the same transcript twice yields the same list,
+  /// which is the determinism check section 29.3 requires.
   Future<List<Message>> resumedContext(Run run) async {
     final base = await _context.build(run);
     final port = _transcript;
     if (port == null) return base;
     final entries = await port.transcriptForRun(run.id);
-    return [...base, for (final entry in entries) entry.message];
+    final records = await _journal.compactionsForRun(run.id);
+    if (records.isEmpty) {
+      return [...base, for (final entry in entries) entry.message];
+    }
+    final last = records.last;
+    final maxSeq = entries.isEmpty ? 0 : entries.last.seq;
+    if (last.toSeq > maxSeq) {
+      // Corrupt record: it references transcript positions that do not exist,
+      // so the full transcript is the only safe rebuild.
+      return [...base, for (final entry in entries) entry.message];
+    }
+    return [
+      ...base,
+      Message.assistant(last.summary),
+      for (final entry in entries)
+        if (entry.seq > last.toSeq) entry.message,
+    ];
   }
 }
