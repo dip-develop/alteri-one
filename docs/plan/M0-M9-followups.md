@@ -8,9 +8,9 @@
 ## Goal
 
 Issue #218 records the features the M0–M9 plans list as in scope but deferred
-without being wired: context compaction, `Budget.task()`, dotprompt rendering,
-the provider decorator chain, durable trigger rejections, a per-run host for
-loaded extensions, and the call-time risk downgrade. Each batch either
+without being wired. B1–B4 are implemented; what remains is dotprompt rendering
+(B5, B6), `models.*` mapping and the provider decorator chain (B7a, B7b), the
+post-MVP ADRs (B8), and the call-time risk downgrade (B9). Each batch either
 implements its feature with a test covering the negative path or moves it to an
 explicit post-MVP decision with an ADR. Batches marked **needs owner approval**
 must not start until the owner agrees.

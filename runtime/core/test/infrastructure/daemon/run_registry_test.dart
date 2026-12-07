@@ -666,7 +666,34 @@ void main() {
       expect(budget.maxOutputTokens, 512);
     });
 
-    test('a chat run keeps Budget.standard', () async {
+    test('a task run with an explicit standard budget keeps the standard limits', () async {
+      final context = FakeContext();
+      // An explicit block wins even when it equals Budget.standard(), which is
+      // why the flag cannot be inferred by comparing the parsed budget.
+      final registry = buildCapturingRegistry(
+        Profile(
+          'assistant',
+          'local',
+          'task',
+          const [],
+          Budget.standard(),
+          const {Risk.read: Decision.allow},
+          const {},
+        ),
+        context,
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'assistant', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      final budget = context.lastRun!.budget;
+      expect(budget.maxSteps, 12);
+      expect(budget.maxDuration, const Duration(seconds: 180));
+    });
+
+    test('a chat run keeps the profile budget', () async {
       final context = FakeContext();
       final profileBudget = Budget(7, 1_234, const Duration(seconds: 9), 64);
       final registry = buildCapturingRegistry(

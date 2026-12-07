@@ -47,7 +47,20 @@ approved reversing the "not wired / post-MVP" statement on 2026-12-07.
 - Chat and resident runs are unchanged, and the parsed `Profile.budget` keeps the
   standard defaults when the block is absent.
 - Verified by `runtime/core/test/infrastructure/daemon/run_registry_test.dart`
-  (task default, explicit wins, chat keeps the profile budget),
+  (task default, explicit standard block kept, explicit wins, chat keeps the
+  profile budget),
   `runtime/core/test/application/config/profile_loader_test.dart` (flag absent
   and present), and the existing `Budget.task()` step-cap loop test in
   `runtime/core/test/application/agent_loop_test.dart`.
+
+## Known gap
+
+No client path sends a run `mode` today: `AlteriOneClient.createRun` has no mode
+parameter, so the CLI `chat` and `run` commands send nothing and the wire default
+of `POST /v1/runs` makes those runs `task` runs. A `chat` or `run` command
+against a profile with no `budget` block therefore gets `Budget.task()` (200
+steps, 8 hours) and the task approval timeout and compaction scope. The same gap
+was previously unobservable because every mode shared the profile budget (and
+because the 200-step limit was never wired). Fixing it needs a `mode` parameter
+on the client and the CLI commands (issue #227); until then, a chat profile that
+wants the standard budget must set an explicit `budget` block.

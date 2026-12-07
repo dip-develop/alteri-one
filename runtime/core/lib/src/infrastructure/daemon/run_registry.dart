@@ -160,11 +160,8 @@ final class RunRegistry implements RunResourcePort {
     return await _viewOf(entry);
   }
 
-  /// The budget of a run in [mode] (docs/spec/domain.md, section 8.3).
-  ///
-  /// A `task` run whose profile has no explicit `budget` block defaults to
-  /// [Budget.task]; an explicit block wins, and `chat`/`resident` keep the
-  /// profile budget (ADR-0049).
+  /// The run budget for [mode]; a task run without an explicit block gets
+  /// [Budget.task] (ADR-0049).
   Budget _budgetFor(RunMode mode) =>
       mode == RunMode.task && !profile.budgetConfigured
       ? Budget.task()
