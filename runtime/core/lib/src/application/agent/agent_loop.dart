@@ -36,9 +36,11 @@ import 'untrusted_wrap.dart';
 /// (section 8.3); when the owner has paused the run it is [RunPaused]
 /// (docs/spec/task-mode.md, section 29.3).
 ///
-/// [initialMessages] replaces the context the loop would build from [run]. A
-/// resume passes the context rebuilt from the transcript so the loop continues
-/// from the last completed step (section 29.3); a fresh run leaves it `null`.
+/// [initialMessages] replaces the base context the loop would build from
+/// [run]. A resume passes the base context, and [initialRecorded] carries the
+/// transcript entries and the previous compaction summary so a later
+/// compaction extends that summary's range instead of starting a new one
+/// (section 29.3; ADR-0031). A fresh run leaves both `null`.
 ///
 /// Cancellation, model failures, context failures, and registry failures
 /// propagate to the caller; they are not loop outcomes.
@@ -46,17 +48,19 @@ Future<RunResult> runAgent(
   Run run,
   AgentDeps d, {
   List<Message>? initialMessages,
+  List<CompactionEntry>? initialRecorded,
 }) async {
   // Copy: the loop appends turns and results, and the builder may return a
   // shared or constant list.
   final List<Message> seed = initialMessages ?? await d.context.build(run);
-  final messages = [...seed];
   // Entries compaction may summarize: one per recorded message, carrying the
-  // `seq` the store assigned and the taints active when it was appended. The
-  // seed is fixed context and is never summarized. The two lists stay in
-  // lockstep; a failed transcript write breaks that and disables compaction
-  // for the rest of the run rather than dropping a live message.
-  final recorded = <TranscriptEntry>[];
+  // `seq` the store assigned and the taints active when it was appended. A
+  // resumed run seeds them with the rebuilt transcript and the previous
+  // summary. The seed is fixed context and is never summarized. The two lists
+  // stay in lockstep; a failed transcript write breaks that and disables
+  // compaction for the rest of the run rather than dropping a live message.
+  final recorded = <CompactionEntry>[...?initialRecorded];
+  final messages = [...seed, for (final entry in recorded) entry.message];
 
   // The wall clock starts before the first step; the loop checks it before each
   // step so a run that overruns `maxDuration` stops at `budgetExceeded`
@@ -98,10 +102,11 @@ Future<RunResult> runAgent(
 
     // Compaction runs before the model call, so the summary replaces the older
     // turns in the context this step sends (docs/spec/storage.md, section
-    // 15.7). It is a no-op without a reported context window.
-    final compaction = d.compaction;
+    // 15.7). It is a task-mode feature and a no-op without a reported context
+    // window.
+    final compaction = run.mode == RunMode.task ? d.compaction : null;
     if (compaction != null) {
-      await _compactIfNeeded(
+      final summaryUsage = await _compactIfNeeded(
         run,
         d,
         compaction,
@@ -109,6 +114,12 @@ Future<RunResult> runAgent(
         recorded,
         seed.length,
       );
+      if (summaryUsage != null) {
+        // The summary call spends tokens like a main turn; charge it to the
+        // same per-run and daily limits (section 29.5).
+        tokensUsed += summaryUsage.totalTokens;
+        d.daily?.charge(summaryUsage.totalTokens);
+      }
     }
 
     // A fresh snapshot on every step: a tool unloaded mid-run disappears from
@@ -132,12 +143,14 @@ Future<RunResult> runAgent(
     );
     if (assistantSeq != null) {
       recorded.add(
-        TranscriptEntry(
-          run.id,
-          assistantSeq,
-          turn.assistant,
-          Set.of(run.taints),
-          DateTime.now().toUtc(),
+        CompactionEntry.recorded(
+          TranscriptEntry(
+            run.id,
+            assistantSeq,
+            turn.assistant,
+            Set.of(run.taints),
+            DateTime.now().toUtc(),
+          ),
         ),
       );
     }
@@ -174,12 +187,14 @@ Future<RunResult> runAgent(
     );
     if (resultsSeq != null) {
       recorded.add(
-        TranscriptEntry(
-          run.id,
-          resultsSeq,
-          toolResults,
-          Set.of(run.taints),
-          DateTime.now().toUtc(),
+        CompactionEntry.recorded(
+          TranscriptEntry(
+            run.id,
+            resultsSeq,
+            toolResults,
+            Set.of(run.taints),
+            DateTime.now().toUtc(),
+          ),
         ),
       );
     }
@@ -192,32 +207,35 @@ Future<RunResult> runAgent(
 /// The trigger reads the in-memory [messages] (the seed plus the recorded
 /// tail). The summary replaces the recorded tail only; the seed (system
 /// instructions and context) is kept, and the summary entry is prepended to the
-/// recent entries. The compaction record is journaled before the loop's next
-/// model call, so a resume rebuilds the same context; the transcript itself is
-/// never rewritten (ADR-0029).
+/// recent entries. The summary entry carries the range it covers, so a later
+/// compaction extends that range instead of starting a new one. The compaction
+/// record is journaled before the loop's next model call, so a resume rebuilds
+/// the same context; the transcript itself is never rewritten (ADR-0029).
 ///
-/// Every failure path leaves [messages] unchanged: no transcript recorder, a
-/// tail that does not match the recorded entries, a summary that produced no
-/// event, or a journal write that threw. All of them are safe because the full
-/// transcript remains the source of truth for a resume.
-Future<void> _compactIfNeeded(
+/// Returns the summary call's usage for the loop to charge, or `null` when no
+/// summary call was made. Every failure path leaves [messages] unchanged: no
+/// transcript recorder, a tail that does not match the recorded entries, a
+/// summary that produced no event, or a journal write that threw. All of them
+/// are safe because the full transcript remains the source of truth for a
+/// resume.
+Future<TokenUsage?> _compactIfNeeded(
   Run run,
   AgentDeps d,
   CompactionPolicy policy,
   List<Message> messages,
-  List<TranscriptEntry> recorded,
+  List<CompactionEntry> recorded,
   int seedLength,
 ) async {
-  if (d.transcript == null) return;
+  if (d.transcript == null) return null;
   // Compaction only rewrites a tail that the transcript also holds, so the
   // event's seq range and the kept messages agree.
-  if (recorded.length != messages.length - seedLength) return;
+  if (recorded.length != messages.length - seedLength) return null;
   if (!compactionTriggered(
     messages,
     policy.windowTokens,
     policy.triggerFraction,
   )) {
-    return;
+    return null;
   }
 
   final compacted = await compact(
@@ -228,7 +246,8 @@ Future<void> _compactIfNeeded(
     triggerFraction: policy.triggerFraction,
   );
   final event = compacted.event;
-  if (event == null) return;
+  final usage = compacted.usage;
+  if (event == null) return usage;
 
   try {
     await d.journal.appendCompaction(
@@ -241,31 +260,17 @@ Future<void> _compactIfNeeded(
   } catch (_) {
     // Invariant 5: an unrecorded compaction is not used, so a resume rebuilds
     // the complete transcript instead of a summary no record refers to.
-    return;
+    return usage;
   }
 
-  // The summary entry carries the summarized range's taints and no transcript
-  // position of its own; it inherits the range's first `seq` so a later
-  // compaction still sees the history it covers. It is never recorded.
-  final summaryEntry = TranscriptEntry(
-    run.id,
-    event.fromSeq,
-    Message.assistant(event.summary),
-    event.taints,
-    DateTime.now().toUtc(),
-  );
-  final recent = recorded.sublist(recorded.length - policy.keepRecent);
   recorded
     ..clear()
-    ..add(summaryEntry)
-    ..addAll(recent);
-  final rebuilt = [
-    ...messages.take(seedLength),
-    for (final entry in recorded) entry.message,
-  ];
+    ..addAll(compacted.entries);
+  final rebuilt = [...messages.take(seedLength), ...compacted.messages];
   messages
     ..clear()
     ..addAll(rebuilt);
+  return usage;
 }
 
 /// The budget the loop must honor for [run]: the ledger's remaining budget when

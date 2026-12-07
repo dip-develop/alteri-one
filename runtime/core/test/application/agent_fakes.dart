@@ -391,6 +391,10 @@ final class FakeJournal implements JournalPort {
   /// Compaction records by run, in write order.
   final Map<RunId, List<CompactionRecord>> _compactions = {};
 
+  /// When set, [appendCompaction] throws instead of recording, so a test can
+  /// prove an unrecorded compaction is not applied to the context.
+  bool failOnAppendCompaction = false;
+
   @override
   Future<int> appendCompaction({
     required RunId runId,
@@ -399,6 +403,9 @@ final class FakeJournal implements JournalPort {
     required String summary,
     required Set<UntrustedSource> taints,
   }) {
+    if (failOnAppendCompaction) {
+      return Future<int>.error(StateError('journal unavailable'));
+    }
     final seq = _nextSeq++;
     _compactions
         .putIfAbsent(runId, () => [])

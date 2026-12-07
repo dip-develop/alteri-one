@@ -120,6 +120,7 @@ void main() {
       PolicyGate? policy,
       ApprovalService? approval,
       TranscriptPort? transcript,
+      int? contextWindowTokens,
     }) => AgentDepsFactory(
       llm,
       registry ?? FakeRegistry((_) => ToolSet(const [])),
@@ -129,6 +130,7 @@ void main() {
       const FailClosedAgentConfig(),
       const PromptContextBuilder(),
       transcript,
+      contextWindowTokens: contextWindowTokens,
     );
 
     test('binds a completed run to RunBloc and publishes run.started and '
@@ -1906,6 +1908,192 @@ void main() {
       expect(texts, [for (final message in base) message.text, 'one', 'two']);
       expect(texts, isNot(contains('corrupt summary')));
     });
+
+    test('two compactions in one run merge their ranges and resume matches the '
+        'live context', () async {
+      final journal = FakeJournal();
+      final transcript = FakeTranscriptStore();
+      final run = fakeRun(
+        id: RunId('run-two-compactions'),
+        maxSteps: 12,
+        tools: {'ext__read'},
+      );
+      final tool = FakeTool(fakeSpec('read'), output: 'x' * 400);
+      var mainCalls = 0;
+      var summaryCalls = 0;
+      final llm = FakeLlm((call, messages) {
+        final isSummary =
+            messages.isNotEmpty &&
+            messages.first.role == MessageRole.system &&
+            messages.first.text.contains(
+              'Summarize the earlier turns of a task',
+            );
+        if (isSummary) {
+          summaryCalls++;
+          return _finalTurn('summary $summaryCalls');
+        }
+        mainCalls++;
+        if (mainCalls <= 4) {
+          return _toolTurn([_call('c$mainCalls', 'ext__read')]);
+        }
+        return _finalTurn('done');
+      });
+      final svc = service(
+        deps: factory(
+          llm: llm,
+          journal: journal,
+          transcript: transcript,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+          contextWindowTokens: 10,
+        ),
+        factory: (id) => RunBloc(runId: id),
+      );
+
+      final result = await svc.run(run);
+
+      expect(result, isA<RunCompleted>());
+      final records = await journal.compactionsForRun(run.id);
+      expect(records, hasLength(2));
+      expect(records.first.fromSeq, 1);
+      expect(records.first.toSeq, 2);
+      // The second range includes the first summary, so it extends the
+      // coverage instead of summarizing only the summary.
+      expect(records.last.fromSeq, 1);
+      expect(records.last.toSeq, 4);
+      expect(summaryCalls, 2, reason: 'not one summary call per step');
+
+      List<String> texts(List<Message> messages) => [
+        for (final message in messages) message.text,
+      ];
+      final rebuilt = await svc.rebuildContext(run);
+      // The live context is the last model request plus its reply.
+      final live = [...texts(llm.requests.last), 'done'];
+      expect(texts(rebuilt), live);
+      expect(texts(await svc.rebuildContext(run)), texts(rebuilt));
+    });
+
+    test(
+      'resume preserves entries before the compaction record fromSeq',
+      () async {
+        final journal = FakeJournal();
+        final transcript = FakeTranscriptStore();
+        final run = fakeRun();
+        for (var seq = 1; seq <= 4; seq++) {
+          await transcript.appendTranscript(
+            run.id,
+            Message.assistant('entry $seq'),
+            taints: const {},
+          );
+        }
+        await journal.appendCompaction(
+          runId: run.id,
+          fromSeq: 2,
+          toSeq: 3,
+          summary: 'middle',
+          taints: const {},
+        );
+        final svc = service(
+          deps: factory(
+            llm: FakeLlm((call, messages) => _finalTurn('ok')),
+            journal: journal,
+            transcript: transcript,
+          ),
+          factory: (id) => RunBloc(runId: id),
+        );
+
+        final rebuilt = await svc.rebuildContext(run);
+        final base = await const PromptContextBuilder().build(run);
+        final texts = [for (final message in rebuilt) message.text];
+        expect(texts, [
+          for (final message in base) message.text,
+          'entry 1',
+          'middle',
+          'entry 4',
+        ]);
+        final again = await svc.rebuildContext(run);
+        expect([for (final message in again) message.text], texts);
+      },
+    );
+
+    test(
+      'resume, compact, then resume again keeps the earlier history',
+      () async {
+        final journal = FakeJournal();
+        final transcript = FakeTranscriptStore();
+        final run = fakeRun(
+          id: RunId('run-resume-compact'),
+          maxSteps: 12,
+          tools: {'ext__read'},
+        );
+        for (var seq = 1; seq <= 6; seq++) {
+          await transcript.appendTranscript(
+            run.id,
+            Message.assistant('entry $seq'),
+            taints: const {},
+          );
+        }
+        await journal.appendCompaction(
+          runId: run.id,
+          fromSeq: 1,
+          toSeq: 4,
+          summary: 'S1',
+          taints: const {},
+        );
+        final tool = FakeTool(fakeSpec('read'), output: 'x' * 400);
+        var mainCalls = 0;
+        var summaryCalls = 0;
+        final llm = FakeLlm((call, messages) {
+          final isSummary =
+              messages.isNotEmpty &&
+              messages.first.role == MessageRole.system &&
+              messages.first.text.contains(
+                'Summarize the earlier turns of a task',
+              );
+          if (isSummary) {
+            summaryCalls++;
+            return _finalTurn('S2');
+          }
+          mainCalls++;
+          if (mainCalls <= 2) {
+            return _toolTurn([_call('c$mainCalls', 'ext__read')]);
+          }
+          return _finalTurn('done');
+        });
+        final svc = service(
+          deps: factory(
+            llm: llm,
+            journal: journal,
+            transcript: transcript,
+            registry: FakeRegistry((_) => ToolSet([tool])),
+            policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+            contextWindowTokens: 10,
+          ),
+          factory: (id) => RunBloc(runId: id),
+        );
+
+        final result = await svc.resume(run, pause: PauseSignal());
+
+        expect(result, isA<RunCompleted>());
+        expect(summaryCalls, 1);
+        final records = await journal.compactionsForRun(run.id);
+        expect(records, hasLength(2));
+        // The new record extends the previous summary's coverage; it must not
+        // start at a later seq and drop entries 1..4 on the next resume.
+        expect(records.last.fromSeq, 1);
+        expect(records.last.toSeq, 6);
+
+        List<String> texts(List<Message> messages) => [
+          for (final message in messages) message.text,
+        ];
+        final rebuilt = await svc.rebuildContext(run);
+        final live = [...texts(llm.requests.last), 'done'];
+        expect(texts(rebuilt), live);
+        expect(texts(rebuilt), contains('S2'));
+        expect(texts(rebuilt), isNot(contains('S1')));
+        expect(texts(await svc.rebuildContext(run)), texts(rebuilt));
+      },
+    );
 
     test('resumes from the transcript after a crash, with no process memory', () async {
       final transcript = FakeTranscriptStore();

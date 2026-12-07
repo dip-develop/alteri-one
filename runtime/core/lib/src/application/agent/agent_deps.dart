@@ -258,32 +258,66 @@ final class AgentDepsFactory {
   /// the base context is returned unchanged.
   ///
   /// When the run has a compaction record, the record's summary replaces the
-  /// transcript up to its `toSeq`: the result is the base, the summary entry,
-  /// and the entries after `toSeq` (ADR-0031). A record whose `toSeq` is past
-  /// the stored transcript is corrupt and is ignored, so the full transcript is
-  /// used instead. Replaying the same transcript twice yields the same list,
-  /// which is the determinism check section 29.3 requires.
+  /// transcript range it covers: the result is the base, the summary entry, and
+  /// the entries outside `fromSeq`..`toSeq` (ADR-0031). Entries before
+  /// `fromSeq` are not covered by the summary and are preserved. A record
+  /// whose `toSeq` is past the stored transcript is corrupt and is ignored, so
+  /// the full transcript is used instead. Replaying the same transcript twice
+  /// yields the same list, which is the determinism check section 29.3
+  /// requires.
   Future<List<Message>> resumedContext(Run run) async {
+    final state = await resumedState(run);
+    return [...state.base, for (final entry in state.recorded) entry.message];
+  }
+
+  /// The pieces of a resumed run's context: the fixed [ResumedState.base] and
+  /// the compactable [ResumedState.recorded] items.
+  ///
+  /// [RunService.resume] hands the recorded items to the loop so a later
+  /// compaction extends the previous summary's range instead of starting a new
+  /// one (ADR-0031).
+  Future<ResumedState> resumedState(Run run) async {
     final base = await _context.build(run);
     final port = _transcript;
-    if (port == null) return base;
+    if (port == null) return ResumedState(base, const []);
     final entries = await port.transcriptForRun(run.id);
     final records = await _journal.compactionsForRun(run.id);
     if (records.isEmpty) {
-      return [...base, for (final entry in entries) entry.message];
+      return ResumedState(base, [
+        for (final entry in entries) CompactionEntry.recorded(entry),
+      ]);
     }
     final last = records.last;
     final maxSeq = entries.isEmpty ? 0 : entries.last.seq;
     if (last.toSeq > maxSeq) {
       // Corrupt record: it references transcript positions that do not exist,
       // so the full transcript is the only safe rebuild.
-      return [...base, for (final entry in entries) entry.message];
+      return ResumedState(base, [
+        for (final entry in entries) CompactionEntry.recorded(entry),
+      ]);
     }
-    return [
-      ...base,
-      Message.assistant(last.summary),
+    return ResumedState(base, [
       for (final entry in entries)
-        if (entry.seq > last.toSeq) entry.message,
-    ];
+        if (entry.seq < last.fromSeq) CompactionEntry.recorded(entry),
+      CompactionEntry.summary(
+        message: Message.assistant(last.summary),
+        taints: last.taints,
+        coveredFrom: last.fromSeq,
+        coveredTo: last.toSeq,
+      ),
+      for (final entry in entries)
+        if (entry.seq > last.toSeq) CompactionEntry.recorded(entry),
+    ]);
   }
 }
+
+/// The rebuilt pieces of a resumed run's context (ADR-0031).
+final class ResumedState(
+  /// The base context the loop treats as fixed: system instructions, prompt,
+  /// and context fragments.
+  final List<Message> base,
+
+  /// The compactable transcript entries plus, when present, the previous
+  /// compaction summary with the range it covers.
+  final List<CompactionEntry> recorded,
+);

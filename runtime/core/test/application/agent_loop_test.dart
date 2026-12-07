@@ -25,7 +25,7 @@ final UntrustedBoundary _testBoundary = UntrustedBoundary.fromHex(
 );
 
 AgentDeps _deps({
-  required FakeLlm llm,
+  required LlmPort llm,
   FakeJournal? journal,
   FakeRegistry? registry,
   PolicyGate? policy,
@@ -1259,5 +1259,131 @@ void main() {
       expect(records.single.summary, contains('Goal: finish the task'));
       expect(transcript.entriesFor(run.id), hasLength(5));
     });
+
+    test('a compaction charges its summary tokens', () async {
+      final journal = FakeJournal();
+      final transcript = FakeTranscriptStore();
+      final run = fakeRun(maxSteps: 6, tools: {'ext__read'});
+      final tool = FakeTool(fakeSpec('read'), output: 'x' * 400);
+      final daily = DailySpendLedger(limit: 1000);
+      var mainCalls = 0;
+      final llm = FakeLlm((call, messages) {
+        final isSummary = _isSummaryRequest(messages);
+        if (isSummary) {
+          return Turn(
+            'summary',
+            Message.assistant('summary'),
+            const [],
+            usage: const TokenUsage(40, 60),
+          );
+        }
+        mainCalls++;
+        if (mainCalls <= 2) {
+          return _toolTurn([_call('c$mainCalls', 'ext__read')]);
+        }
+        return _finalTurn('done');
+      });
+
+      final result = await runAgent(
+        run,
+        _deps(
+          llm: llm,
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+          context: FakeContext([Message.user('hello')]),
+          compaction: CompactionPolicy(100, compactionFraction, 2),
+          transcript: TranscriptRecorder(transcript, run.id),
+          daily: daily,
+        ),
+      );
+
+      expect(result, isA<RunCompleted>());
+      expect(await journal.compactionsForRun(run.id), hasLength(1));
+      // The summary call's usage follows the same daily-spend path as a main
+      // turn.
+      expect(daily.spentToday, 100);
+    });
+
+    test('a failed compaction record leaves the context unchanged and the run '
+        'continues', () async {
+      final journal = FakeJournal()..failOnAppendCompaction = true;
+      final transcript = FakeTranscriptStore();
+      final run = fakeRun(maxSteps: 6, tools: {'ext__read'});
+      final tool = FakeTool(fakeSpec('read'), output: 'x' * 400);
+      var mainCalls = 0;
+      final llm = FakeLlm((call, messages) {
+        if (_isSummaryRequest(messages)) {
+          return _finalTurn('SUM');
+        }
+        mainCalls++;
+        if (mainCalls <= 2) {
+          return _toolTurn([_call('c$mainCalls', 'ext__read')]);
+        }
+        return _finalTurn('done');
+      });
+
+      final result = await runAgent(
+        run,
+        _deps(
+          // The production composition journals every model call, including
+          // the summary.
+          llm: JournalingLlm(llm, journal, run.id),
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+          context: FakeContext([Message.user('hello')]),
+          compaction: CompactionPolicy(100, compactionFraction, 2),
+          transcript: TranscriptRecorder(transcript, run.id),
+        ),
+      );
+
+      expect(result, isA<RunCompleted>());
+      expect(await journal.compactionsForRun(run.id), isEmpty);
+      // Three main turns plus the summary call were journaled as model calls.
+      expect(journal.modelStarts, 4);
+      // The step after the failed write sent the uncompacted context.
+      expect(llm.requests.last.map((m) => m.text), ['hello', '', '', '', '']);
+      expect(llm.requests.last.map((m) => m.text), isNot(contains('SUM')));
+    });
+
+    test('does not compact outside task mode', () async {
+      final journal = FakeJournal();
+      final transcript = FakeTranscriptStore();
+      final run = fakeRun(
+        mode: RunMode.chat,
+        maxSteps: 6,
+        tools: {'ext__read'},
+      );
+      final tool = FakeTool(fakeSpec('read'), output: 'x' * 400);
+      final llm = FakeLlm(
+        (call, messages) => call <= 1
+            ? _toolTurn([_call('c$call', 'ext__read')])
+            : _finalTurn('done'),
+      );
+
+      final result = await runAgent(
+        run,
+        _deps(
+          llm: llm,
+          journal: journal,
+          registry: FakeRegistry((_) => ToolSet([tool])),
+          policy: PolicyGate(const {Risk.read: Decision.allow}, false),
+          context: FakeContext([Message.user('hello')]),
+          compaction: CompactionPolicy(100, compactionFraction, 2),
+          transcript: TranscriptRecorder(transcript, run.id),
+        ),
+      );
+
+      expect(result, isA<RunCompleted>());
+      expect(llm.requests, hasLength(3));
+      expect(await journal.compactionsForRun(run.id), isEmpty);
+    });
   });
 }
+
+/// Whether [messages] is the summarization request rather than a main turn.
+bool _isSummaryRequest(List<Message> messages) =>
+    messages.isNotEmpty &&
+    messages.first.role == MessageRole.system &&
+    messages.first.text.contains('Summarize the earlier turns of a task');

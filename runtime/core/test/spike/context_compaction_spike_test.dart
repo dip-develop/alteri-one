@@ -17,22 +17,18 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
 
-/// One transcript entry of the spike run.
-TranscriptEntry _entry(
+/// One recorded transcript item of the spike run.
+CompactionEntry _entry(
   int seq,
   Message message, {
   Set<UntrustedSource> taints = const {},
-}) => TranscriptEntry(
-  RunId('run-spike'),
-  seq,
-  message,
-  taints,
-  DateTime.utc(2026),
+}) => CompactionEntry.recorded(
+  TranscriptEntry(RunId('run-spike'), seq, message, taints, DateTime.utc(2026)),
 );
 
 /// A long synthetic transcript: goals and open items in the older turns, filler
 /// tool traffic, and one untrusted tool result that taints part of the range.
-List<TranscriptEntry> _longTranscript() {
+List<CompactionEntry> _longTranscript() {
   final untrusted = UntrustedSource('web__fetch');
   return [
     _entry(
