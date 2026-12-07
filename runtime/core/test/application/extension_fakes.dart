@@ -36,8 +36,12 @@ final class FakeLoadedExtension implements LoadedExtension {
   int drainCount = 0;
   int killCount = 0;
 
-  /// The host-call port attached by [attachHostApi], if any.
-  HostCallPort? attachedHostApi;
+  /// How many times [attachHostGrant] was called.
+  int attachHostGrantCalls = 0;
+
+  /// The grant attached by [attachHostGrant], or `null` when none was attached
+  /// (an empty-set grant is `{}`, not `null`).
+  Set<String>? attachedHostGrant;
 
   @override
   Future<Object?> call(
@@ -53,7 +57,10 @@ final class FakeLoadedExtension implements LoadedExtension {
   Future<void> kill() async => killCount++;
 
   @override
-  void attachHostApi(HostCallPort? api) => attachedHostApi = api;
+  void attachHostGrant(Set<String>? permissions) {
+    attachHostGrantCalls++;
+    attachedHostGrant = permissions;
+  }
 }
 
 /// A [ExtensionTransport] that returns preset [LoadedExtension]s by uri, or a
@@ -92,8 +99,8 @@ final class FakeExtensionTransport implements ExtensionTransport {
   }
 }
 
-/// A [HostApiFactory] that counts [build] calls and returns a fail-closed
-/// [HostApi] over no-op collaborators.
+/// A [HostApiFactory] that counts [build] calls, records each build, and
+/// returns a fail-closed [HostApi] over no-op collaborators.
 ///
 /// A rejected load must never reach the factory: a register-then-rollback
 /// design would build the API and leave it attached.
@@ -101,9 +108,17 @@ final class FakeHostApiFactory implements HostApiFactory {
   /// Number of [build] calls.
   int buildCount = 0;
 
+  /// The extension id of every [build] call, in order.
+  final List<String> builtExtensionIds = <String>[];
+
+  /// The approval of every [build] call, in order.
+  final List<EffectiveApproval> builtApprovals = <EffectiveApproval>[];
+
   @override
   HostApi build(String extensionId, EffectiveApproval approval) {
     buildCount++;
+    builtExtensionIds.add(extensionId);
+    builtApprovals.add(approval);
     return HostApi(
       permissions: approval.permissions,
       extensionId: extensionId,

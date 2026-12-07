@@ -129,15 +129,14 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   ///
   /// When [approvals] is given, loading an extension also computes its
   /// [EffectiveApproval] from `extensions/<id>.yaml` (the owner-approved
-  /// subset of the manifest, M5 Step 9); the composition root reads it through
-  /// [approvalFor] to build the extension's `HostApi`. Without it every
-  /// extension gets [EffectiveApproval.none] (default deny).
+  /// subset of the manifest, M5 Step 9) and attaches its granted permissions to
+  /// the transport. Without it every extension gets [EffectiveApproval.none]
+  /// (default deny) and no host grant.
   new({
     required this.transport,
     this.approvals,
     this.memoryBackends,
     this.memoryBackendResolver,
-    this.hostApiFactory,
     this.publisher,
     this.profileReader,
     this.maxConsecutiveCrashes = 5,
@@ -164,12 +163,6 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   /// Resolves a loaded extension's opaque memory backend handle into a
   /// [MemoryPort] for [memoryBackends]. `null` leaves the registry fail-closed.
   final MemoryBackendPortResolver? memoryBackendResolver;
-
-  /// Builds the per-extension [HostApi] attached to a loaded extension's
-  /// transport (ADR-0030). `null` (the default) leaves every host-call
-  /// fail-closed (`forbidden`); the composition root installs a real factory
-  /// with [useHostApiFactory] before any extension is loaded.
-  HostApiFactory? hostApiFactory;
 
   /// Publishes lifecycle changes on the `extensions` topic, or `null` when the
   /// bloc is not wired to a publisher (a test or a run without SSE).
@@ -209,7 +202,8 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   /// The effective grant of the extension registered under [id]
   /// (docs/spec/extensions.md, section 11.4), or `null` when it is not loaded.
   ///
-  /// The composition root reads this to build the extension's `HostApi`.
+  /// The transport receives the granted permissions through `attachHostGrant`;
+  /// this getter exposes the full approval (permissions, observes, skills).
   EffectiveApproval? approvalFor(String id) => _approvals[id];
 
   /// The currently loaded extensions, in registration order.
@@ -359,7 +353,7 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   /// freshly spawned module.
   ///
   /// The risk check runs last, before `_register`: a rejection kills the module
-  /// and leaves `_loaded`, `_approvals`, the host API, the memory backend and
+  /// and leaves `_loaded`, `_approvals`, the host grant, the memory backend and
   /// the event subscription untouched, and does not set `_uris`, so it starts
   /// no restart loop. Crash-restart goes through this same admission point.
   Future<LoadedExtension> _spawn(String extensionId, Uri uri) async {
@@ -396,25 +390,15 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
 
   void _register(String extensionId, LoadedExtension loaded) {
     _loaded[extensionId] = loaded;
-    final ApprovalReader? reader = approvals;
-    final approval = reader?.read(loaded.manifest) ?? EffectiveApproval.none();
-    _approvals[extensionId] = approval;
-    final factory = hostApiFactory;
-    if (factory != null) {
-      loaded.attachHostApi(factory.build(extensionId, approval));
-    }
+    final approval = approvals?.read(loaded.manifest);
+    _approvals[extensionId] = approval ?? EffectiveApproval.none();
+    loaded.attachHostGrant(approval?.permissions.granted);
     _registerMemoryBackend(extensionId, loaded);
     _subs[extensionId] = loaded.events.listen((event) {
       if (event is ExtensionStateChanged && event.state == 'crashed') {
         add(ExtensionCrashedEvent(extensionId));
       }
     });
-  }
-
-  /// Installs the [HostApiFactory] used to attach a host-call port to each
-  /// loaded extension (ADR-0030). Call before any extension is loaded.
-  void useHostApiFactory(HostApiFactory factory) {
-    hostApiFactory = factory;
   }
 
   /// Installs the configuration blocks (for example `mcp`) delivered to every

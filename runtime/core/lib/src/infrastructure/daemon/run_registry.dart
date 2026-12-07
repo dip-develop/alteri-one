@@ -70,7 +70,7 @@ final class RunRegistry implements RunResourcePort {
     required JournalPort journal,
     required StatePublisher publisher,
     CheckpointRestorer? restorer,
-    RunHostScope Function(RunId runId, String root)? hostScope,
+    RunHostScope Function(RunId runId, String? root)? hostScope,
     // ignore: prefer_initializing_formals
   }) : _service = service,
        // ignore: prefer_initializing_formals
@@ -91,14 +91,14 @@ final class RunRegistry implements RunResourcePort {
   /// the model cannot (docs/spec/task-mode.md, section 29.2).
   final CheckpointRestorer? _restorer;
 
-  /// Builds the per-run host scope a built-in extension's host-call resolves
-  /// against, or `null` when the profile has no task workspace (ADR-0030).
+  /// Builds the per-run host scope a host-call resolves against, or `null`
+  /// when no scope builder is wired (a daemon without the task seam).
   ///
   /// The daemon supplies it so a built-in `workspace` tool runs against the
   /// real per-run [HostApi] (root confinement, `HostEffectJournal`,
-  /// `StoreCheckpointRecorder`); a `null` builder leaves every built-in
-  /// host-call fail-closed.
-  final RunHostScope Function(RunId runId, String root)? _hostScope;
+  /// `StoreCheckpointRecorder`); a `null` builder leaves every host-call
+  /// fail-closed.
+  final RunHostScope Function(RunId runId, String? root)? _hostScope;
 
   /// The active profile the runs execute; set by the daemon before the first
   /// `createRun`.
@@ -376,14 +376,16 @@ final class RunRegistry implements RunResourcePort {
     }
   }
 
-  /// Runs [body] inside the run's host scope when the profile has a task
-  /// workspace and a scope builder is wired, so a built-in extension's
-  /// host-call resolves the real per-run [HostApi] (ADR-0030). A `null` builder
-  /// or a profile without a workspace leaves the body unwrapped (fail-closed).
+  /// Runs [body] inside the run's host scope when a scope builder is wired, so
+  /// a host-call resolves the real per-run [HostApi] (ADR-0030). The root comes
+  /// from the run's `fsRoots` capability, not from the profile: an empty list
+  /// gives a scope with no root (a chat run). A `null` builder leaves the body
+  /// unwrapped (fail-closed).
   Future<RunResult> _runInScope(Run run, Future<RunResult> Function() body) {
     final builder = _hostScope;
-    final root = profile.taskConfig?.workspace.root;
-    if (builder == null || root == null) return body();
+    if (builder == null) return body();
+    final roots = run.capabilities.fsRoots;
+    final root = roots.isEmpty ? null : roots.first;
     return RunHostScope.run(scope: builder(run.id, root), body: body);
   }
 

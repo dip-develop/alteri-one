@@ -39,6 +39,8 @@ discovered → verified → spawned → active → draining → stopped
 
 - An isolate is not a sandbox. An extension in the same process can see the host's memory, read files, and call FFI. Therefore only signed extensions that the owner has explicitly approved are loaded.
 - Permissions: `net:<host>`, `host.memory.read`, `host.memory.write`, `host.secret:<NAME>`, `host.fs:<path>`. The host API checks the permission on every call; the effective set is `manifest.permissions ∩ extensions/<id>.yaml`, and a denied call is journalled and returns `call.error` `forbidden` (ADR-0023).
+- A loaded extension's `host.request` is resolved at run time from the run scope the call started under (ADR-0048). The static owner-approved grant is the permission set; the run contributes the root confinement, the run id, the journal and checkpoint seams, and the shell allowlist. A call is served only when exactly one non-closed run has a call in flight on that extension: outside any run, after the run finishes, or while two runs are open on the same extension, the answer is `forbidden`. The loaded extension never receives the built-in `workspace` grant.
+- The run's root confines the file system: a static `host.fs` grant can be narrowed by the run but never widened. In a run with no workspace the extension keeps its static grant and gets no file-system root, so an operation that reaches the file system answers `invalid_path`.
 - Secrets never enter the model context. An extension receives a secret value through `host.secret` only when it holds the permission.
 - The signing algorithm is Ed25519 over the canonical JSON of the manifest, using the `cryptography` package; the private key is a `0600` file outside the repository (T19 fallback, OS keyring deferred). For personal builds, the signing key belongs to the owner. The procedure for issuing, rotating, and revoking keys for public releases is described in [`docs/security/signing.md`](../security/signing.md) (ADR-0026).
 - A loaded module is the AOT snapshot `<module>` plus a sidecar manifest `<module>.json`, for example `weather.aot` and `weather.aot.json`. The extension id comes from the verified manifest, never from the file name.
@@ -182,6 +184,8 @@ The `minimal` build contains only chat and no extensions. The `official` build s
 `alterione doctor` reports the distribution check as `skipped` because the binary does not carry its build-time `distribution.yaml`, so the running daemon has nothing to compare against. Comparing the binary's contents with `distribution.yaml` and reporting a mismatch is not implemented.
 
 The host-call surface (section 11.5, ADR-0030) also carries a process and network capability (ADR-0033): `process.start`/`write_stdin`/`read_stdout`/`read_stderr`/`kill` and `net.request`/`read_body`/`close`, with a minimal `env_allow` environment resolved host-side and exact `process:<id>` / `net:<host>` permissions. LSP and MCP (section 28) are built on it; a stopped extension's child processes and sockets are closed through the `close()` lifecycle.
+
+A loaded extension's host calls resolve against the run that called it (ADR-0048): the owner-approved grant is attached when the extension loads, and each run supplies its root, run id, journal and checkpoint seams, and shell allowlist. A call outside a run, after it, or while two runs are open on the same loaded extension is `forbidden` (section 11.4).
 
 ## 11.8 Integrations in the MVP
 

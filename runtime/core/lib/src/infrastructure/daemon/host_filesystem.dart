@@ -84,15 +84,22 @@ String _basename(String path) {
 ///
 /// Also a [HostFileWriter] so the checkpoint restorer writes restored bytes
 /// back through the same confined path (docs/spec/task-mode.md, section 29.2).
+/// A `null` root (a run with no workspace) rejects every operation with
+/// [InvalidPathException] rather than failing at construction.
 final class DaemonHostFileSystem implements HostFileSystem, HostFileWriter {
-  /// Creates the file system rooted at [root].
+  /// Creates the file system rooted at [root], or fail-closed when it is
+  /// `null`.
   new(this.root);
 
-  /// The run's workspace root every path is resolved against.
-  final String root;
+  /// The run's workspace root every path is resolved against, or `null` when
+  /// the run has no workspace.
+  final String? root;
 
-  String _resolve(String path) =>
-      resolveHostWorkspacePath(root: root, path: path);
+  String _resolve(String path) {
+    final root = this.root;
+    if (root == null) throw InvalidPathException(path);
+    return resolveHostWorkspacePath(root: root, path: path);
+  }
 
   @override
   Future<List<int>> read(String path) => File(_resolve(path)).readAsBytes();
@@ -147,14 +154,17 @@ final class DaemonHostFileSystem implements HostFileSystem, HostFileWriter {
 /// `null` so the recorder records no file; every other read error propagates so
 /// the checkpoint is not silently skipped (fail-closed).
 final class DaemonHostFileReader implements HostFileReader {
-  /// Creates the reader over [root].
+  /// Creates the reader over [root], or fail-closed when it is `null`.
   new(this.root);
 
-  /// The run's workspace root every path is resolved against.
-  final String root;
+  /// The run's workspace root every path is resolved against, or `null` when
+  /// the run has no workspace.
+  final String? root;
 
   @override
   Future<List<int>?> read(String path) async {
+    final root = this.root;
+    if (root == null) throw InvalidPathException(path);
     try {
       return await DaemonHostFileSystem(root).read(path);
     } on FileSystemException {
@@ -471,7 +481,9 @@ final class _HttpEntry {
 /// before a write-class effect, so a `task` run creates a checkpoint before the
 /// file changes and the daemon's `RunView.changedFiles` is built from the
 /// journal (docs/spec/task-mode.md, section 29.2). A `null` store or run id
-/// leaves the host-calls un-journalled (a chat run or a test).
+/// leaves the host-calls un-journalled (a chat run or a test). A `null` [root]
+/// (a run with no workspace) builds a fail-closed file system that rejects
+/// every path.
 final class DaemonHostApiFactory implements HostApiFactory {
   /// Creates the factory over the host seams and the run [root].
   new({
@@ -488,8 +500,8 @@ final class DaemonHostApiFactory implements HostApiFactory {
     this.shellAllowlist = const [],
   });
 
-  /// The run's workspace root.
-  final String root;
+  /// The run's workspace root, or `null` when the run has no workspace.
+  final String? root;
   final SecretStore secrets;
   final HostNet net;
   final MemoryPort memory;

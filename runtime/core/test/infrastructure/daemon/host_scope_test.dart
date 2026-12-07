@@ -9,6 +9,7 @@ import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
 
 import '../../application/agent_fakes.dart';
+import '../../application/extension_fakes.dart';
 
 /// A [HostShell] that records the argv it receives and succeeds.
 final class RecordingShell implements HostShell {
@@ -84,5 +85,79 @@ void main() {
         expect(shell.calls, hasLength(1), reason: 'the denied argv never runs');
       },
     );
+  });
+
+  group('no-root host', () {
+    HostApi noRootApi() =>
+        DaemonHostApiFactory(
+          root: null,
+          secrets: const FailClosedSecretStore(),
+          net: const FailClosedHostNet(),
+          memory: const FailClosedMemoryPort(),
+          journal: FakeJournal(),
+        ).build(
+          'weather',
+          EffectiveApproval(
+            EffectivePermissions(const {'host.fs:/repo'}),
+            const <String>{},
+            const <String>{},
+          ),
+        );
+
+    test('a no-root factory rejects every filesystem op', () async {
+      final api = noRootApi();
+
+      await expectLater(
+        api.readText('/repo/a.txt'),
+        throwsA(isA<InvalidPathException>()),
+      );
+      await expectLater(
+        api.writeText('/repo/a.txt', 'x'),
+        throwsA(isA<InvalidPathException>()),
+      );
+      await expectLater(
+        api.createText('/repo/a.txt', 'x'),
+        throwsA(isA<InvalidPathException>()),
+      );
+      await expectLater(
+        api.delete('/repo/a.txt'),
+        throwsA(isA<InvalidPathException>()),
+      );
+      await expectLater(
+        api.list('/repo'),
+        throwsA(isA<InvalidPathException>()),
+      );
+      await expectLater(
+        api.search('/repo', 'x'),
+        throwsA(isA<InvalidPathException>()),
+      );
+    });
+
+    test('a loaded host never inherits the built-in workspace grant', () {
+      final factory = FakeHostApiFactory();
+      final scope = RunHostScope(
+        runId: RunId('run-0'),
+        root: '/repo',
+        factory: factory,
+        builtInExtensionId: 'workspace',
+        builtInApproval: workspaceHostApproval(
+          root: '/repo',
+          shellAllowlist: const [
+            ['echo'],
+          ],
+        ),
+      );
+
+      final loaded = scope.loadedHost('weather', const {'host.fs:/repo'});
+
+      expect(loaded, isNotNull);
+      expect(factory.builtExtensionIds, ['weather']);
+      expect(
+        factory.builtApprovals.single.permissions.grants('host.shell'),
+        isFalse,
+      );
+      // The built-in grant would allow shell; the loaded host does not.
+      expect(scope.builtInApproval.permissions.grants('host.shell'), isTrue);
+    });
   });
 }

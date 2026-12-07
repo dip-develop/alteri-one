@@ -48,7 +48,6 @@ Future<int> runAlteriOne(
   ToolRegistry? toolRegistry,
   List<MemoryBackendHandle> memoryBackends = const <MemoryBackendHandle>[],
   MemoryBackendPortResolver? memoryBackendResolver,
-  HostApiFactory? hostApiFactory,
   void Function(ExtensionContext) registerBuiltIns = _noBuiltIns,
   Stream<void>? serveStop,
   Duration serveShutdownTimeout = const Duration(seconds: 30),
@@ -72,7 +71,6 @@ Future<int> runAlteriOne(
       toolRegistry: toolRegistry,
       memoryBackends: memoryBackends,
       memoryBackendResolver: memoryBackendResolver,
-      hostApiFactory: hostApiFactory,
       registerBuiltIns: registerBuiltIns,
       serveStop: serveStop,
       serveShutdownTimeout: serveShutdownTimeout,
@@ -117,7 +115,6 @@ Future<int> _serve({
   required ToolRegistry? toolRegistry,
   required List<MemoryBackendHandle> memoryBackends,
   required MemoryBackendPortResolver? memoryBackendResolver,
-  required HostApiFactory? hostApiFactory,
   required void Function(ExtensionContext) registerBuiltIns,
   required Stream<void>? serveStop,
   required Duration serveShutdownTimeout,
@@ -181,7 +178,6 @@ Future<int> _serve({
       toolRegistry: toolRegistry ?? context.registry,
       memoryBackends: context.memoryBackends,
       memoryBackendResolver: memoryBackendResolver,
-      hostApiFactory: hostApiFactory,
     );
   } on StateError catch (error) {
     await subscription.cancel();

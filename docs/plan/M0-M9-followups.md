@@ -1,6 +1,6 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1 done; B2–B9 not started)
+- Status: In progress (B1–B3 done; B4–B9 not started)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
 - ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
 - Tracking issue: #218
@@ -29,8 +29,8 @@ spec decision.
 
 ### B1 — Context compaction (ADR-0031)
 
-In scope: accepted ADR-0031 and `docs/spec/storage.md` section 15.7. No owner
-approval needed.
+Done in PR #224. In scope: accepted ADR-0031 and `docs/spec/storage.md`
+section 15.7. No owner approval needed.
 
 - [x] Step 1: Add the domain type and journal record — `CompactionRecord` in `runtime/core/lib/src/domain/compaction.dart`, `appendCompaction`/`compactionsForRun` on `JournalPort`, the `kind: 'compaction'` record in `HiveJournal`, and the public export. Tests: `runtime/core/test/infrastructure/hive_journal_test.dart`.
 - [x] Step 2: Add the pure compaction module — trigger estimate, summary through `LlmPort`, deterministic extractive fallback, and taint union. Tests: `runtime/core/test/application/context_compaction_test.dart`.
@@ -44,15 +44,19 @@ B1.
 
 ### B2 — Durable trigger-rejection records (ADR-0036 Q24 residual)
 
-**Needs owner approval; not started.** Rejections live in
-`TriggersState.rejections` in memory only; persisting them changes the trigger
-store contract.
+Done in PR #225 and [ADR-0047](../adr/0047-durable-trigger-rejection-records.md).
+The owner approved persistence; the decision text is in that ADR.
+
+- [x] Step 1: Add `TriggerRejectionStorePort` and the bounded `HiveTriggerRejectionStore` box next to `triggers`, keyed by trigger and decoded before matching.
+- [x] Step 2: Wire the cubit to persist each rejection, seed the in-memory log on startup, and swallow a failing store so admission is unchanged.
+- [x] Step 3: Verify round-trip, reopen persistence, retention, per-trigger independence, a failed append, and a throwing seed. Tests: `runtime/core/test/infrastructure/journal/hive_trigger_rejection_store_test.dart` and `runtime/core/test/application/triggers_cubit_test.dart`.
 
 ### B3 — Per-run host for loaded extensions (ADR-0030 residual)
 
-**Needs owner confirmation; not started.** Loaded extensions get one host grant
-attached at load; a per-run host is the residual of ADR-0030 and a loaded `lsp`
-extension returns `null` from `workspaceRoot()` (fail-closed).
+Done in [ADR-0048](../adr/0048-run-time-host-grant-resolution.md).
+
+- [x] Step 1: Plumb the scope — nullable `RunHostScope.root`, `isClosed`, `loadedHost`, an async `RunHostScope.run` that closes the scope, `attachHostGrant` on the transport, and a scope published for every run; remove the dead `hostApiFactory` plumbing. Tests: `runtime/core/test/application/run_host_scope_test.dart`, `runtime/core/test/infrastructure/daemon/run_registry_test.dart`, `runtime/core/test/infrastructure/daemon/host_scope_test.dart`, `runtime/core/test/application/extensions_bloc_test.dart`.
+- [x] Step 2: Resolve a loaded `host.request` from the caller's run scope — in-flight attribution, one-non-closed-scope rule, per-scope-identity host cache, restored op error mapping, and the security negatives. Tests: `runtime/core/test/infrastructure/extension/isolate_extension_transport_test.dart`.
 
 ### B4 — Wire `Budget.task()` as the task-mode default
 
@@ -100,12 +104,17 @@ owner accepts the `PolicyGate` change.
 
 - [x] T18: context compaction quality — goals and open items preserved (resolved in the spike; B1 verifies the loop wiring keeps the property).
 - [ ] T8: dotprompt rendering (B5) — stays unresolved until the package is implemented or moved to a post-MVP decision.
-- [ ] Q24: durable trigger-rejection records (B2) — stays unresolved until the owner approves persistence or moves it to post-MVP.
+- [x] Q24: durable trigger-rejection records (B2) — resolved by ADR-0047 and `HiveTriggerRejectionStore`.
 
 ## Outcome
 
-B1 landed: the `CompactionRecord` and `kind: 'compaction'` journal record, the
-pure compaction module, the agent-loop trigger at 75 % of the
+B1 landed (PR #224): the `CompactionRecord` and `kind: 'compaction'` journal
+record, the pure compaction module, the agent-loop trigger at 75 % of the
 provider-reported window (off when it is null), and the resume rebuild from the
-last record. B2–B9 are not started. What landed, what was postponed, and any
-decision that changed is recorded here as each batch closes.
+last record. B2 landed (PR #225): the bounded durable rejection store behind
+`TriggerRejectionStorePort`, seeded into the in-memory log on startup. B3 landed
+on `feat/218-b3-per-run-host`: every run publishes a host scope, and a loaded
+extension's host call is resolved from the call's run with the static
+owner-approved grant and the run's confinement (ADR-0048). B4–B9 are not
+started. What landed, what was postponed, and any decision that changed is
+recorded here as each batch closes.

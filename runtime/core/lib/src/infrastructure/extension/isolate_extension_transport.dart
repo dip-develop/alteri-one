@@ -38,10 +38,10 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 
 import '../../application/host_api.dart';
+import '../../application/run_host_scope.dart';
 import '../../application/state_publisher.dart';
 import '../../domain/cancel_token.dart';
 import '../../domain/ports/extension_transport.dart';
-import '../../domain/ports/host_call_port.dart';
 import '../../domain/ports/manifest_verifier.dart';
 
 /// Thrown by [IsolateLoadedExtension.call] when the extension replies
@@ -185,9 +185,23 @@ final class IsolateLoadedExtension implements LoadedExtension {
   bool _draining = false;
   bool _killed = false;
 
-  /// The host-call port serving this extension's `host.request` frames, or
-  /// `null` (fail-closed: every host-call is answered `forbidden`).
-  HostCallPort? _hostApi;
+  /// The static owner-approved permission set for this extension's host-calls,
+  /// or `null` (fail-closed: every host-call is answered `forbidden`).
+  Set<String>? _hostGrant;
+
+  /// In-flight [LoadedExtension.call]s keyed by the run scope the caller's zone
+  /// published, with the number of calls still open.
+  ///
+  /// A `host.request` is read on the reply listener's zone, which is fixed when
+  /// the port is listened to and never sees the caller's scope (ADR-0048). The
+  /// counter is therefore captured by [call] in the caller's zone and read by
+  /// [_handleHostRequest]: a request is attributable only while exactly one
+  /// non-closed scope has a call in flight.
+  final Map<RunHostScope, int> _inFlight = <RunHostScope, int>{};
+
+  /// The host built for the scope that last served a request.
+  HostApi? _cachedHost;
+  RunHostScope? _cachedHostScope;
 
   final Completer<SendPort> _hello = Completer<SendPort>();
   bool _ready = false;
@@ -214,7 +228,8 @@ final class IsolateLoadedExtension implements LoadedExtension {
   MemoryBackendHandle? get memoryBackend => null;
 
   @override
-  void attachHostApi(HostCallPort? api) => _hostApi = api;
+  void attachHostGrant(Set<String>? permissions) =>
+      _hostGrant = permissions == null ? null : Set.unmodifiable(permissions);
 
   /// Receives the `hello` frame, verifies the manifest, and marks the extension
   /// ready. Throws [ExtensionTimeout] or [ExtensionRejected] on failure.
@@ -271,23 +286,26 @@ final class IsolateLoadedExtension implements LoadedExtension {
     }
   }
 
-  /// Routes one `host.request` frame to the attached [HostCallPort] and replies
-  /// with a `host.result` or `host.error` frame (ADR-0030).
+  /// Answers one `host.request` frame (ADR-0030, ADR-0048).
   ///
-  /// An unattached port answers `forbidden` (fail-closed); an unknown op or a
-  /// rejected argv answers `invalid_request`; a path escape answers
-  /// `invalid_path`; any other failure answers `failed`. The reply is sent on
-  /// the extension's port, never on the host's, so a reply cannot loop back.
+  /// The host is resolved from the caller's run scope through
+  /// [_hostForCurrentRequest]; when no scope is attributable the call is
+  /// forbidden (fail-closed). An unknown op or a rejected argv answers
+  /// `invalid_request`, a path escape answers `invalid_path`; any other failure
+  /// answers `failed`. The reply is sent on the extension's port, never on the
+  /// host's, so a reply cannot loop back.
   Future<void> _handleHostRequest(HostRequestFrame frame) async {
     final extension = _extension;
     if (extension == null) return;
-    final api = _hostApi;
+    final api = _hostForCurrentRequest();
     if (api == null) {
       _sendHostError(
         extension,
         frame.id,
         ApiErrorCode.forbidden,
-        'no host api attached',
+        _hostGrant == null
+            ? 'no host grant attached'
+            : 'no single run to attribute the call to',
       );
       return;
     }
@@ -325,6 +343,53 @@ final class IsolateLoadedExtension implements LoadedExtension {
       );
     } on Object catch (error) {
       _sendHostError(extension, frame.id, 'failed', '$error');
+    }
+  }
+
+  /// The host that serves the current request, or `null` when it must be
+  /// forbidden.
+  ///
+  /// The static grant is the only permission source; the run contributes root
+  /// confinement, the run id, the journal/checkpoints, and the shell allowlist
+  /// through [RunHostScope.loadedHost]. The built-in grant is never consulted.
+  /// The host is cached by scope identity so repeated host-calls in one run
+  /// reuse it and a resumed run (same id, new scope) gets a fresh one.
+  HostApi? _hostForCurrentRequest() {
+    final grant = _hostGrant;
+    if (grant == null) return null;
+    final scope = _attributableScope();
+    if (scope == null) return null;
+    final cached = _cachedHost;
+    if (cached != null && identical(_cachedHostScope, scope)) return cached;
+    final host = scope.loadedHost(manifest.id, grant);
+    if (host == null) return null;
+    _closeCachedHost();
+    _cachedHost = host;
+    _cachedHostScope = scope;
+    return host;
+  }
+
+  /// The one non-closed scope with an in-flight call, or `null` when none or
+  /// more than one is open (ambiguous, so no host can be chosen).
+  RunHostScope? _attributableScope() {
+    _inFlight.removeWhere((scope, _) => scope.isClosed);
+    if (_inFlight.length != 1) return null;
+    return _inFlight.keys.single;
+  }
+
+  void _closeCachedHost() {
+    _cachedHost?.close();
+    _cachedHost = null;
+    _cachedHostScope = null;
+  }
+
+  void _releaseScope(RunHostScope? scope) {
+    if (scope == null) return;
+    final remaining = (_inFlight[scope] ?? 0) - 1;
+    if (remaining <= 0) {
+      _inFlight.remove(scope);
+    } else {
+      _inFlight[scope] = remaining;
     }
   }
 
@@ -395,7 +460,7 @@ final class IsolateLoadedExtension implements LoadedExtension {
     String tool,
     Map<String, Object?> input,
     CancelToken cancel,
-  ) {
+  ) async {
     if (_killed) {
       throw const ExtensionRejected('extension is stopped');
     }
@@ -407,21 +472,37 @@ final class IsolateLoadedExtension implements LoadedExtension {
       throw const ExtensionRejected('extension is not ready');
     }
     cancel.throwIfCancelled();
-    final id = 'c${_nextId++}';
-    final completer = Completer<Object?>();
-    _pending[id] = completer;
-    extension.send(
-      CallFrame(kind: callFrameKind, id: id, tool: tool, input: input).toJson(),
-    );
-    if (cancel.isCancelled) {
-      // Cancelled between the check and the send: tell the extension to drop
-      // the call and fail fast instead of waiting for a reply that will not
-      // come (the SDK drops a cancelled call's result).
-      extension.send(CancelFrame(kind: cancelFrameKind, id: id).toJson());
-      _pending.remove(id);
-      return Future<Object?>.error(const RunCancelledException());
+    // Capture the caller's run scope here: the reply listener's zone is fixed
+    // at listen() and never sees it, so a host.request can only be attributed
+    // while this call is counted in the scope it started under (ADR-0048).
+    final scope = RunHostScope.current;
+    if (scope != null) {
+      _inFlight[scope] = (_inFlight[scope] ?? 0) + 1;
     }
-    return completer.future;
+    try {
+      final id = 'c${_nextId++}';
+      final completer = Completer<Object?>();
+      _pending[id] = completer;
+      extension.send(
+        CallFrame(
+          kind: callFrameKind,
+          id: id,
+          tool: tool,
+          input: input,
+        ).toJson(),
+      );
+      if (cancel.isCancelled) {
+        // Cancelled between the check and the send: tell the extension to drop
+        // the call and fail fast instead of waiting for a reply that will not
+        // come (the SDK drops a cancelled call's result).
+        extension.send(CancelFrame(kind: cancelFrameKind, id: id).toJson());
+        _pending.remove(id);
+        throw const RunCancelledException();
+      }
+      return await completer.future;
+    } finally {
+      _releaseScope(scope);
+    }
   }
 
   /// Subscribes the extension to the owner-granted topics and pipes each
@@ -507,7 +588,8 @@ final class IsolateLoadedExtension implements LoadedExtension {
       await sub.cancel();
     }
     _observations.clear();
-    _hostApi?.close();
+    _closeCachedHost();
+    _inFlight.clear();
     if (_pending.isEmpty) {
       await kill();
       return;
@@ -532,7 +614,8 @@ final class IsolateLoadedExtension implements LoadedExtension {
       await sub.cancel();
     }
     _observations.clear();
-    _hostApi?.close();
+    _closeCachedHost();
+    _inFlight.clear();
     _failPending(const ExtensionRejected('extension killed'));
     isolate.kill(priority: Isolate.immediate);
     _replies.close();

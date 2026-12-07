@@ -7,7 +7,6 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 
 import '../../domain/cancel_token.dart';
-import '../../domain/ids.dart';
 import '../../domain/ports/tool_port.dart';
 import '../host_api.dart';
 import '../run_host_scope.dart';
@@ -271,25 +270,30 @@ final class HostApiClient implements HostClient {
 
 /// The default [HostClient] of a built-in extension: it resolves the current
 /// run's real [HostApi] from the ambient [RunHostScope] on the first host-call
-/// and caches it for the run (ADR-0030).
+/// and caches it for that scope (ADR-0030).
 ///
 /// Outside a run the scope is absent, so every call is refused (fail-closed).
-/// The built [HostApiClient] is rebuilt when the run id changes, so a resumed
-/// run (same id) reuses it and a later run (new id) gets a fresh one.
+/// The cache is keyed on the scope object, not the run id: a resumed run keeps
+/// the id but gets a new scope. A call whose zone still carries a closed scope
+/// (a leaked timed-out continuation) is denied rather than served from the
+/// cache.
 final class _ScopedHostClient implements HostClient {
   HostClient? _inner;
-  RunId? _cachedFor;
+  RunHostScope? _cachedScope;
 
   HostClient _client() {
     final scope = RunHostScope.current;
     if (scope == null) return const _DenyHostClient();
+    // A continuation can outlive the run body (a timed-out tool call): its zone
+    // still carries the scope, but the scope is closed. Never reuse its host.
+    if (scope.isClosed) return const _DenyHostClient();
     final cached = _inner;
-    if (cached != null && _cachedFor == scope.runId) return cached;
+    if (cached != null && identical(_cachedScope, scope)) return cached;
     final client = HostApiClient(
-      scope.factory.build(scope.extensionId, scope.approval),
+      scope.factory.build(scope.builtInExtensionId, scope.builtInApproval),
     );
     _inner = client;
-    _cachedFor = scope.runId;
+    _cachedScope = scope;
     return client;
   }
 

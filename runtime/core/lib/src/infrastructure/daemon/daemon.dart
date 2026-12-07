@@ -270,7 +270,6 @@ final class Daemon {
     ToolRegistry? toolRegistry,
     List<MemoryBackendHandle> memoryBackends = const <MemoryBackendHandle>[],
     MemoryBackendPortResolver? memoryBackendResolver,
-    HostApiFactory? hostApiFactory,
     StopSignal? stopSignal,
     int? contextWindowTokens,
   }) async {
@@ -353,13 +352,6 @@ final class Daemon {
           spec.name: spec.risk,
       };
       _profile!.validateToolRisks(declaredRisks);
-      // Install the host-call factory before any extension is loaded, so a loaded
-      // extension's transport gets a per-extension HostApi attached at register
-      // time (ADR-0030). Null leaves every host-call fail-closed (forbidden).
-      final factory = hostApiFactory;
-      if (factory != null) {
-        getIt<ExtensionsBloc>().useHostApiFactory(factory);
-      }
       // Deliver the validated configuration blocks (for example `mcp`, `lsp`) to
       // the loaded-extension transport before any extension is loaded, so a
       // spawned extension reads its own block through `ExtensionContext.config`
@@ -369,8 +361,8 @@ final class Daemon {
         'lsp': lspBlockFromSpecs(_config.lspServers),
       });
 
-      // Enqueue the verified modules after the transport, approvals, host API,
-      // and config blocks are in place. A pair that failed verification was
+      // Enqueue the verified modules after the transport, approvals, and config
+      // blocks are in place. A pair that failed verification was
       // already skipped by `install()` and is recorded in `rejected`, so it is
       // never handed to the bloc.
       for (final module in await installer.install()) {
@@ -533,27 +525,27 @@ final class Daemon {
     );
   }
 
-  /// Builds the per-run host scope a built-in extension's host-call resolves
-  /// against, or `null` when the profile has no task workspace (ADR-0030).
+  /// Builds the per-run host scope a host-call resolves against (ADR-0030).
   ///
-  /// The scope names the built-in `workspace` extension (the only built-in that
-  /// makes host-calls in the MVP) and grants it `host.fs:<root>` over the run's
-  /// workspace, so a `task` run's `workspace__write`/`patch` reach the real
-  /// [DaemonHostApiFactory] and take a [StoreCheckpointRecorder] checkpoint
-  /// before the file changes (docs/spec/task-mode.md, section 29.2). It also
-  /// grants `host.shell` when the profile configures a non-empty
+  /// The scope is built for every run: the journal and transcript are
+  /// registered by the time the registry is built. For a rooted run the
+  /// built-in `workspace` extension (the only built-in that makes host-calls in
+  /// the MVP) is granted `host.fs:<root>`, so `workspace__write`/`patch` reach
+  /// the real [DaemonHostApiFactory] and take a [StoreCheckpointRecorder]
+  /// checkpoint before the file changes (docs/spec/task-mode.md, section 29.2).
+  /// It also grants `host.shell` when the profile configures a non-empty
   /// `shell_allowlist`; with no allowlist shell stays forbidden, so only
-  /// allowlisted argv prefixes can run at the host boundary (section 29.1). The
+  /// allowlisted argv prefixes can run at the host boundary (section 29.1). A
+  /// run with no root (a chat run) gets [EffectiveApproval.none] as its
+  /// built-in grant and a factory whose filesystem rejects every path. The
   /// secrets, net, and memory seams are fail-closed: the workspace file
-  /// operations do not use them. A profile without a `workspace` block leaves
-  /// the builder `null`, so a chat run's built-in host stays fail-closed.
-  RunHostScope Function(RunId runId, String root)? _buildHostScope() {
-    if (_profile?.taskConfig?.workspace == null) return null;
+  /// operations do not use them.
+  RunHostScope Function(RunId runId, String? root) _buildHostScope() {
     final journal = getIt<JournalPort>();
     final transcript = getIt<TranscriptPort>();
     final shellAllowlist =
         _profile?.taskConfig?.shellAllowlist ?? const <List<String>>[];
-    return (RunId runId, String root) => RunHostScope(
+    return (RunId runId, String? root) => RunHostScope(
       runId: runId,
       root: root,
       factory: DaemonHostApiFactory(
@@ -566,11 +558,10 @@ final class Daemon {
         runId: runId,
         shellAllowlist: shellAllowlist,
       ),
-      extensionId: 'workspace',
-      approval: workspaceHostApproval(
-        root: root,
-        shellAllowlist: shellAllowlist,
-      ),
+      builtInExtensionId: 'workspace',
+      builtInApproval: root == null
+          ? EffectiveApproval.none()
+          : workspaceHostApproval(root: root, shellAllowlist: shellAllowlist),
     );
   }
 

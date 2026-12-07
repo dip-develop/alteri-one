@@ -40,7 +40,7 @@ final class _FakeLoadedExtension implements LoadedExtension {
   Future<void> kill() async => killCount++;
 
   @override
-  void attachHostApi(HostCallPort? api) {}
+  void attachHostGrant(Set<String>? permissions) {}
 }
 
 /// A [ExtensionTransport] that returns a preset [LoadedExtension].

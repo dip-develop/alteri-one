@@ -686,8 +686,8 @@ Future<T> _runInScope<T>(String root, Future<T> Function() body) =>
         runId: RunId('run-x'),
         root: root,
         factory: _DenyFactory(),
-        extensionId: 'lsp',
-        approval: EffectiveApproval(
+        builtInExtensionId: 'lsp',
+        builtInApproval: EffectiveApproval(
           EffectivePermissions({'host.fs:$root'}),
           const <String>{},
           const <String>{},
