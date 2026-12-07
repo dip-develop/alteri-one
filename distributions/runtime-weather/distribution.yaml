@@ -1,0 +1,17 @@
+# The runtime-weather build: the weather extension loaded as a signed AOT module.
+# Schema: docs/spec/extensions.md, section 11.7. Built by `alterione build`.
+name: runtime-weather
+version: 0.0.1
+mode: local
+
+providers:
+  - package: alteri_one_provider_llama_cpp
+    version: ^0.3.0
+
+extensions:
+  - package: alteri_one_ext_weather
+    version: ^0.1.0
+    load: runtime
+
+defaults:
+  profile: assistant

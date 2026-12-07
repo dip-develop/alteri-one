@@ -17,6 +17,7 @@ import 'package:alteri_one_extension_signing/alteri_one_extension_signing.dart';
 import 'package:test/test.dart';
 
 import '../application/agent_fakes.dart';
+import '../application/extension_fakes.dart';
 
 /// A [LlmPort] whose first turn requests [toolName] and whose second turn
 /// finishes, so a run reaches an active tool call.
@@ -678,6 +679,82 @@ void main() {
       },
     );
   });
+
+  group('extensions resource', () {
+    test('load resolves a relative data path to an absolute module URI', () async {
+      // A relative ALTERIONE_HOME is legal; the route must not hand a relative
+      // URI to Isolate.spawnUri, which would resolve it against bundle/bin/.
+      final relativeRoot = Directory(
+        '.dart_tool/daemon_relative_home_'
+        '${DateTime.now().microsecondsSinceEpoch}',
+      )..createSync(recursive: true);
+      addTearDown(() {
+        if (relativeRoot.existsSync()) {
+          relativeRoot.deleteSync(recursive: true);
+        }
+      });
+      final HomePaths relativePaths = HomePaths.resolve(
+        alterioneHome: relativeRoot.path,
+      );
+      expect(
+        relativePaths.data.startsWith(Platform.pathSeparator),
+        isFalse,
+        reason: 'the test needs a relative data path',
+      );
+      final module = File('${relativePaths.data}/extensions/weather.aot')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(<int>[1, 2, 3]);
+      final transport = FakeExtensionTransport(
+        loaded: FakeLoadedExtension(
+          manifest: ExtensionManifest(
+            id: 'weather',
+            version: '1.0.0',
+            contract: '2.0.0',
+            sdk: '3.14.0',
+            target: 'linux-x64',
+            provides: ExtensionProvides(
+              tools: const <String>[],
+              triggers: const <String>[],
+              channels: const <String>[],
+              context: const <String>[],
+              memoryBackend: false,
+              skills: const <String>[],
+            ),
+            permissions: const <String>[],
+            sha256: 'abc123',
+            signature: 'deadbeef',
+          ),
+          events: const Stream<AgentEvent>.empty(),
+        ),
+      );
+      final bloc = ExtensionsBloc(transport: transport);
+      addTearDown(bloc.close);
+      final resource = ExtensionsResource(bloc, relativePaths);
+
+      final result = await resource.loadExtension('weather');
+      expect(result, isA<ExtensionActionApplied>());
+
+      await _awaitRegistryState(bloc, 'weather', ExtensionLifecycle.loaded);
+      expect(transport.spawnCalls, hasLength(1));
+      final spawnUri = transport.spawnCalls.single;
+      expect(spawnUri.isAbsolute, isTrue);
+      expect(spawnUri, File(module.path).absolute.uri);
+    });
+  });
+}
+
+/// Polls [bloc] until [id] reaches [lifecycle], or fails after a short wait.
+Future<void> _awaitRegistryState(
+  ExtensionsBloc bloc,
+  String id,
+  ExtensionLifecycle lifecycle,
+) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (DateTime.now().isBefore(deadline)) {
+    if (bloc.state.registry[id] == lifecycle) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  fail('$id did not reach ${lifecycle.name}');
 }
 
 /// Polls [registry] until run [id] reaches [state], or 2 s elapse.

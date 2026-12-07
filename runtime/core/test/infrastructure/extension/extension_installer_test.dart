@@ -111,6 +111,47 @@ void main() {
       expect(subject.rejected, isEmpty);
     });
 
+    test('a relative data directory returns an absolute module URI', () async {
+      // A relative `<data>` path yields a relative `module.uri`, which
+      // `Isolate.spawnUri` would resolve against the host binary's directory, so
+      // the installer must return the absolute URI.
+      final cwd = Directory.current;
+      final nested = await cwd.createTemp('.tmp_relative_installer_');
+      addTearDown(() async {
+        if (nested.existsSync()) await nested.delete(recursive: true);
+      });
+      final suffix = nested.path.substring(cwd.path.length + 1);
+      final relativeConfig = Directory('$suffix/config')
+        ..createSync(recursive: true);
+      final relativeData = Directory('$suffix/data/extensions')
+        ..createSync(recursive: true);
+      File(
+        '${relativeConfig.path}/trust.yaml',
+      ).writeAsStringSync(File('${config.path}/trust.yaml').readAsStringSync());
+      final module = File('${relativeData.path}/weather.aot')
+        ..writeAsBytesSync(utf8.encode('relative module'));
+      final manifest = _manifestJson(
+        id: 'weather',
+        sha256: sha256Hex(module.readAsBytesSync()),
+        keyId: 'owner',
+      );
+      manifest['signature'] = await signer.sign(
+        manifest,
+        privateKey: privateKey,
+      );
+      File('${module.path}.json').writeAsStringSync(jsonEncode(manifest));
+
+      final subject = ExtensionInstaller(
+        configDir: relativeConfig,
+        dataExtensionsDir: relativeData,
+      );
+      final modules = await subject.install();
+
+      expect(modules, hasLength(1));
+      expect(modules.single.uri.isAbsolute, isTrue);
+      expect(modules.single.uri.scheme, 'file');
+    });
+
     test('a pair whose sidecar fails verification is skipped', () async {
       final File module = await signedPair(fileName: 'weather', id: 'weather');
       // Tamper the module after it was signed.

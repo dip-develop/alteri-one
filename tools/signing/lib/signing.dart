@@ -11,3 +11,4 @@ library;
 export 'package:alteri_one_extension_signing/alteri_one_extension_signing.dart';
 
 export 'src/key_store.dart';
+export 'src/trust_reader.dart';

@@ -10,6 +10,7 @@ import '../domain/extension_tool_risk.dart';
 import '../domain/ports/extension_transport.dart';
 import '../domain/profile.dart';
 import 'config/configuration_exception.dart';
+import 'config/extension_declaration_loader.dart' show isValidLlmName;
 import 'host_api.dart';
 import 'memory_backend_registry.dart';
 import 'state_publisher.dart';
@@ -179,10 +180,6 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   /// bloc can be built before or after the profile is installed.
   final ProfileReader? profileReader;
 
-  /// The `{extId}__{name}` shape the model sees (docs/spec/extensions.md,
-  /// section 11.5): `[a-z0-9_]`, up to 48 characters.
-  static final RegExp _llmName = RegExp(r'^[a-z0-9_]{1,48}$');
-
   /// How many consecutive crashes an extension may have before it is stopped.
   final int maxConsecutiveCrashes;
 
@@ -194,6 +191,12 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
   final Map<String, Uri> _uris = {};
   final Map<String, int> _crashes = {};
   final Map<String, EffectiveApproval> _approvals = {};
+
+  /// Ids with a load in flight, so concurrent loads of one id spawn a single
+  /// isolate; the second event is dropped and leaves the first registration
+  /// intact. Crash-restart goes through [_spawn] directly and is not tracked
+  /// here.
+  final Set<String> _loading = {};
 
   /// The configuration blocks (for example `mcp`) delivered to every spawned
   /// extension's transport (M8 Step 4; Option B). Empty until the composition
@@ -246,22 +249,35 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
 
   /// Spawns and registers an extension; a rejection from [_spawn] leaves the
   /// registry untouched and reports `crashed` (see [_spawn]).
+  ///
+  /// A load already in flight or already loaded for the same id is dropped:
+  /// the route reads the state before this async event applies, so two
+  /// concurrent requests for a `stopped` id would otherwise both spawn and the
+  /// second would orphan the first isolate. The loaded check also covers the
+  /// core's `sequential()` transformer, where the second queued event runs only
+  /// after the first registration completed.
   Future<void> _onLoad(
     String extensionId,
     Uri uri,
     Emitter<ExtensionsState> emit,
   ) async {
-    _crashes.remove(extensionId);
-    final LoadedExtension loaded;
+    if (_loaded.containsKey(extensionId)) return;
+    if (!_loading.add(extensionId)) return;
     try {
-      loaded = await _spawn(extensionId, uri);
-    } on Object {
-      emit(_with(extensionId, ExtensionLifecycle.crashed));
-      return;
+      _crashes.remove(extensionId);
+      final LoadedExtension loaded;
+      try {
+        loaded = await _spawn(extensionId, uri);
+      } on Object {
+        emit(_with(extensionId, ExtensionLifecycle.crashed));
+        return;
+      }
+      _uris[extensionId] = uri;
+      _register(extensionId, loaded);
+      emit(_with(extensionId, ExtensionLifecycle.loaded));
+    } finally {
+      _loading.remove(extensionId);
     }
-    _uris[extensionId] = uri;
-    _register(extensionId, loaded);
-    emit(_with(extensionId, ExtensionLifecycle.loaded));
   }
 
   Future<void> _onUnload(
@@ -361,7 +377,7 @@ class ExtensionsBloc extends Bloc<ExtensionsEvent, ExtensionsState> {
       throw const ExtensionRejected('tool name conflict');
     }
     for (final tool in loaded.manifest.provides.tools) {
-      if (!_llmName.hasMatch(_llmNameFor(extensionId, tool))) {
+      if (!isValidLlmName(_llmNameFor(extensionId, tool))) {
         await loaded.kill();
         throw ExtensionRejected('invalid tool name $tool');
       }

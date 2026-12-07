@@ -24,6 +24,8 @@
 | Extension signing and trust | negative paths: missing `key_id`, unknown key, expired key, sha256 mismatch, bad signature; `doctor` reports a rejected module and its reason | every PR |
 | Approval transport | a decision resumes a blocked run over `POST /v1/approvals/{id}`; with no client the ask waits the window then refuses | every PR |
 | Personal builds | `minimal` builds; the reference extension behaves the same in `built_in` and `runtime` modes | every PR (generate/validate); full compile manually, before a release (no scheduled workflow exists) |
+| Extension module build | `<package>/extension.yaml` validation; the recording harness refuses `config` and records tools/observes/memory backend; a declaration/record mismatch fails; `--key-id` is required for a runtime entry and an unknown or revoked key exits 5; `--install` copies only verified pairs and never creates the approval file; a failed build deletes its staged artefacts | every PR (generate/validate); the full module build (`ALTERIONE_BUILD_COMPILE=1`) manually, before a release |
+| AOT load e2e | a real daemon loads a signed AOT module over HTTP, calls its tool, unloads it, and loads a `stopped` id again | `ALTERIONE_AOT_LOAD=1`, manually before a release |
 | Remote mode (post-MVP, ADR-0041) | TLS, fingerprint pinning, pairing rate limit, refusal to start without TLS | not scheduled (post-MVP) |
 | Leaks | 100 load and unload cycles of an extension, RSS measured | planned, not implemented |
 | e2e | daemon, client, and extension in `local` mode (remote is post-MVP, ADR-0041) | every PR: `melos run test` runs the whole `e2e` package; real servers manually, before a release (no scheduled workflow exists) |

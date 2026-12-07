@@ -1,0 +1,5 @@
+# The weather extension declaration: identity, entry point, and permissions.
+# Schema: docs/spec/extensions.md, section 11.7. Validated by the build.
+id: weather
+entry: WeatherExtension
+permissions: []

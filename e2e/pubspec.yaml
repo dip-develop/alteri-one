@@ -19,6 +19,7 @@ dependencies:
   alteri_one_ext_workspace: ^0.2.0
   alteri_one_sdk: ^0.7.0
 dev_dependencies:
+  alteri_one_bin: ^0.0.1
   crypto: ^3.0.8
   http: ^1.6.0
   mcp_dart: ^2.4.4

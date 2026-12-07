@@ -84,6 +84,7 @@ Future<int> runAlteriOne(
       args.skip(1).toList(),
       out: stdoutSink,
       err: stderrSink,
+      environment: env,
     );
   }
 

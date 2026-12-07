@@ -422,7 +422,7 @@ final class Daemon {
           approvalsBloc,
           getIt<ApprovalDecisionSink>(),
         ),
-        extensions: _ExtensionsResource(getIt<ExtensionsBloc>(), _paths),
+        extensions: ExtensionsResource(getIt<ExtensionsBloc>(), _paths),
         triggers: _TriggersResource(
           triggersCubit,
           _config.triggers,
@@ -989,13 +989,16 @@ final class _ApprovalsResource implements ApprovalResourcePort {
 /// (docs/spec/api.md, section 16.3; M5 Step 16).
 ///
 /// [listExtensions] reads the registry. [loadExtension] resolves the module at
-/// `<data>/extensions/<id>.aot`, rejects a duplicate id, and adds a
-/// [ExtensionLoadRequestedEvent] so the bloc spawns, verifies, and registers it;
+/// `<data>/extensions/<id>.aot`, rejects an id that is already loaded, draining
+/// or crashed, and adds a [ExtensionLoadRequestedEvent] so the bloc spawns,
+/// verifies, and registers it. A `stopped` id may load again: unloading leaves
+/// the last lifecycle in the registry for diagnostics, so reloading is a fresh
+/// spawn rather than a duplicate.
 /// [unloadExtension] adds an [ExtensionUnloadRequestedEvent] so the bloc drains
 /// it to `stopped`. The action is applied to the bloc asynchronously, so the
 /// returned view reflects the intended state; a concurrent `GET /v1/extensions`
 /// reports the settled state.
-final class _ExtensionsResource implements ExtensionResourcePort {
+final class ExtensionsResource implements ExtensionResourcePort {
   new(this._bloc, this._paths);
   final ExtensionsBloc _bloc;
   final HomePaths _paths;
@@ -1008,7 +1011,8 @@ final class _ExtensionsResource implements ExtensionResourcePort {
 
   @override
   Future<ExtensionActionResult> loadExtension(String id) async {
-    if (_bloc.state.registry.containsKey(id)) {
+    final ExtensionLifecycle? lifecycle = _bloc.state.registry[id];
+    if (lifecycle != null && lifecycle != ExtensionLifecycle.stopped) {
       return const ExtensionActionRejected();
     }
     final module = File('${_paths.data}/extensions/$id.aot');
@@ -1018,7 +1022,13 @@ final class _ExtensionsResource implements ExtensionResourcePort {
     // The transport verifies the sidecar and module bytes before spawning, so
     // a missing or invalid sidecar rejects the module without running it; the
     // route does not duplicate that check.
-    _bloc.add(ExtensionLoadRequestedEvent(extensionId: id, uri: module.uri));
+    //
+    // The URI must be absolute: a relative `ALTERIONE_HOME` would otherwise
+    // resolve against `bundle/bin/` in `Isolate.spawnUri` instead of `<data>`
+    // (the installer does the same in `ExtensionInstaller.install`).
+    _bloc.add(
+      ExtensionLoadRequestedEvent(extensionId: id, uri: module.absolute.uri),
+    );
     return ExtensionActionApplied(ExtensionView(id: id, state: 'loaded'));
   }
 

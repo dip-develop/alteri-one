@@ -4,16 +4,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_signing/signing.dart';
-import 'package:yaml/yaml.dart';
 
 const _usage = '''
 Usage: signing <command> [options]
 
 Commands:
-  keygen     Generate an Ed25519 key pair and store the private key (0600)
-  sign       Bind a key id, sign a manifest JSON file, and write it back
-  verify     Verify a manifest signature with a trust anchor or public key
+  keygen        Generate an Ed25519 key pair and store the private key (0600)
+  sign          Bind a key id, sign a manifest JSON file, and write it back
+  verify        Verify a manifest signature with a trust anchor or public key
+  build-module  Hash a compiled module and write a verified, signed sidecar
 
 Options:
   keygen [--out <path>]
@@ -30,6 +31,11 @@ Options:
       not_after, the sidecar module's sha256, and the signature. Without
       --trust, verify --signature with the public key. Exits 0 when valid,
       non-zero otherwise.
+  build-module --module <file> --spec <file> --key-id <id> [--key <path>] [--trust <path>] [--out <path>]
+      Read the spec JSON, hash the module, sign the manifest, and write the
+      verified sidecar to <module>.json (or --out). Exits 0 when written,
+      2 for a missing required option, 5 for an unknown, revoked or
+      inconsistent key, and 1 otherwise.
   --help     Show this help message and exit
 ''';
 
@@ -48,6 +54,8 @@ Future<int> _run(List<String> args) async {
       return await _sign(options);
     case 'verify':
       return await _verify(options);
+    case 'build-module':
+      return await _buildModule(options);
     default:
       stderr.write(_usage);
       return 1;
@@ -166,7 +174,7 @@ Future<int> _verifyWithTrust(
   final trustPath = trustOption.isEmpty ? _defaultTrustPath() : trustOption;
   final TrustAnchor anchor;
   try {
-    anchor = _readTrustAnchor(trustPath);
+    anchor = readTrustAnchor(trustPath);
   } on FileSystemException catch (error) {
     stderr.writeln('verify: cannot read trust anchor: ${error.message}');
     return 1;
@@ -186,39 +194,121 @@ Future<int> _verifyWithTrust(
   return 0;
 }
 
-TrustAnchor _readTrustAnchor(String path) {
-  final file = File(path);
-  if (!file.existsSync()) {
-    throw FileSystemException('trust anchor not found', path);
+Future<int> _buildModule(Map<String, String> options) async {
+  final modulePath = options['module'];
+  final specPath = options['spec'];
+  final keyId = options['key-id'];
+  if (modulePath == null || modulePath.isEmpty) {
+    stderr.writeln('build-module: --module <file> is required');
+    return 2;
   }
-  final Object? decoded;
+  if (specPath == null || specPath.isEmpty) {
+    stderr.writeln('build-module: --spec <file> is required');
+    return 2;
+  }
+  if (keyId == null || keyId.isEmpty) {
+    stderr.writeln('build-module: --key-id <id> is required');
+    return 2;
+  }
+
+  final Map<String, Object?> manifest;
   try {
-    decoded = loadYaml(file.readAsStringSync());
-  } on YamlException catch (error) {
-    throw FormatException('invalid trust YAML: ${error.message}');
+    manifest = _readManifest(specPath);
+  } on FileSystemException catch (error) {
+    stderr.writeln('build-module: cannot read spec: ${error.message}');
+    return 1;
+  } on FormatException catch (error) {
+    stderr.writeln('build-module: invalid spec: ${error.message}');
+    return 1;
   }
-  if (decoded is! Map) {
-    throw FormatException('trust anchor is not a YAML map: $path');
+
+  final List<int> moduleBytes;
+  try {
+    moduleBytes = File(modulePath).readAsBytesSync();
+  } on FileSystemException catch (error) {
+    stderr.writeln('build-module: cannot read module: ${error.message}');
+    return 1;
   }
-  final anchor = TrustAnchor.fromJson(Map<String, Object?>.from(decoded));
-  final seen = <String>{};
-  for (final key in anchor.keys) {
-    if (!seen.add(key.keyId)) {
-      throw FormatException('duplicate key_id "${key.keyId}"');
-    }
-    final List<int> publicKey;
-    try {
-      publicKey = decodeHex(key.publicKey);
-    } on FormatException {
-      throw FormatException(
-        'key_id "${key.keyId}" has a public_key that is not hex',
-      );
-    }
-    if (publicKey.length != 32) {
-      throw FormatException('key_id "${key.keyId}" public_key is not 32 bytes');
-    }
+  manifest['sha256'] = sha256Hex(moduleBytes);
+
+  final TrustAnchor anchor;
+  try {
+    anchor = readTrustAnchor(options['trust'] ?? _defaultTrustPath());
+  } on FileSystemException catch (error) {
+    stderr.writeln('build-module: cannot read trust anchor: ${error.message}');
+    return 1;
+  } on FormatException catch (error) {
+    stderr.writeln('build-module: invalid trust anchor: ${error.message}');
+    return 1;
   }
-  return anchor;
+  final trusted = anchor.lookup(keyId);
+  if (trusted == null) {
+    stderr.writeln('unknownKey: key id "$keyId" is not in the trust anchor');
+    return 5;
+  }
+  final notAfter = trusted.notAfter;
+  if (notAfter != null && notAfter.isBefore(DateTime.now())) {
+    stderr.writeln(
+      'revokedKey: key id "$keyId" expired at ${notAfter.toIso8601String()}',
+    );
+    return 5;
+  }
+
+  final keyPath = options['key'] ?? _defaultKeyPath();
+  final privateKey = KeyStore(keyPath).load();
+  if (privateKey == null) {
+    stderr.writeln(
+      'build-module: no private key at $keyPath (run keygen first)',
+    );
+    return 1;
+  }
+
+  manifest['key_id'] = keyId;
+  final String signature;
+  try {
+    signature = await ExtensionSigner().sign(manifest, privateKey: privateKey);
+  } on FormatException catch (error) {
+    stderr.writeln('build-module: invalid private key: ${error.message}');
+    return 1;
+  }
+  manifest['signature'] = signature;
+
+  final consistent = await ExtensionSigner().verify(
+    manifest,
+    decodeHex(signature),
+    publicKey: trusted.publicKey,
+  );
+  if (!consistent) {
+    stderr.writeln(
+      'inconsistentKey: the private key does not match key id "$keyId"',
+    );
+    return 5;
+  }
+
+  final errors = await ExtensionManifest.$schema.validate(manifest);
+  if (errors.isNotEmpty) {
+    final details = errors.map((error) => error.toErrorString()).join('; ');
+    stderr.writeln('build-module: invalid manifest: $details');
+    return 1;
+  }
+
+  final outOption = options['out'];
+  final outPath = (outOption == null || outOption.isEmpty)
+      ? '$modulePath.json'
+      : outOption;
+  final tempPath = '$outPath.tmp';
+  try {
+    File(tempPath).writeAsStringSync('${jsonEncode(manifest)}\n', flush: true);
+    File(tempPath).renameSync(outPath);
+  } on FileSystemException catch (error) {
+    if (File(tempPath).existsSync()) {
+      File(tempPath).deleteSync();
+    }
+    stderr.writeln('build-module: cannot write $outPath: ${error.message}');
+    return 1;
+  }
+  stdout.writeln(outPath);
+  return 0;
 }
 
 Future<String?> _resolvePublicKey(Map<String, String> options) async {

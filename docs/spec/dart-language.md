@@ -186,5 +186,5 @@ Do not enable `avoid_final_parameters` without verification: the lint may confli
 
 - `dart format` (tall style is enabled for language version 3.7 and later). Before committing: `dart format --set-exit-if-changed .`.
 - `dart analyze --fatal-infos` in CI.
-- Binary: `dart build cli --target=alteri_one_bin/bin/alterione.dart` [VERIFY: exact output path and flags on your SDK version]. The alternative is `dart compile exe`.
+- Binary: `dart build cli -t alteri_one_bin/bin/alterione.dart -o <dir>`. `-o` writes `<dir>/bundle/`: the launcher in `bundle/bin/` and the application AOT snapshot in `bundle/lib/libdartaot<name>.so`, which must ship together. The real options on Dart 3.14.1 are `-o/--output`, `-t/--target`, `-p/--packages`, `--enable-asserts`, `--verbosity`, `--depfile`, `--target-sanitizer`, `--target-os`, `--target-arch`, and `--root-package`; `--target-os`/`--target-arch` select a target only within the host OS, since this SDK accepts Linux target platforms only. The alternative is `dart compile exe`.
 - Dart 3.13.0 removed the built-in fallback root certificates. See section 18.4 for how to supply a CA file.
