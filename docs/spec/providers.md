@@ -54,19 +54,23 @@ LlmPort wrap(LlmPort raw, ModelConfig c, JournalPort journal, RunId runId) =>
   but cannot cancel the HTTP request, so the provider's guard stays.
 - `JournalingLlm`: writes the model record of each attempt. Because it sits
   inside `RetryingLlm`, a timed-out attempt is journaled `failed` before the
-  retry starts the next one, so the budget spent is visible.
-- `RetryingLlm`: retries only an unavailable provider (`LlmUnavailable`) or a
-  timeout. A malformed turn is a returned `Turn` with `ToolCall.isMalformed`
-  set, not an error, so it is never retried; another thrown error is rethrown at
-  once. `attempts: 0` makes exactly one call and `attempts: 2` at most three. A
-  model call has no side effects, so a retry is safe. Tool retries are not
+  retry starts the next one, so the budget spent is visible. The journaled
+  error description is redacted with the same configured secrets.
+- `RetryingLlm`: retries only a transient failure: a timeout, an
+  `LlmUnavailable` with no status, `408`, `429`, or a status of `500` or above.
+  A permanent client error (`400`, `401`, `403`, `404`) and the provider's
+  malformed-body `LlmUnavailable(200)` are rethrown at once. A malformed turn is
+  a returned `Turn` with `ToolCall.isMalformed` set, not an error, so it is
+  never retried; another thrown error is rethrown at once. `attempts: 0` makes
+  exactly one call and `attempts: 2` at most three. There is no backoff. A model
+  call has no side effects, so a retry is safe. Tool retries are not
   implemented: `ToolSpec` has no `idempotent` field and there is no retry
   decorator; step recovery after a crash is deferred (`storage.md`, section
   15.3).
-- `RedactingLlm` (outermost): replaces every configured secret and any
-  `Bearer <token>` fragment in a thrown message with `[redacted]`. The secrets
-  are the API keys of the profile's `models` entry, supplied by the composition
-  root; the decorator never detects secrets by pattern. Only the final error
+- `RedactingLlm` (outermost): replaces each configured secret and removes a
+  bearer token by a fixed `Bearer` prefix match, writing `[redacted]`. The
+  exact secrets are the API keys of the profile's `models` entry, supplied by
+  the composition root; they are not pattern-derived. Only the final error
   leaves the chain, and it is already clean.
 - `PolicyGate` is not part of this chain. It decides what happens to tools, not
   to the model.

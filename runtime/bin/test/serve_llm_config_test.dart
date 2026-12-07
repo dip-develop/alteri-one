@@ -144,6 +144,7 @@ void main() {
       final factory = getIt<AgentDepsFactory>();
       expect(factory.callTimeout, const Duration(seconds: 120));
       expect(factory.retryAttempts, 3);
+      expect(factory.redactionSecrets, contains('super-secret-value'));
 
       stop.add(null);
       final int code = await running;

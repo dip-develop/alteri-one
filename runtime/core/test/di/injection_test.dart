@@ -376,6 +376,7 @@ void main() {
 
       expect(factory.callTimeout, const Duration(seconds: 42));
       expect(factory.retryAttempts, 3);
+      expect(factory.redactionSecrets, const ['sekret']);
 
       await factory
           .forRun(RunId('run-tuning'))

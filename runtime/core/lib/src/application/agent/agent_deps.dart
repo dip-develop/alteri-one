@@ -257,7 +257,12 @@ final class AgentDepsFactory {
     final timed = callTimeout == null ? _llm : TimedLlm(_llm, callTimeout!);
     final llm = RedactingLlm(
       RetryingLlm(
-        JournalingLlm(timed, _journal, runId),
+        JournalingLlm(
+          timed,
+          _journal,
+          runId,
+          redactionSecrets: redactionSecrets,
+        ),
         attempts: retryAttempts,
       ),
       secrets: redactionSecrets,

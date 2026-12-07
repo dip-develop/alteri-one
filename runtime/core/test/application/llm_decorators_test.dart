@@ -100,6 +100,25 @@ void main() {
       expect(raw.calls, 1);
     });
 
+    test('retrying does not retry a permanent client failure', () async {
+      final raw = _ScriptedLlm(
+        (call) => Future<Turn>.error(const LlmUnavailable(400, 'bad request')),
+      );
+      final retrying = RetryingLlm(raw, attempts: 2);
+
+      await expectLater(_complete(retrying), throwsA(isA<LlmUnavailable>()));
+      expect(raw.calls, 1);
+    });
+
+    test('retrying does not retry an ordinary error', () async {
+      final error = StateError('bug');
+      final raw = _ScriptedLlm((call) => Future<Turn>.error(error));
+      final retrying = RetryingLlm(raw, attempts: 2);
+
+      await expectLater(_complete(retrying), throwsA(same(error)));
+      expect(raw.calls, 1);
+    });
+
     test('attempts zero makes exactly one call', () async {
       final raw = _ScriptedLlm(
         (call) => Future<Turn>.error(const LlmUnavailable(500, 'server error')),

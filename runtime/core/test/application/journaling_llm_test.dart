@@ -370,6 +370,31 @@ void main() {
       );
     });
 
+    test('redacts a configured secret from the journalled error', () async {
+      final journal = FakeJournal();
+      const error = LlmUnavailable(500, 'api key sekret rejected');
+      final llm = FakeLlm((call, messages) => throw error);
+      final decorator = JournalingLlm(
+        llm,
+        journal,
+        RunId('run-1'),
+        redactionSecrets: const ['sekret'],
+      );
+
+      await expectLater(
+        decorator.complete(
+          messages: [Message.user('hello')],
+          tools: const [],
+          maxOutputTokens: fakeRun().budget.maxOutputTokens,
+        ),
+        throwsA(same(error)),
+      );
+
+      final joined = journal.records.join('|');
+      expect(joined, contains('[redacted]'));
+      expect(joined, isNot(contains('sekret')));
+    });
+
     test('journals only metadata, never prompt or reply text', () async {
       final journal = FakeJournal();
       final llm = FakeLlm((call, messages) => _finalTurn('SECRET-REPLY'));

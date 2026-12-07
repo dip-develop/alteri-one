@@ -7,6 +7,7 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
 import '../../domain/messages.dart';
 import '../../domain/ports/llm_port.dart';
+import 'llm_redaction.dart';
 
 /// An [LlmPort] that bounds each call with [timeout]
 /// (docs/adr/0051-provider-decorator-chain.md).
@@ -20,13 +21,11 @@ final class TimedLlm implements LlmPort {
   /// Wraps [inner] with [timeout].
   new(this._inner, this.timeout);
 
-  /// The provider whose calls are bounded.
   final LlmPort _inner;
 
   /// The longest one call may take.
   final Duration timeout;
 
-  /// The message of a timed-out call; it carries no prompt or response text.
   static const String _timedOutMessage = 'model call timed out';
 
   @override
@@ -52,15 +51,17 @@ final class TimedLlm implements LlmPort {
 /// An [LlmPort] that repeats a failed call up to `attempts` extra times
 /// (docs/adr/0051-provider-decorator-chain.md).
 ///
-/// Only an unavailable provider or a timed-out call is retried. A malformed
-/// reply is a returned [Turn] with [ToolCall.isMalformed] set, not an error,
-/// so it is never retried; any other thrown error is rethrown at once.
-/// `attempts: 0` makes exactly one call, `attempts: 2` at most three.
+/// Only a transient failure is retried: a timeout, an unavailable provider
+/// with no status, `408`, `429`, or a status of `500` or above. A permanent
+/// client error such as `400`, `401`, `403`, `404`, or the provider's malformed
+/// body `LlmUnavailable(200)`, is rethrown at once. A malformed turn is a
+/// returned [Turn] with [ToolCall.isMalformed] set, not an error, so it is
+/// never retried; any other thrown error is rethrown at once. `attempts: 0`
+/// makes exactly one call, `attempts: 2` at most three.
 final class RetryingLlm implements LlmPort {
   /// Wraps [inner] with a retry budget of [attempts].
   new(this._inner, {required this.attempts}) : assert(attempts >= 0);
 
-  /// The provider whose calls are retried.
   final LlmPort _inner;
 
   /// The number of extra calls after the first.
@@ -86,37 +87,33 @@ final class RetryingLlm implements LlmPort {
     }
   }
 
-  /// Whether [error] describes a provider that may succeed on a retry.
-  static bool _isRetryable(Object error) =>
-      error is LlmUnavailable || error is TimeoutException;
+  /// Whether [error] is transient: a timeout or a retryable HTTP status.
+  static bool _isRetryable(Object error) {
+    if (error is TimeoutException) return true;
+    if (error is! LlmUnavailable) return false;
+    final status = error.status;
+    return status == null || status == 408 || status == 429 || status >= 500;
+  }
 }
 
 /// An [LlmPort] that removes configured secrets and bearer tokens from thrown
 /// error messages (docs/adr/0051-provider-decorator-chain.md).
 ///
-/// The secrets are supplied by the composition root from the `models` block;
-/// the decorator never guesses them from a pattern. It sits outermost so the
-/// error that leaves the chain is already clean, and a message that contains
-/// neither a secret nor a bearer token is rethrown unchanged.
+/// The exact configured secrets are supplied by the composition root from the
+/// `models` block and are not pattern-derived; a bearer token is removed by a
+/// fixed `Bearer` prefix match. It sits outermost so the error that leaves the
+/// chain is already clean, and a message that contains neither a secret nor a
+/// bearer token is rethrown unchanged. A failure that is neither
+/// [LlmUnavailable] nor [StateError] is rethrown as a [StateError] carrying its
+/// redacted description, with the original stack trace.
 final class RedactingLlm implements LlmPort {
   /// Wraps [inner], redacting [secrets] and `Bearer <token>` fragments.
   new(this._inner, {required Iterable<String> secrets})
-    : _secrets = [
-        for (final secret in secrets)
-          if (secret.isNotEmpty) secret,
-      ]..sort((a, b) => b.length.compareTo(a.length));
+    : _redactor = LlmRedactor(secrets);
 
-  /// The provider whose errors are cleaned.
   final LlmPort _inner;
 
-  /// The configured secrets, longest first so a longer secret wins.
-  final List<String> _secrets;
-
-  /// A bearer credential as it appears in a header or an echoed error.
-  static final RegExp _bearer = RegExp(r'Bearer\s+\S+', caseSensitive: false);
-
-  /// The replacement text.
-  static const String _redacted = '[redacted]';
+  final LlmRedactor _redactor;
 
   @override
   Future<Turn> complete({
@@ -139,30 +136,19 @@ final class RedactingLlm implements LlmPort {
     }
   }
 
-  /// [error] with every configured secret and bearer token replaced, or the
-  /// same object when its message changes nothing.
   Object _redactError(Object error) {
     if (error is LlmUnavailable) {
-      final message = _redactText(error.message);
+      final message = _redactor.redact(error.message);
       return message == error.message
           ? error
           : LlmUnavailable(error.status, message);
     }
     if (error is StateError) {
-      final message = _redactText(error.message);
+      final message = _redactor.redact(error.message);
       return message == error.message ? error : StateError(message);
     }
     final text = error.toString();
-    final redacted = _redactText(text);
+    final redacted = _redactor.redact(text);
     return redacted == text ? error : StateError(redacted);
-  }
-
-  /// [text] with every configured secret and bearer token replaced.
-  String _redactText(String text) {
-    var result = text;
-    for (final secret in _secrets) {
-      result = result.replaceAll(secret, _redacted);
-    }
-    return result.replaceAll(_bearer, 'Bearer $_redacted');
   }
 }
