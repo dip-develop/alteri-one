@@ -18,6 +18,7 @@ import 'agent/agent_deps.dart';
 import 'agent/agent_loop.dart';
 import 'agent/approval_service.dart';
 import 'agent/composite_tool_registry.dart';
+import 'agent/context_compaction.dart';
 import 'agent/run_result.dart';
 import 'agent/subtask_spawn_tool.dart';
 import 'agent/tool_set.dart';
@@ -109,13 +110,15 @@ final class RunService {
   /// returns [RunPaused], the bloc settles to `paused`, and no `run.finished`
   /// is written, so the run stays resumable. The owner sets it through
   /// `pauseRun`; a timed-out task approval sets it too (section 8.8 of
-  /// docs/spec/domain.md). [initialMessages] replaces the built context; a
-  /// resume passes the transcript-rebuilt context so the loop continues from
-  /// the last completed step.
+  /// docs/spec/domain.md). [initialMessages] replaces the built base context
+  /// and [initialRecorded] seeds the compactable transcript tail; a resume
+  /// passes the pieces rebuilt from the transcript so the loop continues from
+  /// the last completed step (ADR-0031).
   Future<RunResult> run(
     Run run, {
     PauseSignal? pause,
     List<Message>? initialMessages,
+    List<CompactionEntry>? initialRecorded,
   }) async {
     final bloc = _blocFactory(run.id);
     // A cryptographically random token unique to this execution and stable for
@@ -178,6 +181,7 @@ final class RunService {
           run,
           deps,
           initialMessages: initialMessages,
+          initialRecorded: initialRecorded,
         );
         switch (result) {
           case RunPaused():
@@ -226,11 +230,19 @@ final class RunService {
   /// (docs/spec/task-mode.md, section 29.3).
   ///
   /// The context is rebuilt from the transcript, not from process memory, and
-  /// the loop continues from the last completed step. [pause] is a fresh,
-  /// cleared signal so the resumed run is not paused again on its first step.
+  /// the loop continues from the last completed step. The previous compaction
+  /// summary is passed as a recorded item with its covered range, so a later
+  /// compaction extends it instead of dropping the earlier history (ADR-0031).
+  /// [pause] is a fresh, cleared signal so the resumed run is not paused again
+  /// on its first step.
   Future<RunResult> resume(Run run, {PauseSignal? pause}) async {
-    final messages = await _deps.resumedContext(run);
-    return await this.run(run, pause: pause, initialMessages: messages);
+    final state = await _deps.resumedState(run);
+    return await this.run(
+      run,
+      pause: pause,
+      initialMessages: state.base,
+      initialRecorded: state.recorded,
+    );
   }
 
   /// Rebuilds the opening messages of [run] from the transcript

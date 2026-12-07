@@ -119,7 +119,13 @@ Future<int> _serve({
   required Stream<void>? serveStop,
   required Duration serveShutdownTimeout,
 }) async {
-  final LlmPort? llm = serveLlm ?? await _llmFromProviders(providers);
+  // The provider reports its context window at probe time; it drives context
+  // compaction (ADR-0031). An injected `serveLlm` carries no capabilities, so
+  // its window is unknown and compaction stays off.
+  final ({LlmPort? llm, int? contextTokens}) model = serveLlm != null
+      ? (llm: serveLlm, contextTokens: null)
+      : await _llmFromProviders(providers);
+  final llm = model.llm;
   if (llm == null) {
     err.writeln(
       'serve: no model provider is configured for this build; '
@@ -167,6 +173,7 @@ Future<int> _serve({
   try {
     await daemon.start(
       llm: llm,
+      contextWindowTokens: model.contextTokens,
       stopSignal: platformStop,
       toolRegistry: toolRegistry ?? context.registry,
       memoryBackends: context.memoryBackends,
@@ -207,12 +214,21 @@ Future<int> _serve({
 /// never imported here (docs/spec/architecture.md, section 6). The options come
 /// from the build's configuration in a later step; a build that needs options
 /// supplies a ready [serveLlm] instead.
-Future<LlmPort?> _llmFromProviders(List<ModelProvider> providers) async {
-  if (providers.isEmpty) return null;
+///
+/// The returned `contextTokens` is the provider's reported context window
+/// (`LlmCapabilities.contextTokens`, ADR-0031), or `null` when it reports none.
+/// `serve` hands it to the daemon, which turns compaction off for `null`.
+Future<({LlmPort? llm, int? contextTokens})> _llmFromProviders(
+  List<ModelProvider> providers,
+) async {
+  if (providers.isEmpty) return (llm: null, contextTokens: null);
   final registry = ProviderRegistry()..registerAll(providers);
   final provider = registry[registry.kinds.first];
   final capabilities = await provider.probe(const <String, Object?>{});
-  return provider.create(const <String, Object?>{}, capabilities);
+  return (
+    llm: provider.create(const <String, Object?>{}, capabilities),
+    contextTokens: capabilities.contextTokens,
+  );
 }
 
 DaemonConfig _loadConfig(HomePaths paths, Map<String, String> environment) {

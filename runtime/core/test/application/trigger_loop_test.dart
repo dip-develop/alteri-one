@@ -38,10 +38,10 @@ void main() {
     () async {
       final starter = _RecordingStarter();
       final cubit = TriggersCubit(starter: starter)
-        ..useClock(() => DateTime(2026, 3, 10, 10, 15))
-        ..useTriggers([
-          TriggerSpec(id: 'self', profile: 'assistant', cron: '0 9 * * *'),
-        ]);
+        ..useClock(() => DateTime(2026, 3, 10, 10, 15));
+      await cubit.useTriggers([
+        TriggerSpec(id: 'self', profile: 'assistant', cron: '0 9 * * *'),
+      ]);
       addTearDown(cubit.close);
 
       // The original trigger fires at depth 0; each run reacts by emitting the

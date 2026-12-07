@@ -38,6 +38,7 @@ import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/llm_port.dart';
 import '../../domain/ports/manifest_verifier.dart';
 import '../../domain/ports/transcript_port.dart';
+import '../../domain/ports/trigger_rejection_store_port.dart';
 import '../../domain/ports/trigger_run_starter_port.dart';
 import '../../domain/ports/trigger_store_port.dart';
 import '../../domain/profile.dart';
@@ -46,6 +47,7 @@ import '../../domain/trigger.dart';
 import '../extension/extension_installer.dart';
 import '../extension/isolate_extension_transport.dart';
 import '../journal/hive_journal.dart';
+import '../journal/hive_trigger_rejection_store.dart';
 import '../journal/hive_trigger_store.dart';
 import '../paths.dart';
 import '../server/auth.dart';
@@ -256,6 +258,11 @@ final class Daemon {
   /// [stopSignal], when given, is the platform stop source (section 18.7,
   /// T20): the daemon calls [stop] when it emits, so Windows stops without
   /// SIGTERM. On Linux/macOS the caller passes none and stops on SIGTERM.
+  ///
+  /// [contextWindowTokens] is the provider's reported context window
+  /// (ADR-0031). The composition root passes it after probing the provider;
+  /// `null` (the default, and the only value when the provider reports none)
+  /// turns context compaction off.
   Future<void> start({
     required LlmPort llm,
     ApprovalChannel? approvalChannel,
@@ -264,6 +271,7 @@ final class Daemon {
     List<MemoryBackendHandle> memoryBackends = const <MemoryBackendHandle>[],
     MemoryBackendPortResolver? memoryBackendResolver,
     StopSignal? stopSignal,
+    int? contextWindowTokens,
   }) async {
     if (_started) throw StateError('The daemon is already started');
     final lock = InstanceLock.acquire(_paths.data);
@@ -279,6 +287,10 @@ final class Daemon {
       // Install the configured daily spending limit before any run is resolved,
       // so the agent deps capture the daemon-wide ledger (section 29.5).
       registerDailySpendLimit(_config.dailyTokenLimit);
+      // The provider's reported context window drives compaction (ADR-0031).
+      // A null window (including the default when the caller passes none) turns
+      // compaction off, exactly as before the feature landed.
+      registerLlmContextWindow(contextWindowTokens);
       await registerJournal(directory: _paths.journalDirectory);
       // The trigger last-fire/next-fire box opens next to the journal, with the
       // same durability (docs/spikes/m9-triggers-services.md, decision 1).
@@ -381,9 +393,11 @@ final class Daemon {
       scheduler.useTriggers(_config.triggers);
       // The webhook receiver admits events through the same cubit (Step 5): it
       // enforces depth/rate/enabled and starts the run. Wire the loaded specs now
-      // (deferred from Step 4).
+      // (deferred from Step 4). The rejection log is durable (ADR-0047), so the
+      // cubit seeds its observable log from the store before any event arrives.
       final triggersCubit = getIt<TriggersCubit>()
-        ..useTriggers(_config.triggers);
+        ..useRejectionStore(getIt<TriggerRejectionStorePort>());
+      await triggersCubit.useTriggers(_config.triggers);
       // Register every loaded trigger and seed the cubit's `enabled` flag from
       // the spec, so the flag the API/webhook/scheduler read is authoritative
       // (M9 Step 6). `register` starts a new trigger disabled, so an enabled
@@ -477,6 +491,9 @@ final class Daemon {
           }
           if (getIt.isRegistered<HiveTriggerStore>()) {
             await getIt<HiveTriggerStore>().close();
+          }
+          if (getIt.isRegistered<HiveTriggerRejectionStore>()) {
+            await getIt<HiveTriggerRejectionStore>().close();
           }
         } on Object {
           // The configuration error wins over a failing close.
@@ -643,6 +660,9 @@ final class Daemon {
     }
     if (getIt.isRegistered<HiveTriggerStore>()) {
       await getIt<HiveTriggerStore>().close();
+    }
+    if (getIt.isRegistered<HiveTriggerRejectionStore>()) {
+      await getIt<HiveTriggerRejectionStore>().close();
     }
     _lock?.release();
     _lock = null;

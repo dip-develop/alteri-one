@@ -5,6 +5,7 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 
 import '../approval_record.dart';
 import '../checkpoint.dart';
+import '../compaction.dart';
 import '../host_effect.dart';
 import '../ids.dart';
 import '../invocation.dart';
@@ -113,6 +114,22 @@ abstract interface class JournalPort {
 
   /// Returns the transcript of [runId], in `seq` order.
   Future<List<TranscriptEntry>> transcriptForRun(RunId runId);
+
+  /// Writes a compaction summary and flushes it before the next model record
+  /// is written (docs/spec/storage.md, section 15.7; ADR-0031).
+  ///
+  /// [fromSeq] and [toSeq] are the summarized transcript range; [taints] is
+  /// the union of the range's untrusted labels. Returns the record's `seq`.
+  Future<int> appendCompaction({
+    required RunId runId,
+    required int fromSeq,
+    required int toSeq,
+    required String summary,
+    required Set<UntrustedSource> taints,
+  });
+
+  /// Returns the compaction records of [runId], in `seq` order.
+  Future<List<CompactionRecord>> compactionsForRun(RunId runId);
 
   /// Writes [checkpoint] and flushes it before returning (section 15.6).
   Future<void> putCheckpoint(Checkpoint checkpoint);

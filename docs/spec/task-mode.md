@@ -3,7 +3,7 @@
 > Part of the [AlteriOne specification](index.md).
 > Status: current; reconciled with main on 2026-12-05.
 
-Task mode owns transcripts ([ADR-0029](../adr/0029-transcript-ownership.md)), the host-call channel ([ADR-0030](../adr/0030-host-call-channel.md)), and the token-usage budget ([ADR-0032](../adr/0032-token-usage-budget.md)). Context compaction is specified in [ADR-0031](../adr/0031-context-compaction.md); its loop wiring is deferred.
+Task mode owns transcripts ([ADR-0029](../adr/0029-transcript-ownership.md)), the host-call channel ([ADR-0030](../adr/0030-host-call-channel.md)), and the token-usage budget ([ADR-0032](../adr/0032-token-usage-budget.md)). Context compaction is specified in [ADR-0031](../adr/0031-context-compaction.md) and wired into the loop (sections 15.7 and 29.5).
 
 The purpose of this mode is to execute a task to completion. The agent explores code, changes files, runs checks, and can resume after a pause or a crash.
 
@@ -56,8 +56,8 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 
 - States: `running`, `paused`, `waitingApproval`, `interrupted`, `completed`, `failed`, `cancelled`, `budgetExceeded` (section 8.1).
 - Pause is triggered by the owner, or by a top-level task approval timeout (section 8.8; ADR-0038). In `paused`, no new calls start. The current call finishes, or it is cancelled on timeout. A running subtask shares the parent run's pause signal and stops at its own next step boundary, so pausing a parent also pauses its subtasks.
-- Resume (`resume`) rebuilds the context from the transcript in the journal ([ADR-0029](../adr/0029-transcript-ownership.md)), not from process memory. The task then continues from the last completed step.
-- Determinism check: replaying the transcript produces the same context as before the pause.
+- Resume (`resume`) rebuilds the context from the transcript in the journal ([ADR-0029](../adr/0029-transcript-ownership.md)), not from process memory. When the run has a compaction record, the rebuild is the base context, the entries before its `fromSeq`, the summary of the last record, and the entries after its `toSeq` (section 15.7). Entries before `fromSeq` are not covered by the summary and are preserved; a record whose `fromSeq` is below 1, whose `fromSeq` is greater than its `toSeq`, or whose `toSeq` is past the stored transcript is ignored. The task then continues from the last completed step.
+- Determinism check: replaying the transcript produces the same context as before the pause, with or without a compaction record.
 - A process crash moves the task to `interrupted`. There is no automatic resume: `auto_resume` is parsed into `TaskConfig` but not yet consumed by the run service or the daemon, so an interrupted run always waits for the owner (section 15.3).
 
 ## 29.4 Subtasks
@@ -74,7 +74,7 @@ The approval timeout for an interactive task is 24 hours. When it expires, the t
 - The effective budget is the profile's `budget` (default `Budget.standard()`): `max_steps`, `max_tokens`, and `max_seconds` in YAML (`Budget.maxDuration` in the domain), plus `max_output_tokens`. The 200-step and 8-hour task budget is post-MVP unless the profile configures those limits. A global daily spending limit applies on top (section 14.3).
 - Exhausting a budget moves the task to `budgetExceeded`. The workspace and checkpoints remain as they are.
 - The loop is the one in section 9, with additions: before each step the state is checked for `paused` and `cancelled`, and after each step the transcript is written.
-- Context compaction (section 15.7) runs when the transcript approaches the model's window. The full transcript stays in the journal. The loop wiring is deferred ([ADR-0031](../adr/0031-context-compaction.md)).
+- Context compaction (section 15.7) runs when the transcript approaches the model's window. The full transcript stays in the journal. It fires at 75 % of the provider-reported window and is off when the provider reports none ([ADR-0031](../adr/0031-context-compaction.md)).
 
 ## 29.6 Task tests
 
