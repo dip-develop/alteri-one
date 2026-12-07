@@ -492,6 +492,21 @@ void main() {
       ),
     );
 
+    test('a skipped prompt file warns through the registered sink', () async {
+      configureCore(environment: 'test');
+      tempDir = Directory.systemTemp.createTempSync('alteri_prompt_seam_');
+      final warnings = <String>[];
+      registerPromptDirectory(tempDir!.path);
+      registerPromptWarning(warnings.add);
+      registerProfile(profile: profile());
+
+      final messages = await getIt<ContextBuilder>().build(fakeRun());
+
+      expect(warnings, hasLength(1));
+      expect(warnings.single, contains('does not exist'));
+      expect(messages.single.text, 'hello');
+    });
+
     test('swaps the fail-closed defaults', () {
       configureCore(environment: 'test');
       registerProfile(

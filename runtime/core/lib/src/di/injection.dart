@@ -5,6 +5,7 @@ import 'package:alteri_one_provider_api/alteri_one_provider_api.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
+import '../application/agent/agent_defaults.dart';
 import '../application/agent/approval_service.dart';
 import '../application/agent/daily_spend_ledger.dart';
 import '../application/approval/approval_channel.dart';
@@ -309,6 +310,16 @@ void registerLlmTuning({
 /// prompt file never fails a run.
 void registerPromptDirectory(String? directory) {
   getIt<RuntimeConfig>().setPromptDirectory(directory);
+}
+
+/// Installs the diagnostics sink for a prompt file the context builder could
+/// not use (docs/spec/prompts-config.md, section 13.3).
+///
+/// The daemon installs a stderr sink, because the builder's `dart:developer`
+/// default is invisible without an attached VM service. A `null` [warning]
+/// restores that default, which is the fail-safe choice for tests.
+void registerPromptWarning(PromptWarning? warning) {
+  getIt<RuntimeConfig>().setPromptWarning(warning);
 }
 
 /// Marks that [registerExtensionSigning] installed the real ports, so a second

@@ -223,8 +223,11 @@ final class AgentDepsFactory {
   /// publisher (docs/spec/domain.md, section 8.11), so the loop keeps calling
   /// one [ApprovalService] and nothing else changes.
   ///
-  /// [boundary] replaces the boundary of this run and is a test seam: in
-  /// production one secure boundary is generated per run (ADR-0017).
+  /// [boundary] replaces the boundary of this run: a fresh run leaves it
+  /// `null` and one secure boundary is generated (ADR-0017), while a resume
+  /// passes the boundary it rebuilt its base context with so the seeded
+  /// untrusted blocks and the tool output share one nonce. It is also a test
+  /// seam.
   ///
   /// [registry] replaces the base tool registry for this run only; the run
   /// service passes a composite that adds the `task__spawn` slice for a `task`
@@ -302,10 +305,15 @@ final class AgentDepsFactory {
   /// whose `fromSeq` is below 1, whose `fromSeq` is greater than its `toSeq`,
   /// or whose `toSeq` is greater than the transcript's last `seq` is corrupt
   /// and is ignored, so the full transcript is used instead. Replaying the same
-  /// transcript twice yields the same list, which is the determinism check
-  /// section 29.3 requires.
-  Future<List<Message>> resumedContext(Run run) async {
-    final state = await resumedState(run);
+  /// transcript twice yields the same list when no prompt file is rendered. A
+  /// rendered prompt carries a fresh boundary nonce per call (ADR-0017), which
+  /// changes the wrapper text but not its meaning; a test compares two calls
+  /// without a prompt file to prove the determinism section 29.3 requires.
+  Future<List<Message>> resumedContext(
+    Run run, {
+    UntrustedBoundary? boundary,
+  }) async {
+    final state = await resumedState(run, boundary: boundary);
     return [...state.base, for (final entry in state.recorded) entry.message];
   }
 
@@ -315,8 +323,14 @@ final class AgentDepsFactory {
   /// [RunService.resume] hands the recorded items to the loop so a later
   /// compaction extends the previous summary's range instead of starting a new
   /// one (ADR-0031).
-  Future<ResumedState> resumedState(Run run) async {
-    final base = await _context.build(run);
+  Future<ResumedState> resumedState(
+    Run run, {
+    UntrustedBoundary? boundary,
+  }) async {
+    final base = await _context.build(
+      run,
+      boundary: boundary ?? UntrustedBoundary.generate(),
+    );
     final port = _transcript;
     if (port == null) return ResumedState(base, const []);
     final entries = await port.transcriptForRun(run.id);

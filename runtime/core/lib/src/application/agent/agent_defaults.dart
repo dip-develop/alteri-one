@@ -33,6 +33,10 @@ import 'untrusted_wrap.dart';
 /// A diagnostics sink for a prompt file the core could not use.
 typedef PromptWarning = void Function(String message);
 
+/// The default [PromptWarning]: reports through `dart:developer`.
+void logPromptWarning(String message) =>
+    developer.log(message, name: 'alteri_one_core.prompts');
+
 /// An [ApprovalService] that refuses every request.
 ///
 /// The deliberate fail-closed default of the composition root: when
@@ -54,10 +58,16 @@ final class DenyAllApprovals implements ApprovalService {
 /// When the installed profile names a `.prompt` file that exists under
 /// [promptDirectory], the builder renders it through `alteri_one_prompts`
 /// (docs/spec/prompts-config.md, section 13) and returns the rendered
-/// messages. The trusted inputs are [inputs] plus `profile_id`, `model`,
-/// `mode` and `prompt`; every context fragment is passed under
-/// [untrustedVariableName] and an untrusted one is wrapped by the core with
+/// messages. The trusted inputs are [inputs] plus `profile_id`, `model` and
+/// `mode`; every context fragment is passed under
+/// [untrustedVariableName], and an untrusted one is wrapped by the core with
 /// the run's [UntrustedBoundary] before rendering.
+///
+/// The run prompt is external content: it is exposed only as
+/// `untrusted_prompt`, wrapped exactly once by [wrapUntrusted]. A template must
+/// never place it as a trusted variable, because a webhook trigger puts the
+/// request body in `Run.prompt`. Rendering a prompt file therefore requires a
+/// boundary; without one the builder falls back.
 ///
 /// Without a profile, a prompt directory, or a usable prompt file, it keeps
 /// the original behaviour: the owner prompt is the conversation, preceded by
@@ -84,7 +94,7 @@ final class PromptContextBuilder implements ContextBuilder {
     this.profileReader,
     this.promptDirectory,
     this.inputs = const {},
-    this.onWarning = _logWarning,
+    this.onWarning = logPromptWarning,
   });
 
   /// The approved skills to list, or `null` to start from the prompt alone.
@@ -102,9 +112,6 @@ final class PromptContextBuilder implements ContextBuilder {
 
   /// Receives the diagnostic warning of a prompt file the builder skipped.
   final PromptWarning onWarning;
-
-  static void _logWarning(String message) =>
-      developer.log(message, name: 'alteri_one_core.prompts');
 
   /// A profile prompt id is a file name, not a path: no separators, no `..`.
   static final RegExp _promptId = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
@@ -127,7 +134,7 @@ final class PromptContextBuilder implements ContextBuilder {
         fragments,
       );
       return rendered ?? _fallback(run);
-    } on Object catch (error) {
+    } on Exception catch (error) {
       onWarning(
         'the prompt file for profile "${run.profile}" was not used: $error',
       );
@@ -188,37 +195,66 @@ final class PromptContextBuilder implements ContextBuilder {
       }
       messages.add(mapped);
     }
-    return messages.isEmpty ? null : messages;
+    if (messages.isEmpty) {
+      onWarning(
+        'prompt "${file.path}" rendered no messages; using the built-in '
+        'context instead',
+      );
+      return null;
+    }
+    return messages;
   }
 
-  /// Builds the template input from the trusted values and the run's
-  /// fragments, or `null` when an untrusted fragment has no boundary.
+  /// Builds the template input from the trusted values, the run prompt and
+  /// the run's fragments, or `null` when it cannot be rendered safely.
   Map<String, Object?>? _input(
     Profile profile,
     Run run,
     List<ContextFragment> fragments,
     UntrustedBoundary? boundary,
   ) {
+    for (final key in inputs.keys) {
+      // The prefix marks values the renderer must place raw; a trusted input
+      // under it would bypass the core boundary.
+      if (key.startsWith('untrusted_')) {
+        onWarning(
+          'trusted input "$key" uses the untrusted_ prefix; using the '
+          'built-in context instead',
+        );
+        return null;
+      }
+    }
+
+    final UntrustedBoundary? runBoundary = boundary;
+    if (runBoundary == null) {
+      onWarning(
+        'the run prompt has no boundary; using the built-in context instead',
+      );
+      return null;
+    }
+
     final input = <String, Object?>{
       ...inputs,
       'profile_id': profile.id,
       'model': profile.model,
       'mode': run.mode.name,
-      'prompt': run.prompt,
+      // A webhook makes the request body the run prompt, so it is external
+      // content and only ever enters the template wrapped (ADR-0017).
+      'untrusted_prompt': wrapUntrusted(runBoundary, run.prompt),
     };
+    final names = <String>{'untrusted_prompt'};
     for (final fragment in fragments) {
       final String name = untrustedVariableName(fragment.source);
+      if (!names.add(name)) {
+        onWarning(
+          'two context fragments map to the template variable "$name"; using '
+          'the built-in context instead',
+        );
+        return null;
+      }
       if (!fragment.untrusted) {
         input[name] = fragment.text;
         continue;
-      }
-      final UntrustedBoundary? runBoundary = boundary;
-      if (runBoundary == null) {
-        onWarning(
-          'the untrusted fragment "$name" has no run boundary; using the '
-          'built-in context instead',
-        );
-        return null;
       }
       input[name] = wrapUntrusted(runBoundary, fragment.text);
     }

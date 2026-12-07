@@ -86,6 +86,7 @@ abstract class CoreModule {
         skills: skills,
         profileReader: () => config.profile,
         promptDirectory: config.promptDirectory,
+        onWarning: config.promptWarning ?? logPromptWarning,
       );
 
   /// Loaded tools: the built-in `skill.load` tool plus the loaded extensions

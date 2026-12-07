@@ -85,10 +85,12 @@ Done in `feat/218-b6-core-prompts` (issue #218), after B5. The core now renders
 the profile's `.prompt` file through the shared package; no new decision, but it
 depended on B5 landing first.
 
-- [x] Step 1: `PromptContextBuilder` reads `<config>/prompts/<profile.prompt>.prompt` and renders it with `PromptFile.parse`, `InputValidator` and `PromptRenderer`; the trusted fields keep plain names and each context fragment is passed under `untrustedVariableName(source)`.
-- [x] Step 2: An untrusted fragment is wrapped by the core's `wrapUntrusted` with the run's `UntrustedBoundary` before rendering; the builder never builds or duplicates the delimiter.
-- [x] Step 3: A missing, unparsable, or schema-invalid file, a role the opening context cannot carry, or an untrusted fragment without a boundary reports a warning through the builder's diagnostics sink and returns the built-in context, so a bad prompt file never fails a run. The fallback keeps the existing skills listing plus run prompt byte-for-byte. Tests: `runtime/core/test/application/agent/context_builder_test.dart` and `runtime/core/test/application/untrusted_injection_test.dart`.
-- [x] Step 4: Install the configuration `prompts/` directory in the daemon (`registerPromptDirectory`) and document the core rendering and fallback rule in `docs/spec/prompts-config.md` section 13.3.
+- [x] Step 1: `PromptContextBuilder` reads `<config>/prompts/<profile.prompt>.prompt` and renders it with `PromptFile.parse`, `InputValidator` and `PromptRenderer`; the trusted fields keep plain names, and the run prompt (external content, because a webhook makes the request body the run prompt) is exposed only as `untrusted_prompt`.
+- [x] Step 2: The run prompt and an untrusted fragment are wrapped by the core's `wrapUntrusted` with the run's `UntrustedBoundary` before rendering; the builder never builds or duplicates the delimiter.
+- [x] Step 3: A missing, unparsable, or schema-invalid file, an empty render, a role the opening context cannot carry, a missing boundary, a trusted `untrusted_` input name, or a fragment-name collision reports a warning through the builder's diagnostics sink and returns the built-in context, so a bad prompt file never fails a run. The fallback keeps the existing skills listing plus run prompt byte-for-byte. Tests: `runtime/core/test/application/agent/context_builder_test.dart` and `runtime/core/test/application/untrusted_injection_test.dart`.
+- [x] Step 4: Install the configuration `prompts/` directory and a stderr warning sink in the daemon (`registerPromptDirectory`, `registerPromptWarning`) and document the core rendering and fallback rule in `docs/spec/prompts-config.md` section 13.3.
+
+Note: [ADR-0017](../adr/0017-untrusted-boundary-wrapping.md) Consequences still say dotprompt rendering and the template linter remain open. Accepted ADRs are not edited without owner approval; a one-line amendment removing that stale line is owed once the owner approves.
 
 ### B7a — Map `models.*` into provider options
 

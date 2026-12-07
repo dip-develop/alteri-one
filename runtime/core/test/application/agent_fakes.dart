@@ -851,6 +851,7 @@ ToolSpec fakeSpec(
 Run fakeRun({
   RunId? id,
   String profile = 'test',
+  String prompt = 'hello',
   int maxSteps = 4,
   Set<String> tools = const {},
   CancelToken? cancel,
@@ -861,7 +862,7 @@ Run fakeRun({
   id: id ?? RunId('run-1'),
   profile: profile,
   mode: mode,
-  prompt: 'hello',
+  prompt: prompt,
   budget:
       budget ?? Budget(maxSteps, 60_000, const Duration(seconds: 30), 2_048),
   capabilities: RunCapabilities(tools, const {}, const [], MemoryRights.none),
