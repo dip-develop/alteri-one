@@ -57,6 +57,7 @@ void main() {
 
   Set<String>? granted;
   Set<String>? observes;
+  FakeLoadedExtension? grantTarget;
   var published = <AgentEvent>[];
 
   group('ExtensionsBloc load', () {
@@ -131,6 +132,62 @@ void main() {
       },
       verify: (_) {
         expect(granted, isEmpty);
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'a registered extension is attached its owner-approved permission set',
+      build: () {
+        grantTarget = _loaded('weather');
+        return ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: grantTarget!),
+          approvals: _FakeApprovalReader(
+            EffectiveApproval(
+              EffectivePermissions(const {'host.memory.read'}),
+              const {'runs'},
+              const {},
+            ),
+          ),
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await _waitLoaded(bloc, 'weather');
+      },
+      verify: (_) {
+        expect(grantTarget!.attachHostGrantCalls, 1);
+        expect(grantTarget!.attachedHostGrant, {'host.memory.read'});
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'a rejected load is never attached a grant',
+      build: () {
+        // The manifest id does not match the requested `weather`, so `_register`
+        // is never reached.
+        grantTarget = _loaded('other');
+        return ExtensionsBloc(
+          transport: FakeExtensionTransport(loaded: grantTarget!),
+        );
+      },
+      act: (bloc) async {
+        bloc.add(
+          ExtensionLoadRequestedEvent(
+            extensionId: 'weather',
+            uri: Uri.parse(_weatherUri),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      },
+      verify: (bloc) {
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.crashed);
+        expect(grantTarget!.attachHostGrantCalls, 0);
+        expect(grantTarget!.attachedHostGrant, isNull);
       },
     );
 
@@ -390,7 +447,6 @@ void main() {
     int? killCountAfterAct;
     _AdmissionProbe? probe;
     FakeExtensionTransport? transportUsed;
-    FakeHostApiFactory? apiFactory;
 
     blocTest<ExtensionsBloc, ExtensionsState>(
       'rejects a load whose profile rule lowers a declared tool risk',
@@ -399,7 +455,6 @@ void main() {
         rejected = loaded;
         final transport = FakeExtensionTransport(loaded: loaded);
         transportUsed = transport;
-        apiFactory = FakeHostApiFactory();
         final publisher = StatePublisher.withLimits(capacity: 64);
         published = <AgentEvent>[];
         final subscription = publisher
@@ -409,7 +464,6 @@ void main() {
         return ExtensionsBloc(
           transport: transport,
           publisher: publisher,
-          hostApiFactory: apiFactory,
           profileReader: () =>
               _profile(toolRisks: const {'weather.forecast': Risk.read}),
           // A short backoff so "past the backoff" is a short wait.
@@ -439,9 +493,9 @@ void main() {
         expect(probe!.approvalMissing, isTrue);
         expect(probe!.specCount, 0);
         expect(killCountAfterAct, 1);
-        // The check ran before `_register`: no host API was built or attached.
-        expect(apiFactory!.buildCount, 0);
-        expect(rejected!.attachedHostApi, isNull);
+        // The check ran before `_register`: no host grant was attached.
+        expect(rejected!.attachHostGrantCalls, 0);
+        expect(rejected!.attachedHostGrant, isNull);
         // No restart loop: the rejected module was spawned exactly once.
         expect(transportUsed!.spawnCalls, hasLength(1));
         expect(
@@ -582,10 +636,15 @@ void main() {
         );
         admitted = loaded;
         var reads = 0;
-        apiFactory = FakeHostApiFactory();
         return ExtensionsBloc(
           transport: FakeExtensionTransport(loaded: loaded),
-          hostApiFactory: apiFactory,
+          approvals: _FakeApprovalReader(
+            EffectiveApproval(
+              EffectivePermissions(const {'host.memory.read'}),
+              const {},
+              const {},
+            ),
+          ),
           profileReader: () {
             reads++;
             // The first load is admitted; the restart sees a lowering rule.
@@ -617,9 +676,10 @@ void main() {
         expect(probe!.loadedCount, 0);
         // Killed once on the crash, again when the restart is rejected.
         expect(killCountAfterAct, 2);
-        // The admitted load built one host API; the rejected restart built none.
-        expect(apiFactory!.buildCount, 1);
-        expect(admitted!.attachedHostApi, isNotNull);
+        // The admitted load attached its grant once; the rejected restart
+        // attached nothing.
+        expect(admitted!.attachHostGrantCalls, 1);
+        expect(admitted!.attachedHostGrant, {'host.memory.read'});
       },
     );
   });

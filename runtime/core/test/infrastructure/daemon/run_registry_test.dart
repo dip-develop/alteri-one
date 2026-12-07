@@ -14,6 +14,7 @@ import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
 
 import '../../application/agent_fakes.dart';
+import '../../application/extension_fakes.dart';
 
 /// A turn in which the model only requests [calls].
 Turn _toolTurn(List<ToolCall> calls) =>
@@ -114,6 +115,8 @@ void main() {
     required JournalPort journal,
     required TranscriptPort transcript,
     CheckpointRestorer? restorer,
+    RunHostScope Function(RunId runId, String? root)? hostScope,
+    Profile? activeProfile,
   }) {
     final publisher = StatePublisher.withLimits(capacity: 64);
     final service = RunService(
@@ -136,7 +139,8 @@ void main() {
       journal: journal,
       publisher: publisher,
       restorer: restorer,
-    )..profile = profile();
+      hostScope: hostScope,
+    )..profile = activeProfile ?? profile();
   }
 
   group('RunRegistry pause and resume', () {
@@ -262,6 +266,118 @@ void main() {
       expect(await registry.pauseRun('run-0'), isA<RunActionConflict>());
       expect(await registry.resumeRun('missing'), isA<RunActionNotFound>());
       expect(await registry.pauseRun('missing'), isA<RunActionNotFound>());
+    });
+  });
+
+  group('RunRegistry host scope', () {
+    test('a task run publishes a scope rooted at the run fsRoots', () async {
+      RunHostScope? seen;
+      final roots = <String?>[];
+      final registry = buildRegistry(
+        llm: FakeLlm((call, messages) {
+          seen = RunHostScope.current;
+          return _finalTurn('ok');
+        }),
+        registry: FakeRegistry((_) => ToolSet(const [])),
+        journal: FakeJournal(),
+        transcript: FakeTranscriptStore(),
+        activeProfile: Profile(
+          'task',
+          'local',
+          'task',
+          const [],
+          Budget(10, 60_000, const Duration(seconds: 30), 2_048),
+          const {Risk.read: Decision.allow},
+          const {},
+          MemoryRights.propose,
+          TaskConfig(workspace: Workspace('/data/ws', const [])),
+        ),
+        hostScope: (runId, root) {
+          roots.add(root);
+          return RunHostScope(
+            runId: runId,
+            root: root,
+            factory: FakeHostApiFactory(),
+            builtInExtensionId: 'workspace',
+            builtInApproval: EffectiveApproval.none(),
+          );
+        },
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'task', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      expect(roots, ['/data/ws']);
+      expect(seen, isNotNull);
+      expect(seen!.runId.value, 'run-0');
+      expect(seen!.root, '/data/ws');
+      // The scope closes when the run body finishes, so a resume gets a fresh
+      // one rather than reusing this host.
+      expect(seen!.isClosed, isTrue);
+    });
+
+    test('a chat run publishes a scope with no root', () async {
+      RunHostScope? seen;
+      final roots = <String?>[];
+      final registry = buildRegistry(
+        llm: FakeLlm((call, messages) {
+          seen = RunHostScope.current;
+          return _finalTurn('ok');
+        }),
+        registry: FakeRegistry((_) => ToolSet(const [])),
+        journal: FakeJournal(),
+        transcript: FakeTranscriptStore(),
+        activeProfile: Profile(
+          'chat',
+          'local',
+          'chat',
+          const [],
+          Budget(10, 60_000, const Duration(seconds: 30), 2_048),
+          const {Risk.read: Decision.allow},
+          const {},
+        ),
+        hostScope: (runId, root) {
+          roots.add(root);
+          return RunHostScope(
+            runId: runId,
+            root: root,
+            factory: FakeHostApiFactory(),
+            builtInExtensionId: 'workspace',
+            builtInApproval: EffectiveApproval.none(),
+          );
+        },
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'chat', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      expect(roots, [null]);
+      expect(seen, isNotNull);
+      expect(seen!.root, isNull);
+    });
+
+    test('no builder leaves the run body unwrapped', () async {
+      RunHostScope? seen;
+      final registry = buildRegistry(
+        llm: FakeLlm((call, messages) {
+          seen = RunHostScope.current;
+          return _finalTurn('ok');
+        }),
+        registry: FakeRegistry((_) => ToolSet(const [])),
+        journal: FakeJournal(),
+        transcript: FakeTranscriptStore(),
+      );
+
+      await registry.createRun(
+        const RunCreateRequest(profile: 'task', input: 'hi'),
+      );
+      await _awaitState(registry, 'run-0', RunState.completed);
+
+      expect(seen, isNull);
     });
   });
 

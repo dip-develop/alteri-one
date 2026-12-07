@@ -7,7 +7,6 @@ import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_sdk/alteri_one_sdk.dart';
 
 import '../../domain/cancel_token.dart';
-import '../../domain/ids.dart';
 import '../../domain/ports/tool_port.dart';
 import '../host_api.dart';
 import '../run_host_scope.dart';
@@ -271,25 +270,25 @@ final class HostApiClient implements HostClient {
 
 /// The default [HostClient] of a built-in extension: it resolves the current
 /// run's real [HostApi] from the ambient [RunHostScope] on the first host-call
-/// and caches it for the run (ADR-0030).
+/// and caches it for that scope (ADR-0030).
 ///
 /// Outside a run the scope is absent, so every call is refused (fail-closed).
-/// The built [HostApiClient] is rebuilt when the run id changes, so a resumed
-/// run (same id) reuses it and a later run (new id) gets a fresh one.
+/// The cache is keyed on the scope object, not the run id: a resumed run keeps
+/// the id but gets a new scope, and the closed scope's host must not be reused.
 final class _ScopedHostClient implements HostClient {
   HostClient? _inner;
-  RunId? _cachedFor;
+  RunHostScope? _cachedScope;
 
   HostClient _client() {
     final scope = RunHostScope.current;
     if (scope == null) return const _DenyHostClient();
     final cached = _inner;
-    if (cached != null && _cachedFor == scope.runId) return cached;
+    if (cached != null && identical(_cachedScope, scope)) return cached;
     final client = HostApiClient(
-      scope.factory.build(scope.extensionId, scope.approval),
+      scope.factory.build(scope.builtInExtensionId, scope.builtInApproval),
     );
     _inner = client;
-    _cachedFor = scope.runId;
+    _cachedScope = scope;
     return client;
   }
 

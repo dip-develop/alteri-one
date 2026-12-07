@@ -247,28 +247,6 @@ final class _GrantingApprovals implements ApprovalReader {
   );
 }
 
-/// A [HostCallPort] that returns canned results or throws, so the transport's
-/// host-request routing and error mapping can be asserted without a real
-/// [HostApi] (ADR-0030).
-final class _FakeHostApi implements HostCallPort {
-  @override
-  Future<Object?> dispatch(String op, Map<String, Object?> args) async {
-    switch (op) {
-      case 'read':
-        return 'contents:${args['path']}';
-      case 'boom':
-        throw const HostCallForbidden('host.fs:x');
-      case 'escape':
-        throw const InvalidPathException('/x');
-      default:
-        throw InvalidRequestException('unknown $op');
-    }
-  }
-
-  @override
-  void close() {}
-}
-
 void main() {
   group('IsolateExtensionTransport handshake', () {
     test('completes hello and serves a call -> call.result', () async {
@@ -520,7 +498,7 @@ void main() {
   });
 
   group('IsolateExtensionTransport host channel', () {
-    test('a host.request is routed to the attached port and replied', () async {
+    test('an attached grant alone does not serve a host.request', () async {
       final module = await _writeModule(_hostCallModule);
       final transport = IsolateExtensionTransport(
         verifier: _AcceptingVerifier(),
@@ -529,12 +507,12 @@ void main() {
         uri: module.uri,
         handshakeTimeout: const Duration(seconds: 5),
       );
-      loaded.attachHostApi(_FakeHostApi());
+      loaded.attachHostGrant(const {'host.fs:/data'});
 
       final output = await loaded.call('read', {
         'path': '/data/a.txt',
       }, CancelToken());
-      expect(output, {'ok': 'contents:/data/a.txt'});
+      expect(output, {'err': 'forbidden'});
 
       await loaded.kill();
       await module.parent.delete(recursive: true);
@@ -549,7 +527,7 @@ void main() {
         uri: module.uri,
         handshakeTimeout: const Duration(seconds: 5),
       );
-      loaded.attachHostApi(_FakeHostApi());
+      loaded.attachHostGrant(const {'host.fs:/data'});
 
       final output = await loaded.call('boom', const {}, CancelToken());
       expect(output, {'err': 'forbidden'});
@@ -558,7 +536,49 @@ void main() {
       await module.parent.delete(recursive: true);
     });
 
-    test('an unknown op is answered host.error invalid_request', () async {
+    test(
+      'an unknown op stays fail-closed without per-run resolution',
+      () async {
+        final module = await _writeModule(_hostCallModule);
+        final transport = IsolateExtensionTransport(
+          verifier: _AcceptingVerifier(),
+        );
+        final loaded = await transport.spawn(
+          uri: module.uri,
+          handshakeTimeout: const Duration(seconds: 5),
+        );
+        loaded.attachHostGrant(const {'host.fs:/data'});
+
+        final output = await loaded.call('bogus', const {}, CancelToken());
+        expect(output, {'err': 'forbidden'});
+
+        await loaded.kill();
+        await module.parent.delete(recursive: true);
+      },
+    );
+
+    test(
+      'a path escape stays fail-closed without per-run resolution',
+      () async {
+        final module = await _writeModule(_hostCallModule);
+        final transport = IsolateExtensionTransport(
+          verifier: _AcceptingVerifier(),
+        );
+        final loaded = await transport.spawn(
+          uri: module.uri,
+          handshakeTimeout: const Duration(seconds: 5),
+        );
+        loaded.attachHostGrant(const {'host.fs:/data'});
+
+        final output = await loaded.call('escape', const {}, CancelToken());
+        expect(output, {'err': 'forbidden'});
+
+        await loaded.kill();
+        await module.parent.delete(recursive: true);
+      },
+    );
+
+    test('an unattached grant answers forbidden (fail-closed)', () async {
       final module = await _writeModule(_hostCallModule);
       final transport = IsolateExtensionTransport(
         verifier: _AcceptingVerifier(),
@@ -567,43 +587,7 @@ void main() {
         uri: module.uri,
         handshakeTimeout: const Duration(seconds: 5),
       );
-      loaded.attachHostApi(_FakeHostApi());
-
-      final output = await loaded.call('bogus', const {}, CancelToken());
-      expect(output, {'err': 'invalid_request'});
-
-      await loaded.kill();
-      await module.parent.delete(recursive: true);
-    });
-
-    test('a path escape is answered host.error invalid_path', () async {
-      final module = await _writeModule(_hostCallModule);
-      final transport = IsolateExtensionTransport(
-        verifier: _AcceptingVerifier(),
-      );
-      final loaded = await transport.spawn(
-        uri: module.uri,
-        handshakeTimeout: const Duration(seconds: 5),
-      );
-      loaded.attachHostApi(_FakeHostApi());
-
-      final output = await loaded.call('escape', const {}, CancelToken());
-      expect(output, {'err': 'invalid_path'});
-
-      await loaded.kill();
-      await module.parent.delete(recursive: true);
-    });
-
-    test('an unattached port answers forbidden (fail-closed)', () async {
-      final module = await _writeModule(_hostCallModule);
-      final transport = IsolateExtensionTransport(
-        verifier: _AcceptingVerifier(),
-      );
-      final loaded = await transport.spawn(
-        uri: module.uri,
-        handshakeTimeout: const Duration(seconds: 5),
-      );
-      // No attachHostApi: the default is fail-closed.
+      // No attachHostGrant: the default is fail-closed.
 
       final output = await loaded.call('read', {'path': '/x'}, CancelToken());
       expect(output, {'err': 'forbidden'});
