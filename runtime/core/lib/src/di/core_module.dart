@@ -32,10 +32,12 @@ import '../domain/ports/llm_port.dart';
 import '../domain/ports/manifest_verifier.dart';
 import '../domain/ports/skill_parser.dart';
 import '../domain/ports/transcript_port.dart';
+import '../domain/ports/trigger_rejection_store_port.dart';
 import '../domain/ports/trigger_run_starter_port.dart';
 import '../domain/ports/trigger_store_port.dart';
 import '../domain/run.dart';
 import '../domain/transcript.dart';
+import '../domain/trigger.dart';
 import '../infrastructure/journal/hive_transcript_store.dart';
 import '../infrastructure/skill/skill_md_parser.dart';
 import 'provider_registry.dart';
@@ -177,6 +179,13 @@ abstract class CoreModule {
   /// Hive-backed box: a scheduler built without it persists nothing.
   @lazySingleton
   TriggerStorePort triggerStorePort() => const _FailClosedTriggerStore();
+
+  /// The durable trigger rejection log (docs/spec/storage.md, section 15.1;
+  /// ADR-0047). Fail-closed until `registerTriggerStore` installs the
+  /// Hive-backed box: a cubit built without it keeps the log in memory only.
+  @lazySingleton
+  TriggerRejectionStorePort triggerRejectionStorePort() =>
+      const _FailClosedTriggerRejectionStore();
 
   /// Starts a run on behalf of a trigger (docs/plan/M9.md Step 3). Fail-closed
   /// until the composition root installs the registry-backed starter: a
@@ -342,6 +351,27 @@ final class _FailClosedTriggerStore implements TriggerStorePort {
   @override
   Future<Map<String, TriggerFireRecord>> all() =>
       Future.error(StateError('no trigger store configured'));
+}
+
+/// Fail-closed [TriggerRejectionStorePort]: every method throws until
+/// `registerTriggerStore` installs the Hive-backed box (ADR-0047). The cubit
+/// swallows the failure, so a container built without a real store keeps the
+/// rejection log in memory and persists nothing.
+final class _FailClosedTriggerRejectionStore
+    implements TriggerRejectionStorePort {
+  const new();
+
+  @override
+  Future<void> append(TriggerRejection rejection) =>
+      Future.error(StateError('no trigger rejection store configured'));
+
+  @override
+  Future<List<TriggerRejection>> recent({int limit = 200}) =>
+      Future.error(StateError('no trigger rejection store configured'));
+
+  @override
+  Future<List<TriggerRejection>> forTrigger(String id, {int limit = 200}) =>
+      Future.error(StateError('no trigger rejection store configured'));
 }
 
 /// Fail-closed [TriggerRunStarterPort]: every start throws until the

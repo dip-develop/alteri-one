@@ -12,9 +12,10 @@
 | `memory` | `LazyBox<String>` | `mem:{id}` | memory entry JSON |
 | `approvals` | `Box<String>` | `appr:{id}` | approval request JSON |
 | `triggers` | `Box<String>` | `trig:{id}` | trigger last-fire/next-fire JSON (`v`, `lastFired`, `nextFire`) |
+| `rejections` | `Box<String>` | `rej:{triggerId}:{epochMicros}` | trigger rejection JSON (`v`, `triggerId`, `chainId`, `depth`, `reason`, `at`) |
 | `meta` | `Box<String>` | `seq`, `schema` | counters and format version |
 
-- The MVP implementation opens the `steps`, `meta`, and `approvals` boxes (and the `transcripts` and `checkpoints` boxes of section 15.6). It keeps runs in memory: there is no `runs` box and no startup reload of runs. The `memory` box belongs to the `memory_hive` backend.
+- The MVP implementation opens the `steps`, `meta`, `approvals`, `triggers`, and `rejections` boxes (and the `transcripts` and `checkpoints` boxes of section 15.6). It keeps runs in memory: there is no `runs` box and no startup reload of runs. The `memory` box belongs to the `memory_hive` backend.
 - A normal `Box` keeps all values in memory. The journal and memory grow, so `steps` and `memory` are `LazyBox`es.
 - Values are JSON strings, not type adapters. The format is controlled by the project. Each object carries a version field `v`.
 - `steps` holds all journal record kinds: `tool` (tool invocation), `model` (model call), `lifecycle` (run lifecycle), `host_call` (denied extension host call, not run-scoped), and `host_effect` (host effect written before it runs, invariant 5). A `kind` field discriminates them; the format version `v` stays `1`. A record without `kind` predates the discriminator and is read as a tool invocation. All kinds share the same `seq` counter.
@@ -23,6 +24,7 @@
 - `seq` is a shared monotonic counter for SSE. Incrementing it and writing the step happen sequentially inside one isolate.
 - `approvals` holds one `ApprovalRecord` per approval request, keyed `appr:{id}`. The record carries `id`, `runId`, the LLM `tool` name, `requestedAt`, `deadline`, the nullable `granted`, the nullable `decidedAt`, and the nullable `reason` (`granted`, `refused`, `timeout`, `cancelled`, or `channel_error`). A request is written with `granted`, `decidedAt`, and `reason` all `null`; the resolution replaces them (Q12, [ADR-0016](../adr/0016-interactive-approval-channel.md)). Until the keyring lands, the `approvals` box is plaintext (section 15.4).
 - `triggers` holds one record per schedule trigger, keyed `trig:{id}`, shaped `{v, lastFired, nextFire}` (ISO-8601 UTC strings, either nullable). The daemon owns the box and exposes it through `TriggerStorePort`; the scheduler reads a trigger's `nextFire` to decide whether it is due and writes the new `lastFired`/`nextFire` after a run, flushing before it advances so a crash cannot replay a fired slot (section 8.7; [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
+- `rejections` holds the trigger rejection log, keyed `rej:{triggerId}:{epochMicros}`, shaped `{v, triggerId, chainId, depth, reason, at}`. A rejection has no `RunId`, so it lives outside the run-scoped journal; the daemon owns the box and exposes it through `TriggerRejectionStorePort`, which the cubit writes on a rejection and reads at startup. Each append is flushed. The store keeps the newest 200 records per trigger and evicts the oldest beyond that bound, and it skips a record that does not decode rather than failing startup. The log is diagnostics, not a permanent audit trail (section 8.7; [ADR-0047](../adr/0047-durable-trigger-rejection-records.md)).
 
 ## 15.2 Write semantics
 
@@ -41,6 +43,7 @@ On startup, the daemon:
 2. There is no startup scan for `started` steps without `finished`: the MVP has no step-level recovery. Repeating an `idempotent` call and reporting `unknownOutcome` are deferred; `ToolSpec` has no `idempotent` field and `unknownOutcome` exists only as an `InvocationStatus` value.
 3. The lock file is checked before any box is opened.
 4. For every schedule trigger, a persisted `nextFire` in the past produces exactly one run at startup and then advances `nextFire` past `now`; the missed slot is not replayed (section 8.7, [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md)).
+5. The rejection log is restored from the `rejections` box: `useTriggers` seeds `TriggersState.rejections` from the newest 200 records, so a prior rejection is observable after a restart (section 8.7, [ADR-0047](../adr/0047-durable-trigger-rejection-records.md)). A record that does not decode or a store that is unavailable is skipped; neither prevents startup.
 
 Reading a run back needs both record kinds: `forRun` returns tool invocations only, so a run projection merges `forRun` and `modelCallsForRun` in `seq` order to get the full timeline (section 15.1). A `model` record left `started` without a matching `finished` is not safe to retry, because the model call is not idempotent; its recovery outcome is an open question (`open-questions.md`) and is not decided here.
 

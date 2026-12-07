@@ -4,37 +4,11 @@
 import 'package:bloc/bloc.dart';
 import 'package:injectable/injectable.dart';
 
+import '../domain/ports/trigger_rejection_store_port.dart';
 import '../domain/ports/trigger_run_starter_port.dart';
 import '../domain/run.dart';
 import '../domain/trigger.dart';
 import 'config/trigger_config_loader.dart';
-
-/// Why a trigger event was rejected before it started a run
-/// (docs/spec/domain.md, section 8.7; docs/spec/security.md, section 17.1).
-enum TriggerRejectionReason {
-  /// The event's `depth` was at or over the chain depth limit.
-  depthExceeded,
-
-  /// Firing now would exceed the trigger's `max_per_hour`.
-  rateLimited,
-
-  /// The trigger is disabled.
-  disabled,
-}
-
-/// A trigger event that was rejected and recorded in the rejection log instead
-/// of starting a run (docs/spec/domain.md, section 8.7).
-///
-/// The cubit keeps an append-only rejection log of these in
-/// [TriggersState.rejections]; a rejection is never a side effect, so no run is
-/// created for it.
-final class TriggerRejection(
-  final String triggerId,
-  final String chainId,
-  final int depth,
-  final TriggerRejectionReason reason,
-  final DateTime at,
-) {}
 
 /// Status of one trigger.
 final class TriggerStatus(
@@ -103,18 +77,39 @@ class TriggersCubit extends Cubit<TriggersState> {
   /// Replaces the clock the rate window reads the current time from.
   void useClock(DateTime Function() clock) => _clock = clock;
 
+  /// The rejection log the cubit persists to; `null` until
+  /// [useRejectionStore]. The daemon installs the Hive-backed store.
+  TriggerRejectionStorePort? _rejectionStore;
+
+  /// Installs the rejection log store the cubit appends to.
+  void useRejectionStore(TriggerRejectionStorePort? store) =>
+      _rejectionStore = store;
+
   /// The trigger specs the daemon loaded, keyed by id; empty until
   /// [useTriggers]. A spec supplies the profile, mode, and `max_per_hour` an
   /// event is admitted against.
   final Map<String, TriggerSpec> _specs = {};
 
-  /// Installs the trigger specs the cubit admits events for. The daemon calls
-  /// this after resolving the cubit (the same hand-off shape the scheduler
-  /// bloc uses).
-  void useTriggers(List<TriggerSpec> triggers) {
+  /// Installs the trigger specs the cubit admits events for and seeds
+  /// [TriggersState.rejections] from the durable log. The daemon calls this
+  /// after resolving the cubit (the same hand-off shape the scheduler bloc
+  /// uses).
+  ///
+  /// A store read failure is swallowed: a missing rejection history must not
+  /// prevent the daemon from starting or change admission.
+  Future<void> useTriggers(List<TriggerSpec> triggers) async {
     _specs
       ..clear()
       ..addEntries(triggers.map((spec) => MapEntry(spec.id, spec)));
+    final store = _rejectionStore;
+    if (store == null) return;
+    final List<TriggerRejection> seeded;
+    try {
+      seeded = await store.recent();
+    } on Object {
+      return;
+    }
+    emit(TriggersState(state.triggers, seeded));
   }
 
   /// Fire timestamps within the sliding hour window, per trigger id.
@@ -173,16 +168,21 @@ class TriggersCubit extends Cubit<TriggersState> {
   }) async {
     final now = _clock();
     if (state.triggers[triggerId]?.enabled == false) {
-      _reject(triggerId, event, TriggerRejectionReason.disabled, now);
+      await _reject(triggerId, event, TriggerRejectionReason.disabled, now);
       return null;
     }
     if (!event.withinDepth()) {
-      _reject(triggerId, event, TriggerRejectionReason.depthExceeded, now);
+      await _reject(
+        triggerId,
+        event,
+        TriggerRejectionReason.depthExceeded,
+        now,
+      );
       return null;
     }
     final spec = _specs[triggerId];
     if (spec != null && !_withinRateLimit(triggerId, spec.maxPerHour, now)) {
-      _reject(triggerId, event, TriggerRejectionReason.rateLimited, now);
+      await _reject(triggerId, event, TriggerRejectionReason.rateLimited, now);
       return null;
     }
     // A fire attempt consumes budget even if `starter.start` throws (deliberate).
@@ -213,16 +213,29 @@ class TriggersCubit extends Cubit<TriggersState> {
     times.add(now);
   }
 
-  void _reject(
+  Future<void> _reject(
     String triggerId,
     TriggerEvent event,
     TriggerRejectionReason reason,
     DateTime at,
-  ) {
-    emit(
-      state.withRejection(
-        TriggerRejection(triggerId, event.chainId, event.depth, reason, at),
-      ),
+  ) async {
+    final rejection = TriggerRejection(
+      triggerId,
+      event.chainId,
+      event.depth,
+      reason,
+      at,
     );
+    // The observable log updates first, so a store failure cannot hide the
+    // rejection from the running daemon (ADR-0047).
+    emit(state.withRejection(rejection));
+    final store = _rejectionStore;
+    if (store == null) return;
+    try {
+      await store.append(rejection);
+    } on Object {
+      // Persistence is best-effort: a rejection must never become a run and a
+      // failed write must not escape the admission path (ADR-0047).
+    }
   }
 }

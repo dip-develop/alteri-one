@@ -45,6 +45,8 @@ import 'package:alteri_one_core/src/domain/ports/manifest_verifier.dart'
     as _i726;
 import 'package:alteri_one_core/src/domain/ports/skill_parser.dart' as _i868;
 import 'package:alteri_one_core/src/domain/ports/transcript_port.dart' as _i893;
+import 'package:alteri_one_core/src/domain/ports/trigger_rejection_store_port.dart'
+    as _i73;
 import 'package:alteri_one_core/src/domain/ports/trigger_run_starter_port.dart'
     as _i324;
 import 'package:alteri_one_core/src/domain/ports/trigger_store_port.dart'
@@ -82,6 +84,9 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i358.TriggerStorePort>(
       () => coreModule.triggerStorePort(),
+    );
+    gh.lazySingleton<_i73.TriggerRejectionStorePort>(
+      () => coreModule.triggerRejectionStorePort(),
     );
     gh.lazySingleton<_i324.TriggerRunStarterPort>(
       () => coreModule.triggerRunStarter(),

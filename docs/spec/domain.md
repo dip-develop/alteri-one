@@ -213,10 +213,10 @@ This sketch lists the ports and their central methods, not every method of each 
 ### 8.7 Triggers and loops
 
 - `TriggerEvent` carries `chainId` and `depth`. An event produced by a run receives `depth + 1` and the same `chainId`.
-- The default depth limit is 3. Exceeding it rejects the event and writes a journal record.
-- A rate limit is set per trigger with `max_per_hour`. A `null` value means unlimited; there is no default. An over-limit event is dropped and recorded.
+- The default depth limit is 3. Exceeding it rejects the event and records it in the durable rejection log.
+- A rate limit is set per trigger with `max_per_hour`. A `null` value means unlimited; there is no default. An over-limit event is dropped and recorded in the same log.
 - The time zone is the system time zone. Runs missed while the daemon was down produce a single run at startup. Webhooks verify an HMAC-SHA256 signature over the raw body.
-- A run-produced event goes out at `depth + 1` with the same `chainId`; an event at or over the depth limit is rejected and its rejection is recorded in `TriggersState.rejections` and logged. The configuration surface, persistence, missed-run collapse, and webhook HMAC are [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md); the triggered-run mode is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md).
+- A run-produced event goes out at `depth + 1` with the same `chainId`; an event at or over the depth limit is rejected and its rejection is recorded in `TriggersState.rejections` and logged. The rejection is persisted in the `rejections` box through `TriggerRejectionStorePort` (newest 200 per trigger), and `useTriggers` seeds the in-memory log from it on startup, so a rejection survives a restart (section 15.1, [ADR-0047](../adr/0047-durable-trigger-rejection-records.md)). The configuration surface, persistence, missed-run collapse, and webhook HMAC are [ADR-0036](../adr/0036-trigger-configuration-persistence-webhook.md); the triggered-run mode is [ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md).
 
 ### 8.8 Context and channels
 
