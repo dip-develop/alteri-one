@@ -36,7 +36,7 @@ approval needed.
 - [x] Step 2: Add the pure compaction module — trigger estimate, summary through `LlmPort`, deterministic extractive fallback, and taint union. Tests: `runtime/core/test/application/context_compaction_test.dart`.
 - [x] Step 3: Wire compaction into the agent loop — compact before a model call that would exceed the window and write the record before the next model record. Tests: `runtime/core/test/application/agent_loop_test.dart` and `runtime/core/test/di/injection_test.dart`.
 - [x] Step 4: Rebuild the compacted context on resume from the last compaction record. Tests: `runtime/core/test/application/run_service_test.dart`.
-- [ ] Step 5: Update `docs/spec/storage.md` section 15.7 and the plan outcome.
+- [x] Step 5: Update `docs/spec/storage.md` section 15.7 and the plan outcome.
 
 ### B2 — Durable trigger-rejection records (ADR-0036 Q24 residual)
 
@@ -100,5 +100,8 @@ owner accepts the `PolicyGate` change.
 
 ## Outcome
 
-B1 is in progress. What landed, what was postponed, and any decision that
-changed is recorded here as each batch closes.
+B1 landed: the `CompactionRecord` and `kind: 'compaction'` journal record, the
+pure compaction module, the agent-loop trigger at 75 % of the
+provider-reported window (off when it is null), and the resume rebuild from the
+last record. B2–B9 are not started. What landed, what was postponed, and any
+decision that changed is recorded here as each batch closes.

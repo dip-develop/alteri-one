@@ -280,6 +280,8 @@ The loop lives in the application layer. It works only through `LlmPort`, `ToolP
 
 The loop does not journal the model call itself. `d.llm` arrives already wrapped in the application-layer `JournalingLlm` decorator, which writes the `modelStarted` record and flushes it before delegating to the provider, then records `succeeded` or `failed` after the call returns or throws, and rethrows the original error ([ADR-0012](../adr/0012-model-call-journaling.md)).
 
+Before the model call of each step the loop checks whether the estimated context has reached 75 % of the provider-reported context window. When it has and an older recorded range exists, that range is replaced by a summary produced through the same `LlmPort`, and a `compaction` record is journaled before the next `model` record ([ADR-0031](../adr/0031-context-compaction.md), section 15.7). The summary is in-memory only: the transcript stays complete. A run whose provider reports no window compacts nothing.
+
 ```dart
 Future<RunResult> run(Run run, AgentDeps d) async {
   final messages = await d.context.build(run);
