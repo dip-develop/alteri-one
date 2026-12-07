@@ -313,7 +313,12 @@ final class ProfileLoader {
 /// Maps and lists are copied, so the input is never modified. A reference to a
 /// variable that [env] does not define raises a [ConfigurationException] that
 /// names the variable; it never repeats the value of a variable that is set.
-Object? substituteEnvRefs(Object? node, Map<String, String> env) {
+/// [source] names the document in that message (`profile` by default).
+Object? substituteEnvRefs(
+  Object? node,
+  Map<String, String> env, {
+  String source = 'profile',
+}) {
   switch (node) {
     case String():
       return node.replaceAllMapped(_envRef, (match) {
@@ -321,18 +326,21 @@ Object? substituteEnvRefs(Object? node, Map<String, String> env) {
         final value = env[name];
         if (value == null) {
           throw ConfigurationException(
-            'profile references the environment variable "$name", '
+            '$source references the environment variable "$name", '
             'which is not set',
           );
         }
         return value;
       });
     case List<Object?>():
-      return [for (final element in node) substituteEnvRefs(element, env)];
+      return [
+        for (final element in node)
+          substituteEnvRefs(element, env, source: source),
+      ];
     case Map<Object?, Object?>():
       return {
         for (final MapEntry(:key, :value) in node.entries)
-          key.toString(): substituteEnvRefs(value, env),
+          key.toString(): substituteEnvRefs(value, env, source: source),
       };
     default:
       return node;

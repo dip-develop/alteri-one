@@ -119,21 +119,6 @@ Future<int> _serve({
   required Stream<void>? serveStop,
   required Duration serveShutdownTimeout,
 }) async {
-  // The provider reports its context window at probe time; it drives context
-  // compaction (ADR-0031). An injected `serveLlm` carries no capabilities, so
-  // its window is unknown and compaction stays off.
-  final ({LlmPort? llm, int? contextTokens}) model = serveLlm != null
-      ? (llm: serveLlm, contextTokens: null)
-      : await _llmFromProviders(providers);
-  final llm = model.llm;
-  if (llm == null) {
-    err.writeln(
-      'serve: no model provider is configured for this build; '
-      'a personal build wires one into the binary',
-    );
-    return ExitCode.configuration;
-  }
-
   final paths = HomePaths.fromEnvironment(environment: environment);
   final Daemon daemon;
   try {
@@ -144,6 +129,43 @@ Future<int> _serve({
     );
   } on ConfigurationException catch (error) {
     err.writeln('serve: ${error.message}');
+    return ExitCode.configuration;
+  }
+
+  // The provider reports its context window at probe time; it drives context
+  // compaction (ADR-0031). An injected `serveLlm` carries no capabilities, so
+  // its window is unknown and compaction stays off.
+  final ({LlmPort? llm, int? contextTokens}) model;
+  try {
+    model = serveLlm != null
+        ? (llm: serveLlm, contextTokens: null)
+        : await _llmFromProviders(
+            providers,
+            daemon.models,
+            daemon.profile.model,
+          );
+  } on ConfigurationException catch (error) {
+    // A profile whose `model` has no `models` entry fails closed before the
+    // daemon locks anything (section 14.3); the message names the model and
+    // never a secret.
+    err.writeln('serve: ${error.message}');
+    return ExitCode.configuration;
+  } on LlmUnavailable catch (error) {
+    // The provider reports an unreachable or unready server at probe time. The
+    // message is bounded and secret-free by the provider contract; the status
+    // is `null` for a transport error.
+    err.writeln(
+      'serve: model provider unavailable '
+      '(${error.status ?? 'transport'}): ${error.message}',
+    );
+    return ExitCode.failure;
+  }
+  final llm = model.llm;
+  if (llm == null) {
+    err.writeln(
+      'serve: no model provider is configured for this build; '
+      'a personal build wires one into the binary',
+    );
     return ExitCode.configuration;
   }
 
@@ -209,24 +231,46 @@ Future<int> _serve({
 
 /// Builds the model port from the provider DI, or `null` when none is given.
 ///
-/// The first registered provider is probed and instantiated; a build that
-/// needs a specific provider passes exactly that one. The provider packages are
-/// never imported here (docs/spec/architecture.md, section 6). The options come
-/// from the build's configuration in a later step; a build that needs options
-/// supplies a ready [serveLlm] instead.
+/// The profile's `model` selects an entry from the validated `models` block
+/// (docs/spec/providers.md, section 12.3); that entry's [ModelConfig.options]
+/// is passed to `probe` and `create` instead of the empty map that made a
+/// served daemon fail with "base_url is required". A model that is not
+/// configured, or one whose `provider` kind is not registered, throws
+/// [ConfigurationException] before any provider is called; the message names
+/// the model and never a secret. The provider packages are never imported here
+/// (docs/spec/architecture.md, section 6).
 ///
 /// The returned `contextTokens` is the provider's reported context window
 /// (`LlmCapabilities.contextTokens`, ADR-0031), or `null` when it reports none.
 /// `serve` hands it to the daemon, which turns compaction off for `null`.
 Future<({LlmPort? llm, int? contextTokens})> _llmFromProviders(
   List<ModelProvider> providers,
+  Map<String, ModelConfig> models,
+  String profileModel,
 ) async {
   if (providers.isEmpty) return (llm: null, contextTokens: null);
+
+  final found = models[profileModel];
+  if (found == null) {
+    throw ConfigurationException(
+      'the profile model "$profileModel" has no entry under "models" in '
+      'alterione.yaml',
+    );
+  }
+  final modelConfig = found;
+
   final registry = ProviderRegistry()..registerAll(providers);
-  final provider = registry[registry.kinds.first];
-  final capabilities = await provider.probe(const <String, Object?>{});
+  if (!registry.isRegistered(modelConfig.provider)) {
+    throw ConfigurationException(
+      'model "${modelConfig.id}" uses provider "${modelConfig.provider}", '
+      'which this build does not register',
+    );
+  }
+  final provider = registry[modelConfig.provider];
+  final options = modelConfig.options;
+  final capabilities = await provider.probe(options);
   return (
-    llm: provider.create(const <String, Object?>{}, capabilities),
+    llm: provider.create(options, capabilities),
     contextTokens: capabilities.contextTokens,
   );
 }

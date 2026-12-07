@@ -21,6 +21,7 @@ import '../../application/approvals_bloc.dart';
 import '../../application/config/configuration_exception.dart';
 import '../../application/config/lsp_config_loader.dart';
 import '../../application/config/mcp_config_loader.dart';
+import '../../application/config/models_config_loader.dart';
 import '../../application/config/profile_loader.dart';
 import '../../application/config/trigger_config_loader.dart';
 import '../../application/extensions_bloc.dart';
@@ -34,6 +35,7 @@ import '../../application/triggers_cubit.dart';
 import '../../di/injection.dart';
 import '../../di/provider_registry.dart';
 import '../../domain/ids.dart';
+import '../../domain/model_config.dart';
 import '../../domain/ports/journal_port.dart';
 import '../../domain/ports/llm_port.dart';
 import '../../domain/ports/manifest_verifier.dart';
@@ -161,6 +163,11 @@ final class Daemon {
   /// when the directory is absent. The scheduler (Step 3) consumes these.
   List<TriggerSpec> get triggers => _config.triggers;
 
+  /// The validated `models` entries (docs/spec/providers.md, section 12.3),
+  /// keyed by model id. The composition root uses this to build the provider's
+  /// options for the profile's model.
+  Map<String, ModelConfig> get models => _config.models;
+
   /// Completes when [stop] has finished the section 18.2 shutdown sequence.
   ///
   /// The composition root awaits it to exit after a stop signal (SIGTERM or
@@ -222,12 +229,28 @@ final class Daemon {
     // an absent directory yields an empty list. The core never imports a
     // scheduler (AGENTS.md invariant 1); the specs are the serializable hand-off.
     final triggers = await _loadTriggers(_join(paths.config, 'triggers'), env);
+    // Parse the `models` block (docs/spec/providers.md, section 12.3) into
+    // core-owned values; an absent block yields an empty map. Substitution of
+    // `${env:NAME}` happens inside the loader, before validation.
+    final modelsBlock = config.layers['models'];
+    final Map<String, ModelConfig> models;
+    if (modelsBlock == null) {
+      models = const <String, ModelConfig>{};
+    } else if (modelsBlock is Map) {
+      models = await ModelsConfigLoader(env: env)
+          .load(Map<String, Object?>.from(modelsBlock));
+    } else {
+      throw const ConfigurationException(
+        'the "models" block must be a mapping',
+      );
+    }
     final mergedConfig = DaemonConfig(
       layers: config.layers,
       profile: config.profile,
       mcpServers: mcpServers,
       lspServers: lspServers,
       triggers: triggers,
+      models: models,
     );
     // The profile runs the full section 14.3 pipeline (substitute, validate,
     // map) on the merged profile map; `parse` is the map entry point that
@@ -1126,17 +1149,11 @@ final class _DoctorResource implements DoctorResourcePort {
     );
   }
 
-  /// The first `base_url` under `models` in the merged config, or `null`.
+  /// The first configured `models` entry's `base_url`, or `null`.
   String? _providerBaseUrl() {
-    final models = config.layers['models'];
-    if (models is Map) {
-      for (final Object? entry in models.values) {
-        if (entry is Map && entry['base_url'] is String) {
-          return entry['base_url']! as String;
-        }
-      }
-    }
-    return null;
+    final models = config.models;
+    if (models.isEmpty) return null;
+    return models.values.first.baseUrl;
   }
 }
 

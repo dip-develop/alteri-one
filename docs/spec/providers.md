@@ -38,7 +38,7 @@ The decorator chain below is a design target; none of these classes is implement
 
 ```dart
 LlmPort wrap(LlmPort raw, ModelConfig c) => RedactingLlm(
-      RetryingLlm(TimedLlm(raw, c.timeout), attempts: c.retry.attempts),
+      RetryingLlm(TimedLlm(raw, c.timeout), attempts: c.retryAttempts),
     );
 ```
 
@@ -85,11 +85,11 @@ models:
     retry:
       attempts: 2
     capabilities:
-      native_tools: auto                    # auto: decided by probe and conformance; true/false overrides it
+      native_tools: auto                    # auto: decided by probe and conformance; 'true'/'false' (quoted) override it
       parallel_tool_calls: false
 ```
 
-Normalizing `base_url` is required. `Uri.resolve('chat/completions')` against `http://host/v1` without a trailing slash produces `http://host/chat/completions` and drops `/v1`. The daemon does not map the `models.*` block into the provider's options yet; the block is read only to surface the first `base_url` to `doctor` (post-MVP).
+Normalizing `base_url` is required. `Uri.resolve('chat/completions')` against `http://host/v1` without a trailing slash produces `http://host/chat/completions` and drops `/v1`. The daemon validates the `models` block through the section 14.3 pipeline (substitute `${env:NAME}`, validate against the schema with `additionalProperties: false`, reject a wrong type or a negative timeout or retry count, and reject a `base_url` that carries credentials) and maps each entry into provider options ([ADR-0050](../adr/0050-models-config-provider-options.md)). The profile's `model` selects the entry. A profile model absent from `models`, or an entry whose `provider` kind is not registered in the build, fails closed before the daemon starts, with a message that names the model and never a secret.
 
 **What `probe` checks:**
 - `GET /health` (server root): `200` is ready, `200` with `{"status":"loading"}` is not ready, and `503` is unavailable. The endpoint is public and needs no key.

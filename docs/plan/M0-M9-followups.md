@@ -1,6 +1,6 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1–B4 done; B5–B9 not started)
+- Status: In progress (B1–B4 and B7a done; B5–B9 otherwise not started)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
 - ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
 - Tracking issue: #218
@@ -8,12 +8,12 @@
 ## Goal
 
 Issue #218 records the features the M0–M9 plans list as in scope but deferred
-without being wired. B1–B4 are implemented; what remains is dotprompt rendering
-(B5, B6), `models.*` mapping and the provider decorator chain (B7a, B7b), the
-post-MVP ADRs (B8), and the call-time risk downgrade (B9). Each batch either
-implements its feature with a test covering the negative path or moves it to an
-explicit post-MVP decision with an ADR. Batches marked **needs owner approval**
-must not start until the owner agrees.
+without being wired. B1–B4 and B7a are implemented; what remains is dotprompt
+rendering (B5, B6), the provider decorator chain (B7b), the post-MVP ADRs (B8),
+and the call-time risk downgrade (B9). Each batch either implements its feature
+with a test covering the negative path or moves it to an explicit post-MVP
+decision with an ADR. Batches marked **needs owner approval** must not start
+until the owner agrees.
 
 ## Acceptance criteria
 
@@ -81,9 +81,17 @@ package; no new decision, but it depends on B5 landing first.
 
 ### B7a — Map `models.*` into provider options
 
-**Needs owner approval; not started.** `docs/spec/providers.md` section 12
-specifies the mapping; it is not implemented and changes the provider config
-surface.
+Done in [ADR-0050](../adr/0050-models-config-provider-options.md). The owner
+approved turning `models.*` into validated configuration on 2026-12-07, which
+replaces the "post-MVP" statements in `docs/spec/prompts-config.md` section 14.3
+and `docs/spec/providers.md` section 12.3. Added the `models` schema, the
+`ModelConfig` value, the loader wiring in `Daemon.load`, and the composition-root
+resolution; the provider decorator chain stays B7b.
+
+- [x] Step 1: Add `runtime/core/lib/src/config/models_schema.dart` with `additionalProperties: false` on every object and regenerate `models_schema.g.dart` with `build_runner`.
+- [x] Step 2: Add `ModelConfig` (`runtime/core/lib/src/domain/model_config.dart`) and `ModelsConfigLoader`: substitute `${env:NAME}` before validation, reject unknown keys by name, and expose `DaemonConfig.models`. Tests: `runtime/core/test/application/config/models_config_test.dart`.
+- [x] Step 3: Resolve `models[profile.model]` in `_llmFromProviders` and pass its options to `probe`/`create`; fail closed with a model-naming, secret-free message when it is absent; `doctor` reads the typed `base_url`. Tests: `runtime/bin/test/serve_llm_config_test.dart`.
+- [x] Step 4: Record the decision and update `docs/spec/prompts-config.md` section 14.3 and `docs/spec/providers.md` section 12.3.
 
 ### B7b — Provider decorator chain (`TimedLlm` / `RetryingLlm` / `RedactingLlm`)
 
@@ -120,6 +128,9 @@ on `feat/218-b3-per-run-host`: every run publishes a host scope, and a loaded
 extension's host call is resolved from the call's run with the static
 owner-approved grant and the run's confinement (ADR-0048). B4 landed: a task run
 whose profile has no `budget` block defaults to `Budget.task()`, an explicit
-block wins, and `chat`/`resident` keep the profile budget (ADR-0049). B5–B9 are
-not started. What landed, what was postponed, and any decision that changed is
-recorded here as each batch closes.
+block wins, and `chat`/`resident` keep the profile budget (ADR-0049). B7a landed:
+`models.*` is validated configuration, the profile's `model` selects an entry,
+its options reach the provider, and a missing entry fails closed with a
+model-naming message (ADR-0050). B5–B9 otherwise are not started. What landed,
+what was postponed, and any decision that changed is recorded here as each batch
+closes.
