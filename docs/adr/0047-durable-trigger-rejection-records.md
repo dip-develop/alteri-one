@@ -31,7 +31,12 @@ JSON `{v, triggerId, chainId, depth, reason, at}`; `v` is `1` and a record
 without `v` is read as version 1, like the other boxes (section 15.1). The port
 is written and flushed per append, the same `Hive.openBox` / `flush()`
 durability the trigger store uses (section 15.2), so a rejection reaches the
-backend before the admission path returns.
+backend before the admission path returns. Trigger ids are unconstrained, so
+the key is only an address: the adapter matches the **decoded** record's
+`triggerId`, never a key prefix, because ids such as `a` and `a:b` produce
+overlapping prefixes. Two rejections of one trigger within the same
+microsecond get an incremented microsecond in the key so a burst cannot
+overwrite one.
 
 **Why not the journal.** `steps` is keyed by `RunId` and its readers
 (`forRun`, `modelCallsForRun`, `lifecycleAfter`) filter on that prefix. A
@@ -44,11 +49,13 @@ it. ADR-0036 chose the journal for *runs* because a run is the unit whose
 effects must be ordered and replayed; a rejection has no effects and only needs
 to be observable.
 
-**Retention is a bounded ring.** Each trigger keeps its newest 200 rejections;
-an append past that bound deletes the oldest of the same trigger. Rejections
-from different triggers never evict each other. The log is diagnostics, not a
-permanent audit trail, so a fixed bound keeps the box small without a retention
-job. The bound is stated in the port doc and enforced in the adapter.
+**Retention is a bounded ring.** Each trigger keeps its newest
+`TriggerRejectionStorePort.retention` (200) rejections; an append past that
+bound deletes the oldest of the same trigger, identified by its decoded
+`triggerId`. Rejections from different triggers never evict each other. The log
+is diagnostics, not a permanent audit trail, so a fixed bound keeps the box
+small without a retention job. The bound is declared once on the port and used
+by every adapter, so it cannot drift.
 
 **Fail-closed default, fail-open admission.** `configureCore` registers a
 fail-closed `TriggerRejectionStorePort`; the daemon replaces it with the Hive
@@ -56,8 +63,9 @@ adapter. The cubit's `_reject` emits the in-memory rejection first, then awaits
 `append` inside a `try`/`on Object` and swallows a failure. A rejection that
 cannot be persisted is still a rejection: the event must not start a run and the
 admission path must not throw. On startup `useTriggers` seeds
-`TriggersState.rejections` from `recent()`; a failed read is swallowed for the
-same reason, and the daemon still starts.
+`TriggersState.rejections` from `recent()` and **merges** the result with any
+rejection that arrived while the read was pending; a failed read is swallowed
+for the same reason, and the daemon still starts with its in-memory log usable.
 
 ## Alternatives
 
@@ -83,7 +91,9 @@ same reason, and the daemon still starts.
   (section 8.7, section 15.3).
 - `runtime/core` gains `TriggerRejectionStorePort`, the `HiveTriggerRejectionStore`
   adapter, and the `rejections` box; `TriggersCubit` gains `useRejectionStore`
-  and no constructor dependency, so no injected config is regenerated.
+  without a constructor dependency, so its injectable registration is unchanged,
+  while the generated `injection.config.dart` gains the registration of the new
+  port.
 - The store is bounded; the old records are gone by design, so the log must not
   be described as an audit trail.
 - A store failure is invisible in the state beyond the missing durable record;
@@ -91,6 +101,8 @@ same reason, and the daemon still starts.
 - This resolves the durable-rejection residual of ADR-0036's Q24. ADR-0036 is
   left unchanged; its decision text stays as the historical record.
 - Test: the adapter is verified for round-trip, reopen persistence, a
-  versionless record, corrupt-record skipping, the 200-per-trigger bound, and
-  per-trigger independence; the cubit is verified to persist, to swallow a
-  failing store, to seed on startup, and never to record an admitted fire.
+  versionless record, corrupt-record skipping, the retention bound, per-trigger
+  independence, and a trigger id that prefixes another; the cubit is verified to
+  persist, to swallow a failing store, to seed on startup, to keep a rejection
+  that arrives during the seed, to survive a throwing seed read, and never to
+  record an admitted fire.

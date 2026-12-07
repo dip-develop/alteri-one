@@ -135,10 +135,28 @@ void main() {
 
       final kept = await store.forTrigger('a', limit: 1000);
 
-      expect(kept, hasLength(HiveTriggerRejectionStore.maxPerTrigger));
+      expect(kept, hasLength(TriggerRejectionStorePort.retention));
       // The five oldest are gone; the first kept record is the sixth written.
       expect(kept.first.chainId, 'c5');
       expect(kept.last.chainId, 'c204');
+    });
+
+    test('a trigger id that prefixes another does not read or evict its rejections', () async {
+      final base = DateTime.utc(2026, 3, 10, 9);
+      await store.append(_rejection('a:b', base, chainId: 'other'));
+      for (var i = 0; i < 205; i++) {
+        await store.append(
+          _rejection('a', base.add(Duration(seconds: i)), chainId: 'a-$i'),
+        );
+      }
+
+      final a = await store.forTrigger('a', limit: 1000);
+      final other = await store.forTrigger('a:b', limit: 1000);
+
+      expect(a, hasLength(TriggerRejectionStorePort.retention));
+      expect(a.where((r) => r.triggerId == 'a:b'), isEmpty);
+      expect(other, hasLength(1));
+      expect(other.single.chainId, 'other');
     });
 
     test('two triggers keep independent histories', () async {

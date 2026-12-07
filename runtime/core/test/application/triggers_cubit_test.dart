@@ -6,6 +6,8 @@
 /// (docs/spec/domain.md, section 8.7; docs/plan/M9.md Step 4).
 library;
 
+import 'dart:async';
+
 import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
 
@@ -54,6 +56,12 @@ final class _RecordingRejectionStore implements TriggerRejectionStorePort {
   /// When set, [append] fails the way an unavailable box would.
   bool failAppend = false;
 
+  /// When set, [recent] fails the way an unavailable box would.
+  bool failRecent = false;
+
+  /// When set, [recent] waits for it, simulating a slow startup read.
+  Completer<List<TriggerRejection>>? recentGate;
+
   @override
   Future<void> append(TriggerRejection rejection) async {
     if (failAppend) throw StateError('store unavailable');
@@ -61,7 +69,12 @@ final class _RecordingRejectionStore implements TriggerRejectionStorePort {
   }
 
   @override
-  Future<List<TriggerRejection>> recent({int limit = 200}) async {
+  Future<List<TriggerRejection>> recent({
+    int limit = TriggerRejectionStorePort.retention,
+  }) async {
+    if (failRecent) throw StateError('store unavailable');
+    final gate = recentGate;
+    if (gate != null) return await gate.future;
     final all = [...seeded, ...appended];
     final start = all.length > limit ? all.length - limit : 0;
     return all.sublist(start);
@@ -70,7 +83,7 @@ final class _RecordingRejectionStore implements TriggerRejectionStorePort {
   @override
   Future<List<TriggerRejection>> forTrigger(
     String id, {
-    int limit = 200,
+    int limit = TriggerRejectionStorePort.retention,
   }) async {
     final all = await recent(limit: limit);
     return all.where((r) => r.triggerId == id).toList();
@@ -460,6 +473,68 @@ void main() {
 
       expect(cubit.state.rejections, seeded);
     });
+
+    test(
+      'a rejection arriving while the seed is pending survives it',
+      () async {
+        final seeded = TriggerRejection(
+          'daily',
+          'chain-old',
+          0,
+          TriggerRejectionReason.rateLimited,
+          now.subtract(const Duration(minutes: 1)),
+        );
+        final store = _RecordingRejectionStore(seed: [seeded])
+          ..recentGate = Completer<List<TriggerRejection>>();
+        final starter = _RecordingStarter();
+        final cubit = TriggersCubit(starter: starter)
+          ..useClock(() => now)
+          ..useRejectionStore(store);
+        addTearDown(cubit.close);
+
+        final seedFuture = cubit.useTriggers([_spec('daily')]);
+        // A rejection arrives before the seed read completes.
+        final next = await cubit.handle(
+          TriggerEvent('chain-new', TriggerEvent.defaultMaxDepth),
+          triggerId: 'daily',
+          profile: 'assistant',
+          input: 'go',
+        );
+        store.recentGate!.complete([seeded]);
+        await seedFuture;
+
+        expect(next, isNull);
+        expect(cubit.state.rejections, hasLength(2));
+        expect(cubit.state.rejections.first, seeded);
+        expect(cubit.state.rejections.last.chainId, 'chain-new');
+      },
+    );
+
+    test(
+      'a throwing recent at startup is swallowed and leaves the log usable',
+      () async {
+        final store = _RecordingRejectionStore()..failRecent = true;
+        final starter = _RecordingStarter();
+        final cubit = TriggersCubit(starter: starter)
+          ..useClock(() => now)
+          ..useRejectionStore(store);
+        addTearDown(cubit.close);
+
+        await cubit.useTriggers([_spec('daily')]);
+        expect(cubit.state.rejections, isEmpty);
+
+        final next = await cubit.handle(
+          TriggerEvent('chain-1', TriggerEvent.defaultMaxDepth),
+          triggerId: 'daily',
+          profile: 'assistant',
+          input: 'go',
+        );
+
+        expect(next, isNull);
+        expect(cubit.state.rejections, hasLength(1));
+        expect(store.appended, hasLength(1));
+      },
+    );
 
     test('an admitted fire is never recorded as a rejection', () async {
       final starter = _RecordingStarter();

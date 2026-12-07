@@ -95,8 +95,11 @@ class TriggersCubit extends Cubit<TriggersState> {
   /// after resolving the cubit (the same hand-off shape the scheduler bloc
   /// uses).
   ///
-  /// A store read failure is swallowed: a missing rejection history must not
-  /// prevent the daemon from starting or change admission.
+  /// A rejection can arrive while the seed read is pending; the seeded records
+  /// are merged with the current log rather than replacing it, so that
+  /// rejection is kept. A store read failure is swallowed and leaves the
+  /// in-memory log untouched: a missing rejection history must not prevent the
+  /// daemon from starting or change admission.
   Future<void> useTriggers(List<TriggerSpec> triggers) async {
     _specs
       ..clear()
@@ -109,8 +112,31 @@ class TriggersCubit extends Cubit<TriggersState> {
     } on Object {
       return;
     }
-    emit(TriggersState(state.triggers, seeded));
+    emit(
+      TriggersState(state.triggers, _mergeRejections(seeded, state.rejections)),
+    );
   }
+
+  /// The seeded log followed by every current record it does not already
+  /// contain, so an arrival during the seed is kept and a re-seed does not
+  /// duplicate a record.
+  static List<TriggerRejection> _mergeRejections(
+    List<TriggerRejection> seeded,
+    List<TriggerRejection> current,
+  ) {
+    final merged = [...seeded];
+    final seen = {for (final rejection in seeded) _identity(rejection)};
+    for (final rejection in current) {
+      if (seen.add(_identity(rejection))) merged.add(rejection);
+    }
+    return merged;
+  }
+
+  /// Stable identity of one rejection, used only to merge a re-seed.
+  static String _identity(TriggerRejection rejection) =>
+      '${rejection.triggerId}\u0000${rejection.chainId}\u0000'
+      '${rejection.depth}\u0000${rejection.reason.name}\u0000'
+      '${rejection.at.toUtc().microsecondsSinceEpoch}';
 
   /// Fire timestamps within the sliding hour window, per trigger id.
   final Map<String, List<DateTime>> _fireTimes = {};

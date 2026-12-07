@@ -16,17 +16,17 @@ import '../../domain/trigger.dart';
 /// reason, at}`. It opens and flushes with the same `Hive.openBox` /
 /// `box.flush()` pattern the journal uses (`hive_journal.dart`), so recovery is
 /// the existing one: the lock file is checked before any box opens (section
-/// 15.3). The box is a bounded ring of the newest [maxPerTrigger] records per
-/// trigger. A record that does not decode is skipped, because the log is
-/// observability and one bad record must not break startup.
+/// 15.3). The box is a bounded ring of the newest
+/// [TriggerRejectionStorePort.retention] records per trigger. Trigger ids are
+/// unconstrained, so a key prefix cannot tell trigger `a` from trigger `a:b`;
+/// reads and eviction match the decoded record's `triggerId` instead. A record
+/// that does not decode is skipped, because the log is observability and one
+/// bad record must not break startup.
 final class HiveTriggerRejectionStore implements TriggerRejectionStorePort {
   new _(this._box);
 
   /// The key prefix of a rejection record.
   static const String _prefix = 'rej:';
-
-  /// How many rejections one trigger keeps; older records are evicted.
-  static const int maxPerTrigger = 200;
 
   final Box<String> _box;
 
@@ -50,12 +50,15 @@ final class HiveTriggerRejectionStore implements TriggerRejectionStorePort {
   }
 
   @override
-  Future<List<TriggerRejection>> recent({int limit = 200}) =>
-      _read(triggerId: null, limit: limit);
+  Future<List<TriggerRejection>> recent({
+    int limit = TriggerRejectionStorePort.retention,
+  }) => _read(triggerId: null, limit: limit);
 
   @override
-  Future<List<TriggerRejection>> forTrigger(String id, {int limit = 200}) =>
-      _read(triggerId: id, limit: limit);
+  Future<List<TriggerRejection>> forTrigger(
+    String id, {
+    int limit = TriggerRejectionStorePort.retention,
+  }) => _read(triggerId: id, limit: limit);
 
   /// Reads the newest [limit] records (of [triggerId] when given), oldest
   /// first, skipping any record that does not decode.
@@ -67,13 +70,13 @@ final class HiveTriggerRejectionStore implements TriggerRejectionStorePort {
     for (final key in _box.keys) {
       final keyStr = key as String;
       if (!keyStr.startsWith(_prefix)) continue;
-      if (triggerId != null && !keyStr.startsWith('$_prefix$triggerId:')) {
-        continue;
-      }
       final raw = _box.get(keyStr);
       if (raw == null) continue;
       final rejection = _decode(raw);
       if (rejection == null) continue;
+      // `a` and `a:b` produce overlapping key prefixes, so the decoded record
+      // decides the trigger, never the key (ADR-0047).
+      if (triggerId != null && rejection.triggerId != triggerId) continue;
       entries.add((key: keyStr, rejection: rejection));
     }
     entries.sort((a, b) {
@@ -84,17 +87,22 @@ final class HiveTriggerRejectionStore implements TriggerRejectionStorePort {
     return [for (final entry in entries.skip(start)) entry.rejection];
   }
 
-  /// Drops the oldest records of [triggerId] beyond [maxPerTrigger].
+  /// Drops the oldest records of [triggerId] beyond the retention bound.
   Future<void> _evictOverflow(String triggerId) async {
-    final prefix = '$_prefix$triggerId:';
-    final keys =
-        _box.keys
-            .whereType<String>()
-            .where((key) => key.startsWith(prefix))
-            .toList()
-          ..sort();
-    if (keys.length <= maxPerTrigger) return;
-    await _box.deleteAll(keys.take(keys.length - maxPerTrigger));
+    final keys = <String>[];
+    for (final key in _box.keys) {
+      final keyStr = key as String;
+      if (!keyStr.startsWith(_prefix)) continue;
+      final raw = _box.get(keyStr);
+      if (raw == null) continue;
+      final rejection = _decode(raw);
+      if (rejection == null || rejection.triggerId != triggerId) continue;
+      keys.add(keyStr);
+    }
+    final bound = TriggerRejectionStorePort.retention;
+    if (keys.length <= bound) return;
+    keys.sort();
+    await _box.deleteAll(keys.take(keys.length - bound));
   }
 
   static String _key(TriggerRejection rejection) =>

@@ -5,8 +5,8 @@
 /// (docs/spec/domain.md, section 8.7).
 ///
 /// An event produced by a run receives `depth + 1` and the same `chainId`.
-/// The default depth limit is 3; exceeding it rejects the event and writes a
-/// journal record.
+/// The default depth limit is 3; exceeding it rejects the event and records it
+/// in the durable rejection log (ADR-0047).
 final class TriggerEvent(
   /// Identifies the chain; shared by the runs it produces.
   final String chainId,
