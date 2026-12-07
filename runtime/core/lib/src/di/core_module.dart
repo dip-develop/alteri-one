@@ -366,12 +366,15 @@ final class _FailClosedTriggerRejectionStore
       Future.error(StateError('no trigger rejection store configured'));
 
   @override
-  Future<List<TriggerRejection>> recent({int limit = 200}) =>
-      Future.error(StateError('no trigger rejection store configured'));
+  Future<List<TriggerRejection>> recent({
+    int limit = TriggerRejectionStorePort.retention,
+  }) => Future.error(StateError('no trigger rejection store configured'));
 
   @override
-  Future<List<TriggerRejection>> forTrigger(String id, {int limit = 200}) =>
-      Future.error(StateError('no trigger rejection store configured'));
+  Future<List<TriggerRejection>> forTrigger(
+    String id, {
+    int limit = TriggerRejectionStorePort.retention,
+  }) => Future.error(StateError('no trigger rejection store configured'));
 }
 
 /// Fail-closed [TriggerRunStarterPort]: every start throws until the

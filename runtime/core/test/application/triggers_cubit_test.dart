@@ -511,6 +511,42 @@ void main() {
     );
 
     test(
+      'the seed merge does not duplicate a record already in memory',
+      () async {
+        final seededRecord = TriggerRejection(
+          'daily',
+          'chain-seeded',
+          0,
+          TriggerRejectionReason.rateLimited,
+          now.subtract(const Duration(minutes: 1)),
+        );
+        final store = _RecordingRejectionStore()
+          ..recentGate = Completer<List<TriggerRejection>>();
+        final starter = _RecordingStarter();
+        final cubit = TriggersCubit(starter: starter)
+          ..useClock(() => now)
+          ..useRejectionStore(store);
+        addTearDown(cubit.close);
+
+        final seedFuture = cubit.useTriggers([_spec('daily')]);
+        await cubit.handle(
+          TriggerEvent('chain-new', TriggerEvent.defaultMaxDepth),
+          triggerId: 'daily',
+          profile: 'assistant',
+          input: 'go',
+        );
+        final arrived = cubit.state.rejections.single;
+        // The snapshot includes the record that also arrived in memory, the way
+        // a store read racing the append can see it.
+        store.recentGate!.complete([arrived, seededRecord]);
+        await seedFuture;
+
+        expect(cubit.state.rejections, hasLength(2));
+        expect(cubit.state.rejections, [arrived, seededRecord]);
+      },
+    );
+
+    test(
       'a throwing recent at startup is swallowed and leaves the log usable',
       () async {
         final store = _RecordingRejectionStore()..failRecent = true;

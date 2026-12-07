@@ -125,21 +125,24 @@ void main() {
       expect(kept.map((r) => r.chainId), ['first', 'second']);
     });
 
-    test('the newest 200 per trigger are kept, older ones evicted', () async {
-      final base = DateTime.utc(2026, 3, 10, 9);
-      for (var i = 0; i < 205; i++) {
-        await store.append(
-          _rejection('a', base.add(Duration(seconds: i)), chainId: 'c$i'),
-        );
-      }
+    test(
+      'the newest records per trigger are kept, older ones evicted',
+      () async {
+        final base = DateTime.utc(2026, 3, 10, 9);
+        for (var i = 0; i < 205; i++) {
+          await store.append(
+            _rejection('a', base.add(Duration(seconds: i)), chainId: 'c$i'),
+          );
+        }
 
-      final kept = await store.forTrigger('a', limit: 1000);
+        final kept = await store.forTrigger('a', limit: 1000);
 
-      expect(kept, hasLength(TriggerRejectionStorePort.retention));
-      // The five oldest are gone; the first kept record is the sixth written.
-      expect(kept.first.chainId, 'c5');
-      expect(kept.last.chainId, 'c204');
-    });
+        expect(kept, hasLength(TriggerRejectionStorePort.retention));
+        // The five oldest are gone; the first kept record is the sixth written.
+        expect(kept.first.chainId, 'c5');
+        expect(kept.last.chainId, 'c204');
+      },
+    );
 
     test('a trigger id that prefixes another does not read or evict its rejections', () async {
       final base = DateTime.utc(2026, 3, 10, 9);
