@@ -40,7 +40,7 @@ final class FakeLoadedExtension implements LoadedExtension {
   int attachHostGrantCalls = 0;
 
   /// The grant attached by [attachHostGrant], or `null` when none was attached
-  /// or the attached grant was a deny-all.
+  /// (an empty-set grant is `{}`, not `null`).
   Set<String>? attachedHostGrant;
 
   @override

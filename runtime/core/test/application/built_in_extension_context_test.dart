@@ -153,6 +153,21 @@ final class _NoopJournal implements JournalPort {
       const [];
 }
 
+/// A [HostApiFactory] returning one fixed host and counting builds, so a test
+/// can prove a closed scope never rebuilds or reuses it.
+final class _FixedHostFactory implements HostApiFactory {
+  new(this.api);
+
+  final HostApi api;
+  int buildCount = 0;
+
+  @override
+  HostApi build(String extensionId, EffectiveApproval approval) {
+    buildCount++;
+    return api;
+  }
+}
+
 void main() {
   test('the default built-in host is fail-closed', () async {
     final context = BuiltInExtensionContext();
@@ -266,5 +281,64 @@ void main() {
     });
     // A block the host never delivered is null.
     expect(context.config('other'), isNull);
+  });
+
+  test('a built-in host call whose scope has closed is denied', () async {
+    final files = RecordingHostFileSystem(
+      files: {
+        '/data/a.txt': [104, 105],
+      },
+    );
+    final api = HostApi(
+      permissions: EffectivePermissions(const {'host.fs:/data'}),
+      extensionId: 'workspace',
+      secrets: _NoopSecrets(),
+      files: files,
+      net: _NoopNet(),
+      memory: _NoopMemory(),
+      journal: _NoopJournal(),
+    );
+    final factory = _FixedHostFactory(api);
+    final scope = RunHostScope(
+      runId: RunId('run-0'),
+      root: '/data',
+      factory: factory,
+      builtInExtensionId: 'workspace',
+      builtInApproval: EffectiveApproval(
+        EffectivePermissions(const {'host.fs:/data'}),
+        const <String>{},
+        const <String>{},
+      ),
+    );
+    final context = BuiltInExtensionContext();
+    Future<String>? leaked;
+
+    await RunHostScope.run(
+      scope: scope,
+      body: () async {
+        // Prime the per-run cache.
+        expect(await context.host.read('/data/a.txt'), 'hi');
+        // A continuation scheduled in this zone outlives the run body, the way
+        // a timed-out tool call can.
+        leaked = Future<String>.delayed(
+          const Duration(milliseconds: 20),
+          () => context.host.read('/data/a.txt'),
+        );
+      },
+    );
+    expect(scope.isClosed, isTrue);
+
+    await expectLater(
+      leaked!,
+      throwsA(
+        isA<HostCallException>().having(
+          (HostCallException e) => e.code,
+          'code',
+          'forbidden',
+        ),
+      ),
+    );
+    expect(factory.buildCount, 1);
+    expect(files.reads, ['/data/a.txt']);
   });
 }

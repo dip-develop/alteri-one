@@ -79,8 +79,10 @@ final class RunHostScope {
 
   /// Whether the run body has completed (normally or with an error).
   ///
-  /// A closed scope must not serve a new host: [loadedHost] returns `null` and
-  /// the built-in client rebuilds from the next run's scope.
+  /// A closed scope must not serve a host: [loadedHost] returns `null` for a
+  /// loaded extension, and the built-in client denies a call whose zone still
+  /// carries a closed scope. It does not rebuild for the next run; a new run
+  /// gets a new scope.
   bool get isClosed => _closed;
 
   static const Object _key = #runHostScope;

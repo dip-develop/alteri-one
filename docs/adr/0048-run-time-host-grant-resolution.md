@@ -61,6 +61,11 @@ and never a filesystem root: an operation that reaches the file system fails
 extension-supplied run id would be spoofable: the host already knows which call
 it started, so it attributes from its own in-flight bookkeeping instead.
 
+**Owner decisions.** The owner approved both rules in the review of this change
+on 2026-12-07: (a) the run root narrows, never widens, a static grant
+(deny-only); (b) in a run with no workspace a loaded extension receives its
+static grant and never a filesystem root.
+
 ## Alternatives
 
 - **Look up `RunHostScope.current` inside `_handleHostRequest`.** Rejected: the
@@ -98,8 +103,10 @@ it started, so it attributes from its own in-flight bookkeeping instead.
 - The built-in `workspace` extension still gets one shared scope grant; a
   different per-built-in grant remains open as in ADR-0030.
 - A call whose reply is abandoned after the agent loop's timeout can stay
-  counted while the run is live, making a concurrent host request ambiguous and
-  therefore forbidden. It cannot be misattributed.
+  counted while the run is live. A late request from it is never served to a
+  run that is not executing: a closed scope is pruned. It can, however, be
+  served by another live run that is already serving the same extension, and
+  the effects stay confined to that live run's root.
 - Subtask calls run under the parent run's scope and run id; a subtask has no
   scope of its own.
 - `memoryStore` through `HostApi.dispatch` still passes `runId: null`, so a

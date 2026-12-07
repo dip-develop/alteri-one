@@ -225,12 +225,13 @@ abstract interface class HostShell {
 }
 
 /// Builds a per-extension [HostApi] over the extension's effective grant
-/// (ADR-0030).
+/// (ADR-0030, ADR-0048).
 ///
 /// Application port: the composition root wires a `dart:io`-backed
-/// implementation; the [ExtensionsBloc] calls [build] once per loaded extension
-/// and attaches the result to the extension's transport. Default is fail-closed:
-/// without a factory no host-call is served.
+/// implementation. A run scope calls [build] per run through
+/// `RunHostScope.loadedHost` for a loaded extension's static grant, and the
+/// built-in scoped host client calls it through `scope.factory` with the
+/// built-in grant. Without a factory no host-call is served (fail-closed).
 abstract interface class HostApiFactory {
   /// Builds the host API for [extensionId] over [approval].
   HostApi build(String extensionId, EffectiveApproval approval);

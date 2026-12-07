@@ -274,7 +274,9 @@ final class HostApiClient implements HostClient {
 ///
 /// Outside a run the scope is absent, so every call is refused (fail-closed).
 /// The cache is keyed on the scope object, not the run id: a resumed run keeps
-/// the id but gets a new scope, and the closed scope's host must not be reused.
+/// the id but gets a new scope. A call whose zone still carries a closed scope
+/// (a leaked timed-out continuation) is denied rather than served from the
+/// cache.
 final class _ScopedHostClient implements HostClient {
   HostClient? _inner;
   RunHostScope? _cachedScope;
@@ -282,6 +284,9 @@ final class _ScopedHostClient implements HostClient {
   HostClient _client() {
     final scope = RunHostScope.current;
     if (scope == null) return const _DenyHostClient();
+    // A continuation can outlive the run body (a timed-out tool call): its zone
+    // still carries the scope, but the scope is closed. Never reuse its host.
+    if (scope.isClosed) return const _DenyHostClient();
     final cached = _inner;
     if (cached != null && identical(_cachedScope, scope)) return cached;
     final client = HostApiClient(
