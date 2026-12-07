@@ -137,6 +137,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i186.ContextBuilder>(),
         gh<_i893.TranscriptPort>(),
         gh<_i239.DailySpendLedger>(),
+        gh<_i1058.RuntimeConfig>(),
       ),
     );
     gh.lazySingleton<_i841.RunService>(

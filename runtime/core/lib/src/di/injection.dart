@@ -268,6 +268,18 @@ void registerDailySpendLimit(int? limit) {
   );
 }
 
+/// Records the provider-reported context window used by context compaction
+/// (docs/spec/storage.md, section 15.7; ADR-0031).
+///
+/// Installs the value on the container's [RuntimeConfig] before
+/// `AgentDepsFactory` is first resolved, so every run the factory hands out
+/// carries the same window. A `null` [tokens] turns compaction off, the
+/// fail-safe default when the provider reports no window. Call it after
+/// [configureCore].
+void registerLlmContextWindow(int? tokens) {
+  getIt<RuntimeConfig>().setLlmContextTokens(tokens);
+}
+
 /// Marks that [registerExtensionSigning] installed the real ports, so a second
 /// call can be rejected even though the fail-closed defaults also register the
 /// same port types.

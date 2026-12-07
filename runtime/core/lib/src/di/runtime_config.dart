@@ -17,6 +17,7 @@ final class RuntimeConfig {
   PolicyGate _policy = PolicyGate(const {}, false);
   AgentConfig _agentConfig = const FailClosedAgentConfig();
   Profile? _profile;
+  int? _llmContextTokens;
 
   /// The decision point of the active composition.
   PolicyGate get policy => _policy;
@@ -26,6 +27,18 @@ final class RuntimeConfig {
 
   /// The installed profile, or `null` before `registerProfile`.
   Profile? get profile => _profile;
+
+  /// The provider's reported context window in tokens, or `null` when it
+  /// reported none (ADR-0031).
+  int? get llmContextTokens => _llmContextTokens;
+
+  /// Records the provider's reported context window.
+  ///
+  /// `null` turns context compaction off, which is the fail-safe default: no
+  /// window is invented.
+  void setLlmContextTokens(int? tokens) {
+    _llmContextTokens = tokens;
+  }
 
   /// Installs [profile] and rebuilds the policy and the agent config from it.
   ///

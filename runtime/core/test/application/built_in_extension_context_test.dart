@@ -117,6 +117,19 @@ final class _NoopJournal implements JournalPort {
   Future<List<TranscriptEntry>> transcriptForRun(RunId runId) async => const [];
 
   @override
+  Future<int> appendCompaction({
+    required RunId runId,
+    required int fromSeq,
+    required int toSeq,
+    required String summary,
+    required Set<UntrustedSource> taints,
+  }) async => 0;
+
+  @override
+  Future<List<CompactionRecord>> compactionsForRun(RunId runId) async =>
+      const [];
+
+  @override
   Future<void> putCheckpoint(Checkpoint checkpoint) async {}
 
   @override
