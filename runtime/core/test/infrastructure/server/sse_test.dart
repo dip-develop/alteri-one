@@ -505,6 +505,19 @@ final class _FakeJournal implements JournalPort {
       throw UnimplementedError();
 
   @override
+  Future<int> appendCompaction({
+    required RunId runId,
+    required int fromSeq,
+    required int toSeq,
+    required String summary,
+    required Set<UntrustedSource> taints,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<List<CompactionRecord>> compactionsForRun(RunId runId) =>
+      throw UnimplementedError();
+
+  @override
   Future<void> putCheckpoint(Checkpoint checkpoint) =>
       throw UnimplementedError();
 

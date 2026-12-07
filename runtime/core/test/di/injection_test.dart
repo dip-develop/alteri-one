@@ -356,6 +356,46 @@ void main() {
         ),
       );
     });
+
+    test('the registered context window reaches the factory', () {
+      configureCore(environment: 'test');
+      registerLlmContextWindow(4096);
+      getIt
+        ..registerSingleton<LlmPort>(
+          FakeLlm(
+            (call, messages) =>
+                Turn('done', Message.assistant('done'), const []),
+          ),
+        )
+        ..registerSingleton<JournalPort>(FakeJournal());
+
+      final compaction = getIt<AgentDepsFactory>()
+          .forRun(RunId('run-compaction'))
+          .compaction;
+
+      expect(compaction, isNotNull);
+      expect(compaction!.windowTokens, 4096);
+      expect(compaction.triggerFraction, compactionFraction);
+      expect(compaction.keepRecent, 4);
+    });
+
+    test('registering a null window keeps compaction off', () {
+      configureCore(environment: 'test');
+      registerLlmContextWindow(null);
+      getIt
+        ..registerSingleton<LlmPort>(
+          FakeLlm(
+            (call, messages) =>
+                Turn('done', Message.assistant('done'), const []),
+          ),
+        )
+        ..registerSingleton<JournalPort>(FakeJournal());
+
+      expect(
+        getIt<AgentDepsFactory>().forRun(RunId('run-compaction')).compaction,
+        isNull,
+      );
+    });
   });
 
   group('registerProfile', () {
