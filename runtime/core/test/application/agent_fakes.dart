@@ -702,7 +702,11 @@ final class FakeContext implements ContextBuilder {
   Run? lastRun;
 
   @override
-  Future<List<Message>> build(Run run) {
+  Future<List<Message>> build(
+    Run run, {
+    UntrustedBoundary? boundary,
+    List<ContextFragment> fragments = const [],
+  }) {
     builds++;
     lastRun = run;
     return Future.value(messages);

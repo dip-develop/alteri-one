@@ -300,6 +300,17 @@ void registerLlmTuning({
   );
 }
 
+/// Installs the configuration `prompts/` directory the context builder reads
+/// the profile's `.prompt` file from (docs/spec/prompts-config.md, sections 13
+/// and 14.1).
+///
+/// Call it after [configureCore] and before `RunService` is first resolved. A
+/// `null` directory keeps the built-in context fallback, so a bad or absent
+/// prompt file never fails a run.
+void registerPromptDirectory(String? directory) {
+  getIt<RuntimeConfig>().setPromptDirectory(directory);
+}
+
 /// Marks that [registerExtensionSigning] installed the real ports, so a second
 /// call can be rejected even though the fail-closed defaults also register the
 /// same port types.

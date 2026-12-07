@@ -100,9 +100,6 @@ extension GetItInjectableX on _i174.GetIt {
         starter: gh<_i324.TriggerRunStarterPort>(),
       ),
     );
-    gh.lazySingleton<_i186.ContextBuilder>(
-      () => coreModule.contextBuilder(gh<_i486.SkillRegistry>()),
-    );
     gh.lazySingleton<_i665.PolicyGate>(
       () => coreModule.policyGate(gh<_i1058.RuntimeConfig>()),
     );
@@ -114,6 +111,12 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i524.ExtensionTransport>(),
         gh<_i196.ApprovalReader>(),
         gh<_i869.StatePublisher>(),
+        gh<_i1058.RuntimeConfig>(),
+      ),
+    );
+    gh.lazySingleton<_i186.ContextBuilder>(
+      () => coreModule.contextBuilder(
+        gh<_i486.SkillRegistry>(),
         gh<_i1058.RuntimeConfig>(),
       ),
     );

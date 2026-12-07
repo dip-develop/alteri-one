@@ -315,6 +315,11 @@ final class Daemon {
 
     try {
       configureCore(environment: 'prod');
+      // The context builder reads the profile's `.prompt` file from the
+      // configuration `prompts/` directory (section 14.1). Installing the
+      // directory before `RunService` is first resolved lets the builder use
+      // it; an absent file still falls back to the built-in context.
+      registerPromptDirectory(_join(_paths.config, 'prompts'));
       // Install the configured daily spending limit before any run is resolved,
       // so the agent deps capture the daemon-wide ledger (section 29.5).
       registerDailySpendLimit(_config.dailyTokenLimit);

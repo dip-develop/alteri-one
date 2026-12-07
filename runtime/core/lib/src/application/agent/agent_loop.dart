@@ -52,7 +52,8 @@ Future<RunResult> runAgent(
 }) async {
   // Copy: the loop appends turns and results, and the builder may return a
   // shared or constant list.
-  final List<Message> seed = initialMessages ?? await d.context.build(run);
+  final List<Message> seed =
+      initialMessages ?? await d.context.build(run, boundary: d.boundary);
   // Entries compaction may summarize: one per recorded message, carrying the
   // `seq` the store assigned and the taints active when it was appended. A
   // resumed run seeds them with the rebuilt transcript and the previous

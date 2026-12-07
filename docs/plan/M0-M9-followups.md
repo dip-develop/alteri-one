@@ -1,6 +1,6 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1–B5, B7a and B7b done; B6, B8 and B9 not started)
+- Status: In progress (B1–B7b done; B8 and B9 not started)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
 - ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
 - Tracking issue: #218
@@ -8,12 +8,11 @@
 ## Goal
 
 Issue #218 records the features the M0–M9 plans list as in scope but deferred
-without being wired. B1–B5, B7a and B7b are implemented; what remains is core
-adoption of the prompts package (B6), the post-MVP ADRs (B8), and the call-time
-risk downgrade (B9). Each batch either implements its feature
-with a test covering the negative path or moves it to an explicit post-MVP
-decision with an ADR. Batches marked **needs owner approval** must not start
-until the owner agrees.
+without being wired. B1–B7b are implemented; what remains is the post-MVP ADRs
+(B8) and the call-time risk downgrade (B9). Each batch either implements its
+feature with a test covering the negative path or moves it to an explicit
+post-MVP decision with an ADR. Batches marked **needs owner approval** must not
+start until the owner agrees.
 
 ## Acceptance criteria
 
@@ -82,8 +81,14 @@ by the caller, and the package never builds or re-implements the delimiter.
 
 ### B6 — Adopt the prompts package in the core context builder
 
-After B5. Replace the core wrapper reference implementation with the shared
-package; no new decision, but it depends on B5 landing first.
+Done in `feat/218-b6-core-prompts` (issue #218), after B5. The core now renders
+the profile's `.prompt` file through the shared package; no new decision, but it
+depended on B5 landing first.
+
+- [x] Step 1: `PromptContextBuilder` reads `<config>/prompts/<profile.prompt>.prompt` and renders it with `PromptFile.parse`, `InputValidator` and `PromptRenderer`; the trusted fields keep plain names and each context fragment is passed under `untrustedVariableName(source)`.
+- [x] Step 2: An untrusted fragment is wrapped by the core's `wrapUntrusted` with the run's `UntrustedBoundary` before rendering; the builder never builds or duplicates the delimiter.
+- [x] Step 3: A missing, unparsable, or schema-invalid file, a role the opening context cannot carry, or an untrusted fragment without a boundary reports a warning through the builder's diagnostics sink and returns the built-in context, so a bad prompt file never fails a run. The fallback keeps the existing skills listing plus run prompt byte-for-byte. Tests: `runtime/core/test/application/agent/context_builder_test.dart` and `runtime/core/test/application/untrusted_injection_test.dart`.
+- [x] Step 4: Install the configuration `prompts/` directory in the daemon (`registerPromptDirectory`) and document the core rendering and fallback rule in `docs/spec/prompts-config.md` section 13.3.
 
 ### B7a — Map `models.*` into provider options
 
@@ -150,6 +155,11 @@ removes the configured keys and bearer tokens from thrown errors (ADR-0051).
 B5 landed on `feat/218-b5-prompts`: `packages/prompts` now renders `.prompt`
 files through dotprompt 2.x with `PromptFile.parse`, `InputValidator`,
 `PromptRenderer`, and `TemplateLinter`; 33 package tests include the T8 spike
-and the injection case. B6 and B8–B9 are not started. What landed,
-what was postponed, and any decision that changed is recorded here as each batch
-closes.
+and the injection case. B6 landed on `feat/218-b6-core-prompts`: the core
+context builder renders the installed profile's `<config>/prompts/<id>.prompt`
+through that package, passes run context fragments pre-wrapped by the core
+boundary under `untrusted_` names, and falls back to the original skills
+listing plus run prompt with a warning when the file is missing, unparsable, or
+schema-invalid, so a bad prompt file never fails a run. B8–B9 are not started.
+What landed, what was postponed, and any decision that changed is recorded here
+as each batch closes.

@@ -73,6 +73,15 @@ The rules are fixed:
 - **The boundary is not journalled.** Only the tool name, risk, and status are recorded; the boundary is a run-local value and is never written to the journal.
 - **The wrapper is applied before rendering.** The core calls `wrapUntrusted` first; `alteri_one_prompts` receives the already-wrapped fragment as an `untrusted_` input and places it raw. The package never builds or re-implements the delimiter; the caller's pre-wrapping is the protection, and the template linter enforces the `untrusted_` naming rule for triple braces.
 
+### 13.3 The core context builder
+
+`PromptContextBuilder` (`runtime/core/lib/src/application/agent/agent_defaults.dart`) renders the installed profile's prompt when a run starts. It reads `<config>/prompts/<profile.prompt>.prompt` (section 14.1) and maps the rendered `system`, `user` and `model` role sections to the opening messages.
+
+- Trusted inputs are `profile_id`, `model`, `mode`, `prompt` (the run's initial input), plus any trusted values a caller supplies. They keep their plain names.
+- Each context fragment is passed under `untrustedVariableName(source)` (section 13.2.1). An untrusted fragment is wrapped with `wrapUntrusted` and the run's boundary before rendering, and the template places it with triple braces. A trusted fragment keeps its text under the same `untrusted_` name, so the template renders it with `{{ }}`.
+- A missing file, a parse or schema error, an input map that violates the schema, a rendered role the opening conversation cannot carry, or an untrusted fragment with no boundary makes the builder report a warning through its diagnostics sink and use the built-in context: the approved-skills listing followed by the run prompt. A bad prompt file never fails a run.
+- The built-in context is the fallback, not a second implementation of the template: with no prompt directory, or after any of the failures above, `PromptContextBuilder` returns exactly the skills listing and run prompt that the earlier tests assert.
+
 ## 14. Configuration
 
 ### 14.1 Files
