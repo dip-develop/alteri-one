@@ -33,7 +33,7 @@ In scope: accepted ADR-0031 and `docs/spec/storage.md` section 15.7. No owner
 approval needed.
 
 - [x] Step 1: Add the domain type and journal record — `CompactionRecord` in `runtime/core/lib/src/domain/compaction.dart`, `appendCompaction`/`compactionsForRun` on `JournalPort`, the `kind: 'compaction'` record in `HiveJournal`, and the public export. Tests: `runtime/core/test/infrastructure/hive_journal_test.dart`.
-- [ ] Step 2: Add the pure compaction module — trigger estimate, summary through `LlmPort`, deterministic extractive fallback, and taint union. Tests: `runtime/core/test/application/compaction_test.dart`.
+- [x] Step 2: Add the pure compaction module — trigger estimate, summary through `LlmPort`, deterministic extractive fallback, and taint union. Tests: `runtime/core/test/application/context_compaction_test.dart`.
 - [ ] Step 3: Wire compaction into the agent loop — compact before a model call that would exceed the window and write the record before the next model record. Tests: `runtime/core/test/application/agent_loop_test.dart`.
 - [ ] Step 4: Rebuild the compacted context on resume from the last compaction record. Tests: `runtime/core/test/application/run_service_test.dart`.
 - [ ] Step 5: Update `docs/spec/storage.md` section 15.7 and the plan outcome.
