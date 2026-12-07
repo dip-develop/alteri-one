@@ -1,11 +1,13 @@
 # M6 Step 1: T18 context-compaction spike
 
 Status: **verified (this container, 2026-11-28).** Records the design for
-context compaction (docs/spec/storage.md, section 15.7); the compaction-loop
-wiring is staged/postponed (`docs/plan/M6.md`, Postponed), so this spike and
-ADR-0031 are the design record, not a shipped loop change. The spike is the gate
-for T18 in docs/spec/open-questions.md (section 25.2) and the first acceptance
-criterion of docs/plan/M6.md.
+context compaction (docs/spec/storage.md, section 15.7). **Superseded on the
+implementation status (2026-12-07):** the agent-loop wiring and the resume
+rebuild landed on the follow-ups plan (`docs/plan/M0-M9-followups.md`, issue
+#218, batch B1), so this document is the design and T18 record, no longer a
+description of staged work. The spike is the gate for T18 in
+docs/spec/open-questions.md (section 25.2) and the first acceptance criterion of
+docs/plan/M6.md.
 
 ## Why
 

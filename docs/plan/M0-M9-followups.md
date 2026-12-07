@@ -1,6 +1,6 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1)
+- Status: In progress (B1 done; B2–B9 not started)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
 - ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
 - Tracking issue: #218
@@ -37,6 +37,10 @@ approval needed.
 - [x] Step 3: Wire compaction into the agent loop — compact before a model call that would exceed the window and write the record before the next model record. Tests: `runtime/core/test/application/agent_loop_test.dart` and `runtime/core/test/di/injection_test.dart`.
 - [x] Step 4: Rebuild the compacted context on resume from the last compaction record. Tests: `runtime/core/test/application/run_service_test.dart`.
 - [x] Step 5: Update `docs/spec/storage.md` section 15.7 and the plan outcome.
+
+Follow-up: compaction is wired for `task` runs only (ADR-0031, section 15.7);
+extending it to `chat` and `resident` needs an owner decision and is not part of
+B1.
 
 ### B2 — Durable trigger-rejection records (ADR-0036 Q24 residual)
 
@@ -94,7 +98,7 @@ owner accepts the `PolicyGate` change.
 
 ## Open checks [VERIFY]
 
-- [ ] T18: context compaction quality — goals and open items preserved (resolved in the spike; B1 verifies the loop wiring keeps the property).
+- [x] T18: context compaction quality — goals and open items preserved (resolved in the spike; B1 verifies the loop wiring keeps the property).
 - [ ] T8: dotprompt rendering (B5) — stays unresolved until the package is implemented or moved to a post-MVP decision.
 - [ ] Q24: durable trigger-rejection records (B2) — stays unresolved until the owner approves persistence or moves it to post-MVP.
 
