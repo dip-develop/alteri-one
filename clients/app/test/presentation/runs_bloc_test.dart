@@ -97,6 +97,70 @@ void main() {
   );
 
   blocTest<RunsBloc, RunsState>(
+    'load success shows the run list',
+    build: () {
+      when(() => repository.listRuns())
+          .thenAnswer((_) async => <RunInfo>[running]);
+      return RunsBloc(repository, bus);
+    },
+    act: (RunsBloc bloc) => bloc.add(const RunsLoadRequested()),
+    expect: () => <Matcher>[
+      isA<RunsState>()
+          .having((s) => s.runs, 'runs', hasLength(1))
+          .having((s) => s.error, 'error', isNull),
+    ],
+  );
+
+  blocTest<RunsBloc, RunsState>(
+    'load failure reports an error',
+    build: () {
+      when(() => repository.listRuns()).thenThrow(Exception('daemon down'));
+      return RunsBloc(repository, bus);
+    },
+    act: (RunsBloc bloc) => bloc.add(const RunsLoadRequested()),
+    expect: () => <Matcher>[
+      isA<RunsState>().having((s) => s.error, 'error', isNotNull),
+    ],
+  );
+
+  blocTest<RunsBloc, RunsState>(
+    'a RunStarted event keeps the steps of a known run',
+    build: () => RunsBloc(repository, bus),
+    seed: () => const RunsState(
+      runs: <RunInfo>[
+        RunInfo(
+          id: 'run-1',
+          profile: 'assistant',
+          state: 'queued',
+          steps: 3,
+          changedFiles: <String>['lib/a.dart'],
+        ),
+      ],
+      selected: RunInfo(
+        id: 'run-1',
+        profile: 'assistant',
+        state: 'queued',
+        steps: 3,
+        changedFiles: <String>['lib/a.dart'],
+      ),
+    ),
+    act: (RunsBloc bloc) async {
+      bus.add(RunStartedEvent(at: at, runId: 'run-1', profile: 'assistant'));
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      isA<RunsState>()
+          .having((s) => s.selected?.state, 'state', 'running')
+          .having((s) => s.selected?.steps, 'steps', 3)
+          .having(
+            (s) => s.selected?.changedFiles,
+            'changed files',
+            contains('lib/a.dart'),
+          ),
+    ],
+  );
+
+  blocTest<RunsBloc, RunsState>(
     'an empty input never calls the repository',
     build: () => RunsBloc(repository, bus),
     act: (RunsBloc bloc) =>

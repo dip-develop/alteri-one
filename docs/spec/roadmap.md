@@ -26,7 +26,7 @@ Each milestone ends with a green `dart run melos run ci`, updated documents (if 
 | M7 | LSP: JSON-RPC client, lifecycle, tools, `lsp__apply_edit` with checkpoints, e2e with `dart language-server` (section 28.2) | yes |
 | M8 | MCP: `mcp_dart`, stdio and Streamable HTTP, `env_allow`, risk mapping, untrusted output, `list_changed` (section 28.3) | yes |
 | M9 | Triggers and services: `SchedulerBloc`, webhook, approvals through the API, graceful shutdown, `service install` | yes |
-| M10 | Clients: Flutter desktop (macOS, Linux, Windows), then web, then mobile. Layers from section 20 | yes |
+| M10 | Clients: Flutter desktop shell (macOS, Linux, Windows) and the layers from section 20. Web and mobile are deferred to M11 | yes |
 | M11 | Public release: website on Jaspr, release pipeline, signing, documentation, threat model | no |
 | After MVP | vector memory search, extension catalog, MCP resources as context, a Windows service; `bloc_signals` is not used and not planned (domain.md) | no |
 

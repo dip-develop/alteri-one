@@ -88,8 +88,11 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
   ///
   /// A 401/403 becomes [ConnectionStatus.unauthorized] with a token hint; a
   /// different protocol major version becomes
-  /// [ConnectionStatus.versionMismatch]; any other failure becomes
-  /// [ConnectionStatus.reconnecting].
+  /// [ConnectionStatus.versionMismatch]; any other probe failure becomes
+  /// [ConnectionStatus.unavailable], which the screen offers to Retry.
+  /// [ConnectionStatus.reconnecting] is reserved for a subscription that
+  /// actually ended (see [_resubscribe]); the production stream owner
+  /// reconnects internally, so a silent stall is not observable here.
   Future<void> connect() async {
     emit(ConnectionSnapshot(baseUrl: _repository.baseUrl));
     try {
@@ -121,16 +124,13 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
     } on ConnectionError catch (error) {
       emit(
         state.copyWith(
-          status: ConnectionStatus.reconnecting,
+          status: ConnectionStatus.unavailable,
           message: error.message,
         ),
       );
     } on Object catch (error) {
       emit(
-        state.copyWith(
-          status: ConnectionStatus.reconnecting,
-          message: '$error',
-        ),
+        state.copyWith(status: ConnectionStatus.unavailable, message: '$error'),
       );
     }
   }
@@ -147,6 +147,10 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
         );
   }
 
+  /// Handles a subscription that actually ended. `alteri_one_client` owns the
+  /// stream and reconnects internally, so this fallback is normally unreachable
+  /// in production; it keeps a replaced or short-lived stream from leaving the
+  /// shell on `connected`.
   void _resubscribe() {
     if (isClosed || state.status == ConnectionStatus.shuttingDown) return;
     emit(state.copyWith(status: ConnectionStatus.reconnecting));

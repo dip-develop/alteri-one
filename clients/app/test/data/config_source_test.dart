@@ -1,6 +1,8 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:io';
+
 import 'package:alteri_one_app/data/config_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,7 +40,7 @@ void main() {
       expect(config.token, 'fallback-token');
     });
 
-    test('a missing token is an explicit state, not an error', () {
+    test('a missing token file path is an explicit null-token state', () {
       final config = resolveAppConfig(
         baseUrl: 'http://127.0.0.1:4242',
         tokenFile: '/missing/token',
@@ -46,6 +48,31 @@ void main() {
       );
       expect(config.token, isNull);
       expect(config.diagnostics, isNot(contains('token')));
+    });
+
+    test('an unreadable token file does not crash and yields no token', () {
+      final config = resolveAppConfig(
+        baseUrl: 'http://127.0.0.1:4242',
+        tokenFile: '/unreadable/token',
+        readFile: (String path) => throw const FileSystemException(
+          'permission denied',
+          '/unreadable/token',
+        ),
+      );
+      expect(config.token, isNull);
+    });
+
+    test('an unreadable token file falls back to the supplied token', () {
+      final config = resolveAppConfig(
+        baseUrl: 'http://127.0.0.1:4242',
+        token: 'fallback-token',
+        tokenFile: '/unreadable/token',
+        readFile: (String path) => throw const FileSystemException(
+          'permission denied',
+          '/unreadable/token',
+        ),
+      );
+      expect(config.token, 'fallback-token');
     });
   });
 

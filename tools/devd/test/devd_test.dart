@@ -73,9 +73,13 @@ void main() {
     expect(initial, contains('bind: 127.0.0.1'));
     expect(initial, contains('port: 4242'));
     expect(File(first.profilePath).existsSync(), isTrue);
+    final prompt = File('${first.paths.config}/prompts/assistant.prompt');
+    expect(prompt.existsSync(), isTrue);
+    await prompt.writeAsString('sentinel');
 
     final second = await prepareDevHome(root: temp.path, port: 9999);
     expect(await File(second.configPath).readAsString(), initial);
+    expect(await prompt.readAsString(), 'sentinel');
   });
 }
 

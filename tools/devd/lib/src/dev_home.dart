@@ -73,5 +73,21 @@ Future<DevHome> prepareDevHome({
     await profileFile.writeAsString(devProfileYaml, flush: true);
   }
 
+  // The profile names this prompt; seed it so the daemon does not warn on every
+  // run. Existing files are never overwritten.
+  final promptDir = Directory('${configDir.path}/prompts')
+    ..createSync(recursive: true);
+  final promptFile = File('${promptDir.path}/assistant.prompt');
+  if (!promptFile.existsSync()) {
+    await promptFile.writeAsString(
+      '---\n'
+      'config:\n'
+      '  temperature: 0.2\n'
+      '---\n'
+      'You are the AlteriOne development assistant.\n',
+      flush: true,
+    );
+  }
+
   return DevHome(root, paths);
 }

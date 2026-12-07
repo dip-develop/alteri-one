@@ -8,8 +8,8 @@ import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:alteri_one_devd/devd.dart';
 import 'package:args/args.dart';
 
-/// The default dev home under the container's scratch directory.
-const String _defaultHome = '/tmp/opencode/alterione-dev';
+/// The default dev home under the system temporary directory.
+final String _defaultHome = '${Directory.systemTemp.path}/alterione-dev';
 
 /// The default daemon port.
 const int _defaultPort = 4242;

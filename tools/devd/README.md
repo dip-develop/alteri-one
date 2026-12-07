@@ -16,13 +16,13 @@ dart run tools/devd/bin/devd.dart --scenario final
 The harness prints the values the client needs:
 
 ```text
-alterione_home: /tmp/opencode/alterione-dev
+alterione_home: /tmp/alterione-dev
 base_url: http://127.0.0.1:4242
-token_file: /tmp/opencode/alterione-dev/.config/alterione/token
+token_file: /tmp/alterione-dev/.config/alterione/token
 token: <64 hex characters>
 scenario: final
 
-cd clients/app && flutter run -d linux --dart-define=ALTERIONE_BASE_URL=http://127.0.0.1:4242 --dart-define=ALTERIONE_TOKEN=<token>
+cd clients/app && flutter run -d linux --dart-define=ALTERIONE_BASE_URL=http://127.0.0.1:4242 --dart-define=ALTERIONE_TOKEN_FILE=/tmp/alterione-dev/.config/alterione/token
 ```
 
 Stop it with `Ctrl-C`; the daemon runs the section 18.2 shutdown sequence and
@@ -32,13 +32,13 @@ releases the lock and the Hive boxes.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--home` | `/tmp/opencode/alterione-dev` | Dev home with the `ALTERIONE_HOME` layout (`docs/spec/deployment.md`, section 18.3). |
+| `--home` | a `alterione-dev` directory under the system temp directory | Dev home with the `ALTERIONE_HOME` layout (`docs/spec/deployment.md`, section 18.3). |
 | `--port` | `4242` | Daemon port; `0` binds an ephemeral port. The flag wins over `api.port` in an existing `alterione.yaml`. |
 | `--scenario` | `final` | `final`, `slow`, or `approval`. |
 
-`alterione.yaml` (`api.bind 127.0.0.1`, `api.port`) and
-`profiles/assistant.yaml` are created on first start and never overwritten, so
-edits under the dev home survive a restart. Delete the home to start clean. A
+`alterione.yaml` (`api.bind 127.0.0.1`, `api.port`),
+`profiles/assistant.yaml`, and `prompts/assistant.prompt` are created on first
+start and never overwritten, so edits under the dev home survive a restart. Delete the home to start clean. A
 stale `alterione.lock` after a hard kill makes the next start report a second
 instance; remove the file or the home.
 

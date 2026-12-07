@@ -50,6 +50,7 @@ final class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     unawaited(context.read<ConnectionCubit>().connect());
+    context.read<RunsBloc>().add(const RunsLoadRequested());
   }
 
   @override

@@ -43,7 +43,7 @@ Layers:
 - `di/`: `@injectable`, environments `dev`, `prod`, and `test`.
 
 Rules:
-- SSE events are converted into bloc events in one place (a mapper in `ConnectionCubit`), not in each screen. Screens know nothing about the protocol.
+- SSE events are converted into bloc events in one place (a mapper in `data/event_mapper.dart`, owned by `ConnectionCubit`), not in each screen. Screens know nothing about the protocol.
 - On reconnect: load the state snapshot through REST, then subscribe from the last known `seq`.
 - An approval card shows the tool, its input in readable form, and the deadline, which matches the server deadline.
 - `UnknownEvent` is skipped without failing.

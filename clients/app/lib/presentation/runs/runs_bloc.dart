@@ -153,11 +153,15 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
     final AppEvent event = received.event;
     switch (event) {
       case RunStartedEvent():
-        final RunInfo run = RunInfo(
-          id: event.runId,
-          profile: event.profile,
-          state: 'running',
-        );
+        final RunInfo? existing = _find(event.runId);
+        final RunInfo run =
+            (existing ??
+                    RunInfo(
+                      id: event.runId,
+                      profile: event.profile,
+                      state: 'running',
+                    ))
+                .copyWith(state: 'running');
         _replace(emit, run, error: state.error);
       case RunFinishedEvent():
         final RunInfo? existing = _find(event.runId);

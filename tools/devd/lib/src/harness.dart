@@ -72,7 +72,7 @@ final class DevHarness {
   String get flutterRunCommand =>
       'cd clients/app && flutter run -d linux '
       '--dart-define=ALTERIONE_BASE_URL=$baseUrl '
-      '--dart-define=ALTERIONE_TOKEN=$token';
+      '--dart-define=ALTERIONE_TOKEN_FILE=$tokenFile';
 
   /// Runs the section 18.2 shutdown sequence.
   Future<void> stop() => daemon.stop();

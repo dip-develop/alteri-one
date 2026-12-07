@@ -3,6 +3,7 @@
 
 import 'package:alteri_one_app/data/app_event_bus.dart';
 import 'package:alteri_one_app/data/connection_repository.dart';
+import 'package:alteri_one_app/domain/connection_error.dart';
 import 'package:alteri_one_app/presentation/connection/connection_cubit.dart';
 import 'package:alteri_one_app/presentation/connection/connection_screen.dart';
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
@@ -23,6 +24,28 @@ final class _FakeConnectionRepository implements ConnectionRepository {
     sdk: '3.14.0',
     capabilities: const <String>['sse'],
   );
+
+  @override
+  void verifyVersion(ServerInfo info) {}
+
+  @override
+  Future<String> health() async => 'ok';
+
+  @override
+  Stream<AgentEvent> events({int? since}) => const Stream<AgentEvent>.empty();
+}
+
+final class _FailingConnectionRepository implements ConnectionRepository {
+  new(this._base);
+
+  final Uri _base;
+
+  @override
+  Uri get baseUrl => _base;
+
+  @override
+  Future<ServerInfo> getInfo() =>
+      Future<ServerInfo>.error(const ConnectionFailure('daemon down'));
 
   @override
   void verifyVersion(ServerInfo info) {}
@@ -62,5 +85,34 @@ void main() {
     expect(find.textContaining('Connecting'), findsOneWidget);
     expect(find.textContaining('http://127.0.0.1:4242'), findsOneWidget);
     expect(find.text('Copy diagnostics'), findsOneWidget);
+  });
+
+  testWidgets('an unavailable probe shows the Retry action', (
+    WidgetTester tester,
+  ) async {
+    final AppEventBus bus = AppEventBus();
+    final ConnectionCubit cubit = ConnectionCubit(
+      _FailingConnectionRepository(Uri.parse('http://127.0.0.1:4242')),
+      bus,
+    );
+    addTearDown(cubit.close);
+    addTearDown(bus.close);
+    await cubit.connect();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: BlocProvider<ConnectionCubit>.value(
+            value: cubit,
+            child: const ConnectionScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('Unavailable'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
   });
 }

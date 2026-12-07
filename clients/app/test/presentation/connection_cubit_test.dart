@@ -84,6 +84,52 @@ void main() {
   );
 
   blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'a probe failure becomes unavailable',
+    build: () {
+      when(() => repository.getInfo())
+          .thenThrow(const ConnectionFailure('daemon down'));
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) => cubit.connect(),
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.unavailable)
+          .having((s) => s.message, 'message', contains('daemon down')),
+    ],
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'Retry after unavailable connects',
+    build: () {
+      var calls = 0;
+      when(() => repository.getInfo()).thenAnswer((_) async {
+        calls++;
+        if (calls == 1) throw const ConnectionFailure('daemon down');
+        return info;
+      });
+      final StreamController<AgentEvent> events =
+          StreamController<AgentEvent>();
+      addTearDown(events.close);
+      when(() => repository.events(since: any(named: 'since')))
+          .thenAnswer((_) => events.stream);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      await cubit.connect();
+      await cubit.connect();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.unavailable),
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+    ],
+    verify: (_) {
+      verify(() => repository.events(since: 0)).called(1);
+    },
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
     'a 401 becomes unauthorized with a token hint',
     build: () {
       when(() => repository.getInfo()).thenThrow(const UnauthorizedError());

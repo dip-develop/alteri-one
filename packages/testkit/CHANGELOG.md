@@ -4,6 +4,11 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.2.1
+
+- Loosen the `test` dependency minimum to `^1.32.0` so the package resolves with
+  Flutter's pinned `test_api` in the workspace. No API change.
+
 ## 0.2.0
 
 - Add `runProviderConformance` and `providerConformanceScenarios`: the provider

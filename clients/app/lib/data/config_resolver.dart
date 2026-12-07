@@ -19,13 +19,23 @@ AppConfig resolveAppConfig({
   String? tokenFile,
   String Function(String path)? readFile,
 }) {
-  final String? fileToken = tokenFile == null || readFile == null
-      ? null
-      : readFile(tokenFile).trim();
+  final String? fileToken = _readToken(tokenFile, readFile);
   final String? chosen = fileToken != null && fileToken.isNotEmpty
       ? fileToken
       : _nonEmpty(token);
   return AppConfig(baseUrl: normalizeBaseUrl(baseUrl), token: chosen);
+}
+
+/// Reads the token file, returning `null` when the path is absent, empty, or
+/// unreadable. A permission error or a directory must not crash startup, so the
+/// failure degrades to the explicit null-token state.
+String? _readToken(String? tokenFile, String Function(String path)? readFile) {
+  if (tokenFile == null || readFile == null) return null;
+  try {
+    return readFile(tokenFile).trim();
+  } on Exception {
+    return null;
+  }
 }
 
 /// Trims [value], falls back to [defaultBaseUrl] when empty, and removes a

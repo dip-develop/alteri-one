@@ -43,6 +43,17 @@ final class ConnectionScreen extends StatelessWidget {
               ],
               if (state.health != null) Text('Health: ${state.health}'),
               const SizedBox(height: 8),
+              if (state.status == ConnectionStatus.unavailable)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      unawaited(context.read<ConnectionCubit>().connect());
+                    },
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                ),
               OutlinedButton.icon(
                 onPressed: () {
                   unawaited(
@@ -65,6 +76,7 @@ final class ConnectionScreen extends StatelessWidget {
     ConnectionStatus.connecting => 'Connecting',
     ConnectionStatus.connected => 'Connected',
     ConnectionStatus.reconnecting => 'Reconnecting',
+    ConnectionStatus.unavailable => 'Unavailable',
     ConnectionStatus.unauthorized => 'Unauthorized',
     ConnectionStatus.versionMismatch => 'Version mismatch',
     ConnectionStatus.shuttingDown => 'Shutting down',
