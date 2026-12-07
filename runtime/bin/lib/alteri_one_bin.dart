@@ -135,10 +135,10 @@ Future<int> _serve({
   // The provider reports its context window at probe time; it drives context
   // compaction (ADR-0031). An injected `serveLlm` carries no capabilities, so
   // its window is unknown and compaction stays off.
-  final ({LlmPort? llm, int? contextTokens}) model;
+  final ({LlmPort? llm, int? contextTokens, ModelConfig? config}) model;
   try {
     model = serveLlm != null
-        ? (llm: serveLlm, contextTokens: null)
+        ? (llm: serveLlm, contextTokens: null, config: null)
         : await _llmFromProviders(
             providers,
             daemon.models,
@@ -192,10 +192,21 @@ Future<int> _serve({
     (_) => daemon.stop(),
   );
 
+  // The decorator settings come from the profile's validated `models` entry
+  // (ADR-0051). A model injected as [serveLlm] carries no entry, so the
+  // defaults keep today's behaviour: the provider's own timeout is the only
+  // guard, one call is made, and no configured secret exists.
+  final modelConfig = model.config;
+  final secrets = <String>[
+    if (modelConfig != null && modelConfig.apiKey != null) modelConfig.apiKey!,
+  ];
   try {
     await daemon.start(
       llm: llm,
       contextWindowTokens: model.contextTokens,
+      callTimeout: modelConfig?.timeout,
+      retryAttempts: modelConfig?.retryAttempts ?? 0,
+      redactionSecrets: secrets,
       stopSignal: platformStop,
       toolRegistry: toolRegistry ?? context.registry,
       memoryBackends: context.memoryBackends,
@@ -243,12 +254,18 @@ Future<int> _serve({
 /// The returned `contextTokens` is the provider's reported context window
 /// (`LlmCapabilities.contextTokens`, ADR-0031), or `null` when it reports none.
 /// `serve` hands it to the daemon, which turns compaction off for `null`.
-Future<({LlmPort? llm, int? contextTokens})> _llmFromProviders(
+/// The returned `config` is the selected `models` entry, or `null` when this
+/// build has no provider; `serve` reads the decorator settings from it
+/// (ADR-0051).
+Future<({LlmPort? llm, int? contextTokens, ModelConfig? config})>
+_llmFromProviders(
   List<ModelProvider> providers,
   Map<String, ModelConfig> models,
   String profileModel,
 ) async {
-  if (providers.isEmpty) return (llm: null, contextTokens: null);
+  if (providers.isEmpty) {
+    return (llm: null, contextTokens: null, config: null);
+  }
 
   final found = models[profileModel];
   if (found == null) {
@@ -272,6 +289,7 @@ Future<({LlmPort? llm, int? contextTokens})> _llmFromProviders(
   return (
     llm: provider.create(options, capabilities),
     contextTokens: capabilities.contextTokens,
+    config: modelConfig,
   );
 }
 

@@ -286,6 +286,11 @@ final class Daemon {
   /// (ADR-0031). The composition root passes it after probing the provider;
   /// `null` (the default, and the only value when the provider reports none)
   /// turns context compaction off.
+  ///
+  /// [callTimeout], [retryAttempts], and [redactionSecrets] are the provider
+  /// decorator settings the composition root reads from the profile's `models`
+  /// entry (ADR-0051). Their defaults (no timeout, one call, no secret) keep
+  /// today's behaviour when no `models` block exists.
   Future<void> start({
     required LlmPort llm,
     ApprovalChannel? approvalChannel,
@@ -295,6 +300,9 @@ final class Daemon {
     MemoryBackendPortResolver? memoryBackendResolver,
     StopSignal? stopSignal,
     int? contextWindowTokens,
+    Duration? callTimeout,
+    int retryAttempts = 0,
+    Iterable<String> redactionSecrets = const <String>[],
   }) async {
     if (_started) throw StateError('The daemon is already started');
     final lock = InstanceLock.acquire(_paths.data);
@@ -314,6 +322,14 @@ final class Daemon {
       // A null window (including the default when the caller passes none) turns
       // compaction off, exactly as before the feature landed.
       registerLlmContextWindow(contextWindowTokens);
+      // The decorator settings of the profile's models entry reach the agent
+      // deps factory before it is first resolved (ADR-0051). The defaults keep
+      // today's behaviour when no models block exists.
+      registerLlmTuning(
+        callTimeout: callTimeout,
+        retryAttempts: retryAttempts,
+        redactionSecrets: redactionSecrets,
+      );
       await registerJournal(directory: _paths.journalDirectory);
       // The trigger last-fire/next-fire box opens next to the journal, with the
       // same durability (docs/spikes/m9-triggers-services.md, decision 1).

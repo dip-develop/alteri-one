@@ -1,6 +1,8 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:async';
+
 import 'package:alteri_one_contracts/alteri_one_contracts.dart';
 import 'package:alteri_one_core/alteri_one_core.dart';
 import 'package:test/test.dart';
@@ -147,6 +149,21 @@ final class _FinishFailsJournal implements JournalPort {
   @override
   Future<List<HostEffectRecord>> hostEffectsForRun(RunId runId) =>
       _inner.hostEffectsForRun(runId);
+}
+
+/// A [LlmPort] whose calls never complete, so only a timeout can end them.
+final class _NeverLlm implements LlmPort {
+  int calls = 0;
+
+  @override
+  Future<Turn> complete({
+    required List<Message> messages,
+    required List<ToolSpec> tools,
+    required int maxOutputTokens,
+  }) {
+    calls++;
+    return Completer<Turn>().future;
+  }
 }
 
 /// A turn with a final reply and no tool calls.
@@ -311,6 +328,46 @@ void main() {
       );
 
       expect(inner.records, ['modelStarted']);
+    });
+
+    test('journals one failed record per timed-out attempt in the chain', () async {
+      final journal = FakeJournal();
+      final raw = _NeverLlm();
+      final chain = RedactingLlm(
+        RetryingLlm(
+          JournalingLlm(
+            TimedLlm(raw, const Duration(milliseconds: 5)),
+            journal,
+            RunId('run-1'),
+          ),
+          attempts: 2,
+        ),
+        secrets: const [],
+      );
+
+      await expectLater(
+        chain.complete(
+          messages: [Message.user('hello')],
+          tools: const [],
+          maxOutputTokens: fakeRun().budget.maxOutputTokens,
+        ),
+        throwsA(isA<LlmUnavailable>()),
+      );
+
+      // Retrying is outside journaling, so every attempt has its own start and
+      // failed record; the retry does not hide the timed-out attempt.
+      expect(raw.calls, 3);
+      expect(journal.modelStarts, 3);
+      final calls = await journal.modelCallsForRun(RunId('run-1'));
+      expect(calls, hasLength(3));
+      expect(
+        calls.map((call) => call.status),
+        everyElement(InvocationStatus.failed),
+      );
+      expect(
+        calls.map((call) => call.error),
+        everyElement(contains('model call timed out')),
+      );
     });
 
     test('journals only metadata, never prompt or reply text', () async {

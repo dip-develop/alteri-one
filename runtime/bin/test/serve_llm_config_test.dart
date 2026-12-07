@@ -139,6 +139,12 @@ void main() {
       await _waitForServing(out);
       expect(out.toString(), contains('serving on port'));
 
+      // The same entry configures the decorator chain (ADR-0051). The daemon
+      // resets the container on stop, so read it while it is serving.
+      final factory = getIt<AgentDepsFactory>();
+      expect(factory.callTimeout, const Duration(seconds: 120));
+      expect(factory.retryAttempts, 3);
+
       stop.add(null);
       final int code = await running;
       await stop.close();
