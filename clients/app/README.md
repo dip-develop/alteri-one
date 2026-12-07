@@ -2,19 +2,63 @@
 
 > The AlteriOne Flutter client for desktop, web, and mobile.
 
-**Status:** pre-alpha, `publish_to: none`. Placeholder scaffold for M10; the
-client implementation follows the roadmap.
+**Status:** pre-alpha, `publish_to: none`. M10 Batch 1 is the runnable desktop
+shell over the daemon `/v1` API; web and mobile follow in M11.
 
-## Entry points
+## Run against the dev harness
 
-- `lib/main.dart` — the placeholder application shell.
-- `lib/alteri_one_app.dart` — the library barrel.
+Start the scripted backend from the repository root. It needs no
+`llama-server` and prints the values the client needs:
+
+```sh
+dart run tools/devd/bin/devd.dart --scenario final
+```
+
+Then, in a second terminal, point the client at it. The token file wins over
+`ALTERIONE_TOKEN`:
+
+```sh
+cd clients/app && flutter run -d linux \
+  --dart-define=ALTERIONE_BASE_URL=http://127.0.0.1:4242 \
+  --dart-define=ALTERIONE_TOKEN_FILE=/tmp/opencode/alterione-dev/.config/alterione/token
+```
+
+`ALTERIONE_TOKEN=<token>` is the fallback when no token file is supplied or the
+file is empty. The token is never shown or copied; the shell's **Copy
+diagnostics** button includes the base URL only.
+
+| `--dart-define` | Default | Meaning |
+|---|---|---|
+| `ALTERIONE_BASE_URL` | `http://127.0.0.1:4242` | Daemon base URL. |
+| `ALTERIONE_TOKEN_FILE` | none | Path to the daemon token file; wins over the fallback. |
+| `ALTERIONE_TOKEN` | none | Fallback bearer token. |
+| `ALTERIONE_ENV` | `prod` | Container environment: `dev`, `prod`, or `test`. |
+
+## Manual gates
+
+- **Linux desktop:** run the command above; it is the M10 gate.
+- **macOS and Windows:** manual gates only. On those hosts run the same command
+  with `-d macos` or `-d windows` and confirm the connection pane shows
+  `Connected` and a run started in the runs pane completes. CI does not build
+  them in M10.
 
 ## Tests
 
-No tests yet; M10 adds the client tests and the `flutter test` target.
+```sh
+cd clients/app && flutter test
+```
+
+`dart run melos run test_app` runs the same suite through the workspace.
+
+## Layers
+
+- `lib/domain/`: entities and statuses (`AppConfig`, `ConnectionStatus`, `AppEvent`, `RunInfo`).
+- `lib/data/`: repositories over `alteri_one_client`, the event bus, the conditional config source, and the `AgentEvent` mapper.
+- `lib/presentation/`: `ConnectionCubit` and `RunsBloc` with their screens.
+- `lib/di/`: `configureApp` and the generated `injection.config.dart`.
 
 ## Documentation
 
 - [CLI and clients](../../docs/spec/clients-cli.md)
-- [Roadmap](../../docs/spec/roadmap.md)
+- [API](../../docs/spec/api.md)
+- [M10 plan](../../docs/plan/M10.md)

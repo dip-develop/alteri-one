@@ -45,9 +45,18 @@ melos:
         concurrency: 4
       packageFilters:
         dirExists: test
+        ignore:
+          - alteri_one_app
+    test_app:
+      exec:
+        command: flutter test
+      packageFilters:
+        scope:
+          - alteri_one_app
     ci:
       dependsOn:
         - format
         - analyze
         - arch
         - test
+        - test_app

@@ -45,6 +45,44 @@ void main() {
     }
   });
 
+  test('app allows flutter_bloc and get_it but not core', () {
+    final tmp = Directory.systemTemp.createTempSync('arch_check_app_');
+    try {
+      final coreDir = Directory('${tmp.path}/runtime/core')
+        ..createSync(recursive: true);
+      File('${coreDir.path}/pubspec.yaml')
+          .writeAsStringSync('name: alteri_one_core\n');
+
+      final appDir = Directory('${tmp.path}/clients/app')
+        ..createSync(recursive: true);
+      File('${appDir.path}/pubspec.yaml').writeAsStringSync(
+        'name: alteri_one_app\ndependencies:\n'
+        '  flutter_bloc: ^9.1.2\n'
+        '  get_it: ^9.3.0\n'
+        '  alteri_one_core:\n    path: ../../runtime/core\n',
+      );
+
+      final violations = ArchChecker().check(tmp);
+      expect(
+        violations,
+        contains('clients/app: dependency not allowed: alteri_one_core'),
+      );
+      expect(
+        violations.where((v) => v.contains('flutter_bloc')),
+        isEmpty,
+        reason: 'flutter_bloc is allowed for the client app',
+      );
+      expect(
+        violations.where((v) => v.contains('get_it')),
+        isEmpty,
+        reason: 'get_it is allowed for the client app',
+      );
+      expect(violations.length, 1);
+    } finally {
+      tmp.deleteSync(recursive: true);
+    }
+  });
+
   test('current repo has no violations', () {
     var dir = Directory.current;
     while (dir.path != dir.parent.path &&

@@ -15,6 +15,8 @@ Minimum versions as of the date of writing. Check the current version on pub.dev
 | bloc | `^9.2.0` | pure Dart. `flutter_bloc` only in the client |
 | bloc_concurrency | current | `sequential`, `droppable`, `restartable`, `concurrent` |
 | bloc_test | current | state tests; `bloc_test` 10 runs against bloc 9.2 (T14 closed) |
+| flutter_bloc | `^9.1.2` | BLoC widgets for `clients/app`; pairs with bloc 9. Forbidden in `runtime/core` |
+| get_it | current | service locator behind injectable in `runtime/core` and `clients/app` |
 | genkit (Dart) | `^1.0.0` | stable release, announced on dart.dev |
 | genkit_openai | `^1.0.0` | not used (ADR-0019): the provider is an HTTP-only `package:http` client |
 | genkit_middleware | current | retry, SKILL.md loading, tool approval. Not treated as a security boundary |
@@ -150,12 +152,21 @@ melos:
         concurrency: 4
       packageFilters:
         dirExists: test
+        ignore:
+          - alteri_one_app
+    test_app:
+      exec:
+        command: flutter test
+      packageFilters:
+        scope:
+          - alteri_one_app
     ci:
       dependsOn:
         - format
         - analyze
         - arch
         - test
+        - test_app
 ```
 
 [VERIFY T12 closed: Melos 8 syntax verified against 8.9.0.]
@@ -183,7 +194,7 @@ Generated files (`*.g.dart`, `*.schemantic.dart`, `*.config.dart`) are never edi
 | `runtime/core` | contracts, extension_signing, provider_api, sdk, prompts, bloc, bloc_concurrency, genkit*, hive_ce, injectable, get_it, shelf, yaml, schemantic | Flutter, client, cli, bin, extensions |
 | `runtime/cli` | contracts, client, args | core |
 | `runtime/bin` | core, cli | extensions directly (only through a personal build) |
-| `clients/app` | contracts, client, design, bloc, injectable, Flutter, material_ui | core |
+| `clients/app` | contracts, client, design, bloc, flutter_bloc, injectable, get_it, Flutter, material_ui | core |
 | `clients/site` | design, jaspr | everything else |
 | `e2e` | any workspace member | — |
 | `tools/*` | any dev dependencies | must not become runtime dependencies |

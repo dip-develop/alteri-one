@@ -47,6 +47,7 @@ Rules:
 - On reconnect: load the state snapshot through REST, then subscribe from the last known `seq`.
 - An approval card shows the tool, its input in readable form, and the deadline, which matches the server deadline.
 - `UnknownEvent` is skipped without failing.
+- `MemoryCubit` is deferred to M11 (owner decision recorded in `docs/plan/M10.md`); the memory API is post-MVP.
 - A backgrounded app on iOS and Android does not keep SSE open. In the MVP, an approval waits until the app is open. A chat or resident approval is rejected after 60 seconds and the run continues; a task approval times out after 24 hours and the task pauses, resumable from its transcript (last completed step). A push relay comes after the MVP: the notification contains only the `id`, and the app fetches details over the VPN.
 - The web build is verified separately: buffering of the stream in the browser is a common source of problems.
 
