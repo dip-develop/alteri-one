@@ -91,9 +91,22 @@ dart run tools/signing/bin/signing.dart keygen
 
 ## Signing an extension
 
+`alterione build` is the normal path for a `load: runtime` extension: it compiles
+the module, assembles the unsigned manifest from `<package>/extension.yaml` and
+the recording harness, and calls `tools/signing build-module` to write
+`build/distributions/<name>/extensions/<id>.aot.json` next to `<id>.aot`
+(ADR-0046). `build-module` hashes the module, sets `sha256` and `key_id`, signs
+the manifest, verifies the signature against the trust anchor, and writes the
+sidecar only when every check passes. `--key-id` is required and must name a key
+in `trust.yaml`; an unknown or revoked key, or a private key that does not match
+it, exits 5 and writes nothing.
+
+The lower-level commands remain for manual use and for rotating or re-signing an
+existing manifest.
+
 ```sh
 dart run tools/signing/bin/signing.dart sign \
-  --manifest build/distributions/<name>/weather.aot.json \
+  --manifest <module>.json \
   --key-id owner-2026
 ```
 
@@ -107,7 +120,7 @@ verification fails with `unknownKey`.
 
 ```sh
 dart run tools/signing/bin/signing.dart verify \
-  --manifest build/distributions/<name>/weather.aot.json \
+  --manifest build/distributions/<name>/extensions/weather.aot.json \
   --trust ~/.config/alterione/trust.yaml
 ```
 

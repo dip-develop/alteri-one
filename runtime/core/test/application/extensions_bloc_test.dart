@@ -43,6 +43,15 @@ const _weatherUri = 'file:///ext/weather.aot';
 
 StreamController<AgentEvent>? crashController;
 
+/// Holds an overlapping load's spawn until the test releases it.
+Completer<void>? gate;
+
+/// The transport the overlapping-load test inspects after `act`.
+FakeExtensionTransport? loadingTransport;
+
+/// The loaded count captured before `blocTest` closes the bloc.
+int? loadedCountAfterAct;
+
 void main() {
   setUp(applyBlocDefaults);
 
@@ -198,6 +207,38 @@ void main() {
       verify: (bloc) {
         expect(bloc.state.registry['a'], ExtensionLifecycle.loaded);
         expect(bloc.state.registry['b'], ExtensionLifecycle.crashed);
+      },
+    );
+
+    blocTest<ExtensionsBloc, ExtensionsState>(
+      'spawns once when two loads of one id overlap',
+      build: () {
+        gate = Completer<void>();
+        final transport = FakeExtensionTransport(
+          loaded: _loaded('weather'),
+          gate: () => gate!.future,
+        );
+        loadingTransport = transport;
+        return ExtensionsBloc(transport: transport);
+      },
+      act: (bloc) async {
+        final uri = Uri.parse(_weatherUri);
+        // Both events are queued before the first spawn completes, the way two
+        // concurrent `:load` requests reach the bloc for a stopped id.
+        bloc
+          ..add(ExtensionLoadRequestedEvent(extensionId: 'weather', uri: uri))
+          ..add(ExtensionLoadRequestedEvent(extensionId: 'weather', uri: uri));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        gate!.complete();
+        await _waitLoaded(bloc, 'weather');
+        loadedCountAfterAct = bloc.loaded.length;
+      },
+      verify: (bloc) {
+        // The second event was dropped: one spawn, one registration, so the
+        // first isolate is not orphaned by a second overwrite.
+        expect(loadingTransport!.spawnCalls, hasLength(1));
+        expect(loadedCountAfterAct, 1);
+        expect(bloc.state.registry['weather'], ExtensionLifecycle.loaded);
       },
     );
   });

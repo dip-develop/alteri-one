@@ -1,6 +1,6 @@
 # 0025. `alterione build` codegen, subprocess model, and build contents
 
-- Status: Accepted; superseded in part by 0040 (official build contents)
+- Status: Accepted; superseded in part by 0040 (official build contents) and 0046 (module source, signing, install, key id); bundle path corrected by the ADR-0007 M11 section (2026-12-06)
 - Date: 2026-11-28
 
 ## Context

@@ -59,12 +59,16 @@ final class FakeLoadedExtension implements LoadedExtension {
 /// A [ExtensionTransport] that returns preset [LoadedExtension]s by uri, or a
 /// single preset for any uri, and can throw a preset error.
 final class FakeExtensionTransport implements ExtensionTransport {
-  new({this.loaded, this.error, Map<Uri, LoadedExtension>? byUri})
+  new({this.loaded, this.error, Map<Uri, LoadedExtension>? byUri, this.gate})
     : _byUri = byUri ?? const {};
 
   final LoadedExtension? loaded;
   final Object? error;
   final Map<Uri, LoadedExtension> _byUri;
+
+  /// An optional barrier a spawn awaits before returning, so a test can hold a
+  /// spawn in flight and queue a second event against the same id.
+  final Future<void> Function()? gate;
 
   final List<Uri> spawnCalls = [];
 
@@ -80,6 +84,8 @@ final class FakeExtensionTransport implements ExtensionTransport {
   }) async {
     spawnCalls.add(uri);
     spawnConfigBlocks.add(configBlocks);
+    final wait = gate;
+    if (wait != null) await wait();
     final presetError = error;
     if (presetError != null) throw presetError;
     return _byUri[uri] ?? loaded!;

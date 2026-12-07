@@ -179,7 +179,10 @@ final class ExtensionInstaller {
       }
       try {
         final ExtensionManifest manifest = await verifier.verify(module.uri);
-        modules.add((id: manifest.id, uri: module.uri));
+        // An absolute URI is required: a relative `<data>` path would make
+        // `Isolate.spawnUri` resolve the module against the host binary's
+        // directory (for example `build/bundle/bin/`) instead of `<data>`.
+        modules.add((id: manifest.id, uri: module.absolute.uri));
       } on ExtensionRejected catch (error) {
         _rejected.add((
           id: _displayId(sidecar, modulePath),

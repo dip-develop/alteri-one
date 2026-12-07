@@ -43,3 +43,29 @@ detail: `docs/spikes/m5-step-1-aot-spawnuri.md`.
 If either manual gate fails to load an AOT snapshot through `Isolate.spawnUri`,
 the fallback in the Consequences applies: move loaded extensions to a separate
 process and file a new ADR.
+
+## M11 — `dart build cli` as an AOT host
+
+Appended 2026-12-06 (M11 Step 1). The Accepted decision and the M5 section above
+are unchanged; this records that the host produced by `dart build cli` has the
+same capability as the `dart compile exe` host the M5 spike used.
+
+- **Result:** yes, on Linux (`dart build cli` output, Dart 3.14.1, `linux_x64`).
+  A host built with `dart build cli -t bin/main.dart -o out` spawned an AOT
+  module through `Isolate.spawnUri(..., errorsAreFatal: true, onExit: ...)`,
+  received `echo:ping` back and saw a clean `onExit: null`. Distributions with
+  `load: runtime` can therefore keep `dart build cli`; the `dart compile exe`
+  fallback is not needed for that reason.
+- **Artefact layout:** the output is a bundle, not one executable. `-o <dir>`
+  writes `<dir>/bundle/bin/<exe>` (a launcher) and
+  `<dir>/bundle/lib/libdartaot<exe>.so` (the application AOT snapshot). The
+  launcher loads the library from `../lib/`, so `bin/` and `lib/` must ship
+  together; `bin/<exe>` alone silently degrades to `dartaotruntime` mode. The
+  host's script URI is `bundle/bin/<exe>`, so a module URI must be absolute (or
+  resolved against the executable's directory) — a relative one resolves inside
+  `bin/`.
+- **Not a cross-OS build:** `dart build cli` has `--target-os`/`--target-arch`,
+  but this SDK only accepts Linux target platforms (`linux_arm`, `linux_arm64`,
+  `linux_riscv64`, `linux_x64`); `--target-os macos` fails with "Unsupported
+  target platform macos_x64". macOS and Windows hosts remain a manual per-OS gate.
+  Full detail and command output: `docs/spikes/m11-step-1-build-cli-aot-host.md`.
