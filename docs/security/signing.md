@@ -69,12 +69,12 @@ keys:
   default `<config>/signing.key` (`~/.config/alterione/signing.key`, or under
   `ALTERIONE_HOME` when set).
 - On POSIX the file is created and then restricted to mode `0600` (owner
-  read/write); a too-loose mode is repaired on load. This is the T19 fallback.
+  read/write); a too-loose mode is repaired on load.
 - On Windows there are no POSIX mode bits, so the `0600` repair is skipped and
   the file relies on the per-user profile ACL. This is a documented limitation.
 - The OS keyring (macOS Keychain, Linux Secret Service, Windows Credential
-  Manager) is **deferred** (T19, `docs/spec/open-questions.md`); the `0600`
-  file is the current store.
+  Manager) is **post-MVP** (T19 resolved; [ADR-0052](../adr/0052-os-keyring-post-mvp.md));
+  the `0600` file is the current store.
 - Secrets and key material never enter the model context. Signing keys are used
   only by `tools/signing` (to sign) and `packages/extension_signing` (to verify),
   never by an extension or the LLM.

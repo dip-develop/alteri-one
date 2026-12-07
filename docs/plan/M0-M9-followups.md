@@ -1,23 +1,23 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1–B7b done; B8 and B9 not started)
+- Status: Done (B1–B8 done; B9 declined, post-MVP per ADR-0053)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
-- ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
+- ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8); post-MVP decisions ADR-0052 (OS keyring), ADR-0053 (shell risk downgrade), ADR-0054 (loaded-extension `workspaceRoot()`)
 - Tracking issue: #218
 
 ## Goal
 
 Issue #218 records the features the M0–M9 plans list as in scope but deferred
-without being wired. B1–B7b are implemented; what remains is the post-MVP ADRs
-(B8) and the call-time risk downgrade (B9). Each batch either implements its
-feature with a test covering the negative path or moves it to an explicit
+without being wired. B1–B8 are done; the call-time risk downgrade (B9) was
+declined by B8 and recorded as post-MVP. Each batch either implemented its
+feature with a test covering the negative path or moved it to an explicit
 post-MVP decision with an ADR. Batches marked **needs owner approval** must not
 start until the owner agrees.
 
 ## Acceptance criteria
 
-- [ ] Each batch is implemented with a test that covers the negative path, or is moved to an explicit post-MVP decision with an ADR (issue #218 acceptance).
-- [ ] `dart run melos run ci`, `docs_check` and `codegen_check` stay green after every batch.
+- [x] Each batch is implemented with a test that covers the negative path, or is moved to an explicit post-MVP decision with an ADR (issue #218 acceptance).
+- [x] `dart run melos run ci`, `docs_check` and `codegen_check` stay green after every batch.
 
 ## Batches
 
@@ -120,16 +120,31 @@ is now effective.
 
 ### B8 — Post-MVP ADRs for OS keyring, shell risk downgrade, loaded-extension `workspaceRoot()`
 
-Record the three deferred decisions as explicit post-MVP ADRs (T19 OS keyring,
-the call-time shell risk downgrade, and the fail-closed loaded-extension
-`workspaceRoot()`), so each is a decision rather than an unlisted gap.
+Done in [ADR-0052](../adr/0052-os-keyring-post-mvp.md),
+[ADR-0053](../adr/0053-shell-risk-downgrade-post-mvp.md) and
+[ADR-0054](../adr/0054-loaded-workspace-root-post-mvp.md).
+
+- [x] OS keyring: the `0600` key file stays the store (Windows relies on the
+  per-user ACL); implementing a keyring needs a dependency not in
+  `docs/spec/architecture.md` and a Secret Service absent in this container; the
+  revisit trigger is a keyring dependency being approved (ADR-0052).
+- [x] Shell risk downgrade: an allowlisted command keeps `Risk.destructive`; the
+  downgrade would need `PolicyGate` to see tool-call arguments (a decision-point
+  change, invariant 3), and the allowlist already removes the risk class that
+  mattered (ADR-0053).
+- [x] Loaded-extension `workspaceRoot()`: `null` stays (fail-closed by design);
+  delivering the run root needs a new frame/op in `packages/contracts` and
+  `packages/sdk`, and loaded-mode MCP/LSP are unsupported (ADR-0054).
+- [x] Update `docs/spec/security.md` section 17.2, `docs/security/signing.md`,
+  T19, `docs/spec/task-mode.md` section 29.1, `docs/spec/extensions.md`, the M6
+  and M7 plans, and this plan.
 
 ### B9 — Implement the call-time risk downgrade (conditional)
 
-**Needs a `PolicyGate` decision; not started.** A command matching the shell
-allowlist still runs at `destructive`; the downgrade to `write` is deferred
-(ADR-0030/ADR-0039). Only starts if B8 keeps the downgrade in scope and the
-owner accepts the `PolicyGate` change.
+Not started: B8 kept the downgrade out of the MVP ([ADR-0053](../adr/0053-shell-risk-downgrade-post-mvp.md)).
+A command matching the shell allowlist still runs at `destructive`; the
+downgrade to `write` would need an owner-approved `PolicyGate` decision-point
+change so the gate can see tool-call arguments.
 
 ## Open checks [VERIFY]
 
@@ -162,6 +177,14 @@ context builder renders the installed profile's `<config>/prompts/<id>.prompt`
 through that package, passes run context fragments pre-wrapped by the core
 boundary under `untrusted_` names, and falls back to the original skills
 listing plus run prompt with a warning when the file is missing, unparsable, or
-schema-invalid, so a bad prompt file never fails a run. B8–B9 are not started.
-What landed, what was postponed, and any decision that changed is recorded here
-as each batch closes.
+schema-invalid, so a bad prompt file never fails a run. B8 landed: the three
+remaining deferrals are explicit post-MVP decisions — the OS keyring is post-MVP and the `0600` key
+file stays the store (ADR-0052), an allowlisted shell command keeps
+`Risk.destructive` (ADR-0053), and a loaded extension's `workspaceRoot()` stays
+`null` (ADR-0054) — with the spec, security policy, T19, both affected milestone
+plans and this plan updated. B9 did not start: B8 kept the downgrade out of the
+MVP. ADR-0017's Consequences still say dotprompt rendering and the template
+linter remain open; both have now landed (B5/B6), so a one-line amendment
+removing that stale line is owed once the owner approves it (accepted ADRs are
+not edited without owner approval). All batches are finished; what landed, what
+was postponed, and any decision that changed is recorded here.

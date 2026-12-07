@@ -1,6 +1,6 @@
 # 0035. Run-scoped workspace root accessor
 
-- Status: Accepted
+- Status: Accepted; refined by 0054 (loaded-extension `workspaceRoot()` stays null)
 - Date: 2026-12-03
 
 ## Context

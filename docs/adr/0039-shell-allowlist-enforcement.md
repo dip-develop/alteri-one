@@ -1,6 +1,6 @@
 # 0039. Shell allowlist enforcement
 
-- Status: Accepted; superseded in part by 0042 (empty allowlist is fail-closed)
+- Status: Accepted; superseded in part by 0042 (empty allowlist is fail-closed); risk downgrade post-MVP (0053)
 - Date: 2026-12-05
 
 ## Context
