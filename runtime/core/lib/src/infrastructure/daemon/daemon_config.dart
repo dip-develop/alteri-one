@@ -6,8 +6,10 @@ import 'package:yaml/yaml.dart';
 import '../../application/config/configuration_exception.dart';
 import '../../application/config/lsp_config_loader.dart';
 import '../../application/config/mcp_config_loader.dart';
+import '../../application/config/models_config_loader.dart';
 import '../../application/config/profile_loader.dart';
 import '../../application/config/trigger_config_loader.dart';
+import '../../domain/model_config.dart';
 
 /// The daemon configuration after the section 14.2 merge
 /// (docs/spec/prompts-config.md, section 14.2).
@@ -26,6 +28,7 @@ final class DaemonConfig {
     this.mcpServers = const [],
     this.lspServers = const [],
     this.triggers = const [],
+    this.models = const {},
   });
 
   /// The merged layers, in merge order, for diagnostics and tests.
@@ -47,6 +50,12 @@ final class DaemonConfig {
   /// when the directory is absent. [Daemon.load] fills this through
   /// [TriggerConfigLoader].
   final List<TriggerSpec> triggers;
+
+  /// The validated models from the `models` block (docs/spec/providers.md,
+  /// section 12.3), keyed by model id; empty when the block is absent.
+  /// [Daemon.load] fills this through [ModelsConfigLoader] after substituting
+  /// `${env:NAME}`.
+  final Map<String, ModelConfig> models;
 
   /// The deployment mode: `local` (the default) or `remote`
   /// (docs/spec/deployment.md, section 18.6).
