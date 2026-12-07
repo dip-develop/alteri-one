@@ -23,6 +23,7 @@ export 'src/application/agent/built_in_extension_context.dart';
 export 'src/application/agent/checkpoint_recorder.dart';
 export 'src/application/agent/composite_tool_registry.dart';
 export 'src/application/agent/context_builder.dart';
+export 'src/application/agent/context_compaction.dart';
 export 'src/application/agent/daily_spend_ledger.dart';
 export 'src/application/agent/extension_tool_registry.dart';
 export 'src/application/agent/journaling_llm.dart';
