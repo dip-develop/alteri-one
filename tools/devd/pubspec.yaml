@@ -1,0 +1,17 @@
+name: alteri_one_devd
+description: >-
+  Development backend harness: a real AlteriOne daemon with a scripted model,
+  so the Flutter client can run without llama-server.
+publish_to: none
+repository: https://github.com/dip-develop/alteri-one
+issue_tracker: https://github.com/dip-develop/alteri-one/issues
+environment:
+  sdk: ^3.14.0
+resolution: workspace
+dependencies:
+  alteri_one_contracts: ^0.8.0
+  alteri_one_core: ^0.0.1
+  args: ^2.7.0
+dev_dependencies:
+  alteri_one_client: ^0.1.0
+  test: ^1.33.0
