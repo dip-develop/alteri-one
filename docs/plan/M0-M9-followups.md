@@ -1,6 +1,6 @@
 # Milestone M0–M9 follow-ups: deferred in-scope features
 
-- Status: In progress (B1–B4, B7a and B7b done; B5–B9 otherwise not started)
+- Status: In progress (B1–B5, B7a and B7b done; B6, B8 and B9 not started)
 - Specification: `docs/spec/domain.md` (sections 8.1–8.10), `docs/spec/storage.md` (sections 15.1, 15.6, 15.7), `docs/spec/providers.md` (section 12), `docs/spec/prompts-config.md` (sections 13–14), `docs/spec/roadmap.md` (section 24)
 - ADR: ADR-0031 context compaction; residual decisions of ADR-0030 (extension→host call channel), ADR-0036 (trigger persistence, Q24), ADR-0017 (untrusted boundary, T8)
 - Tracking issue: #218
@@ -8,9 +8,9 @@
 ## Goal
 
 Issue #218 records the features the M0–M9 plans list as in scope but deferred
-without being wired. B1–B4, B7a and B7b are implemented; what remains is
-dotprompt rendering (B5, B6), the post-MVP ADRs (B8), and the call-time risk
-downgrade (B9). Each batch either implements its feature
+without being wired. B1–B5, B7a and B7b are implemented; what remains is core
+adoption of the prompts package (B6), the post-MVP ADRs (B8), and the call-time
+risk downgrade (B9). Each batch either implements its feature
 with a test covering the negative path or moves it to an explicit post-MVP
 decision with an ADR. Batches marked **needs owner approval** must not start
 until the owner agrees.
@@ -70,9 +70,15 @@ the change on 2026-12-07, which reverses the "not wired / post-MVP" statement in
 
 ### B5 — Implement `packages/prompts` (dotprompt, T8/ADR-0017)
 
-**Needs owner approval; not started.** The package is a scaffold; implementing
-dotprompt is the first public package API and falls under the semver and
-"ask before a public API change" rules.
+Done in `feat/218-b5-prompts` (issue #218). The owner approved the public API
+change and the Q-3 rule: templates receive untrusted fragments already wrapped
+by the caller, and the package never builds or re-implements the delimiter.
+
+- [x] Step 1: Add `PromptFile.parse` (model, input schema, template; reject missing/non-map frontmatter, unsupported schema keywords, empty template, linter violations).
+- [x] Step 2: Add `InputValidator` (type, required, enum, nested object/array, `additionalProperties: false`; errors name the field path and never echo a value).
+- [x] Step 3: Add `PromptRenderer` returning `RenderedMessage`s, with `{{ }}`, `{{{ }}}`, `{{#each}}`, `{{#if}}` and role sections; input is validated before rendering.
+- [x] Step 4: Add `TemplateLinter` (triple braces only for `untrusted_` names, including inside `{{#each}}`), the T8 spike, and the mandatory injection test.
+- [x] Step 5: Export the API, write the README and CHANGELOG, bump to 0.2.0, and update section 13 of the spec. Core adoption stays B6.
 
 ### B6 — Adopt the prompts package in the core context builder
 
@@ -121,7 +127,7 @@ owner accepts the `PolicyGate` change.
 ## Open checks [VERIFY]
 
 - [x] T18: context compaction quality — goals and open items preserved (resolved in the spike; B1 verifies the loop wiring keeps the property).
-- [ ] T8: dotprompt rendering (B5) — stays unresolved until the package is implemented or moved to a post-MVP decision.
+- [x] T8: dotprompt rendering (B5) — closed: dotprompt 2.0.1 has no strict mode, so `InputValidator` rejects a missing input before rendering (spike `packages/prompts/test/strict_mode_spike_test.dart`).
 - [x] Q24: durable trigger-rejection records (B2) — resolved by ADR-0047 and `HiveTriggerRejectionStore`.
 
 ## Outcome
@@ -141,6 +147,9 @@ its options reach the provider, and a missing entry fails closed with a
 model-naming message (ADR-0050). B7b landed: `RetryingLlm` makes
 `retry.attempts` effective, `TimedLlm` bounds each attempt, and `RedactingLlm`
 removes the configured keys and bearer tokens from thrown errors (ADR-0051).
-B5–B9 otherwise are not started. What landed,
+B5 landed on `feat/218-b5-prompts`: `packages/prompts` now renders `.prompt`
+files through dotprompt 2.x with `PromptFile.parse`, `InputValidator`,
+`PromptRenderer`, and `TemplateLinter`; 33 package tests include the T8 spike
+and the injection case. B6 and B8–B9 are not started. What landed,
 what was postponed, and any decision that changed is recorded here as each batch
 closes.

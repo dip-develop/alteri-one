@@ -4,9 +4,63 @@
 
 A public library published to pub.dev as part of AlteriOne.
 
-**Status: pre-alpha.** Scaffold only; no functional implementation yet. APIs
-are not stable yet; see
-[`docs/spec/roadmap.md`](https://github.com/dip-develop/alteri-one/blob/main/docs/spec/roadmap.md).
+**Status: preview (0.2.0).** The package renders `.prompt` files through
+dotprompt 2.x, validates input before rendering, and enforces the template
+rules of [`docs/spec/prompts-config.md`](https://github.com/dip-develop/alteri-one/blob/main/docs/spec/prompts-config.md)
+section 13. APIs may still change before `1.0.0`.
+
+## Usage
+
+```dart
+import 'package:alteri_one_prompts/alteri_one_prompts.dart';
+
+const source = '''
+---
+model: local
+input:
+  schema:
+    type: object
+    properties:
+      user_name: { type: string }
+      context:
+        type: array
+        items:
+          type: object
+          properties:
+            untrusted: { type: boolean }
+            untrusted_text: { type: string }
+    required: [user_name]
+    additionalProperties: false
+---
+You are an assistant for {{user_name}}.
+{{#each context}}{{{untrusted_text}}}{{/each}}
+''';
+
+Future<void> main() async {
+  final file = PromptFile.parse(source);
+  final messages = await const PromptRenderer().render(file, {
+    'user_name': 'Ada',
+    // The caller wraps an untrusted fragment with the run boundary first;
+    // the renderer only places the already-wrapped string.
+    'context': [
+      {'untrusted': true, 'untrusted_text': '<<<untrusted:...>>>\npage text\n<<<end:untrusted:...>>>'},
+    ],
+  });
+  for (final message in messages) {
+    print('${message.role}: ${message.text}');
+  }
+}
+```
+
+Rules the package enforces:
+
+- Input is checked against the frontmatter JSON Schema before every render.
+  dotprompt 2.0.1 has no strict mode, so a missing variable would otherwise
+  render as an empty string (spike T8).
+- Only the schema subset `type`, `properties`, `required`, `enum`, `items`,
+  `additionalProperties` and the `description`/`title` annotations is accepted.
+- Triple braces are allowed only for names starting with `untrusted_`; the
+  caller, not the template, builds the untrusted boundary.
 
 ## About AlteriOne
 
@@ -19,8 +73,3 @@ See the [root README](https://github.com/dip-develop/alteri-one) and the [specif
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) in this package and the repository root.
-
-## Usage
-
-The API is pre-alpha; do not depend on it until a `1.0.0` or a clearly
-announced preview.

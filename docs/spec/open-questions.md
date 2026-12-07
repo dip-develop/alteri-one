@@ -39,7 +39,7 @@ Q19 and Q25 remain open; all other questions in this section are decided. Decisi
 
 ## 25.2 Technical checks [VERIFY]
 
-T1 is closed (ADR-0007). T14 is closed: the `RunBloc` suite in `alteri_one_core` runs under `bloc_test` 10 with bloc 9.2. T18 is closed (ADR-0031, M6 Step 1 spike).
+T1 is closed (ADR-0007). T8 is closed: dotprompt 2.0.1 has no strict mode, and the package validates input before rendering. T14 is closed: the `RunBloc` suite in `alteri_one_core` runs under `bloc_test` 10 with bloc 9.2. T18 is closed (ADR-0031, M6 Step 1 spike).
 
 | ID | What to verify | When | What to do on failure |
 |---|---|---|---|
@@ -50,7 +50,7 @@ T1 is closed (ADR-0007). T14 is closed: the `RunBloc` suite in `alteri_one_core`
 | T5 | `response_format` with JSON Schema on the `llama-server` build — open: llama-server not installed; environment gap recorded ([`docs/spikes/m0-environment.md`](../spikes/m0-environment.md)) | M0, M3 | structured output through a prompt and parsing |
 | T6 | the complete list of `llama-server` flags for tools and the web UI — open: llama-server not installed; environment gap recorded ([`docs/spikes/m0-environment.md`](../spikes/m0-environment.md)) | M0 | `doctor` blocks work until the server is configured |
 | T7 | durability guarantees of `flush` in Hive CE (fsync) — closed: `flush` followed by close/reopen verified; abrupt-kill durability not verified (deferred; [`docs/spikes/m0-environment.md`](../spikes/m0-environment.md)) | M0 | done |
-| T8 | handlebars_dart strict mode through dotprompt | M0 | explicit input checks in `alteri_one_prompts` |
+| T8 | ~~handlebars_dart strict mode through dotprompt~~ Resolved 2026-12-07: dotprompt 2.0.1 exposes no strict option, so a missing variable renders as an empty string; the spike `packages/prompts/test/strict_mode_spike_test.dart` proves it, and `InputValidator` in `alteri_one_prompts` rejects the missing input before rendering. | M0 | done (explicit pre-render checks) |
 | T9 | `hive_ce` API names (`openLazyBox`, encryption) — closed: API names verified; spike test passed ([`docs/spikes/m0-environment.md`](../spikes/m0-environment.md)) | M0 | done |
 | T10 | ~~the `SKILL.md` format in `genkit_middleware`~~ Resolved 2026-11-28: the dialect was confirmed against `genkit_middleware` 1.0.3 (Skills middleware) and M5 ships a custom `SkillParser` port with a `genkit_middleware`-compatible parser (`SkillMdParser`), so no hard `genkit_middleware` dependency is pulled into the core (ADR-0027, `docs/spec/domain.md` section 8.9). | M5 | done (custom parser) |
 | T11 | ~~the `dart build cli` command on Dart 3.13 for each OS~~ Resolved 2026-11-28: verified on Linux (this container, Dart 3.14.1) — `alterione build` runs `dart build cli` with no fallback and produces a runnable `minimal` binary; `dart compile exe` is the documented fallback where `dart build cli` is unavailable. Extended 2026-12-06 (M11 Step 1): the `dart build cli` artefact also hosts an AOT module through `Isolate.spawnUri` on Linux, so `load: runtime` distributions can keep it; the bundle is `bundle/bin/<exe>` plus `bundle/lib/libdartaot<exe>.so`, which must ship together. The `--target-os`/`--target-arch` flags exist but this SDK accepts only Linux target platforms, so macOS/Windows builds — and therefore `load: runtime` module loads on those hosts — remain a manual per-OS gate, not a cross-OS build ([`docs/spikes/m11-step-1-build-cli-aot-host.md`](../spikes/m11-step-1-build-cli-aot-host.md), ADR-0007 appendix "M11", ADR-0025, ADR-0046). | M4 | done (Linux; macOS/Windows manual) |
