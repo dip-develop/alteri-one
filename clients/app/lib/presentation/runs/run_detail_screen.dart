@@ -6,12 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/checkpoint_info.dart';
 import '../../domain/run_info.dart';
+import '../../domain/run_state.dart';
 import 'runs_bloc.dart';
 
 /// The detail pane for the selected run: state, steps, changed files, result,
-/// taint summary, lifecycle actions, and checkpoints.
+/// taint labels, lifecycle actions, and checkpoints.
 final class RunDetailScreen extends StatefulWidget {
-  /// Creates the run detail pane.
   const new({super.key});
 
   @override
@@ -42,7 +42,22 @@ final class _RunDetailScreenState extends State<RunDetailScreen> {
       child: BlocBuilder<RunsBloc, RunsState>(
         builder: (context, state) {
           final RunInfo? run = state.selected;
-          if (run == null) return const Text('Select a run.');
+          if (run == null) {
+            final ThemeData theme = Theme.of(context);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Select a run.'),
+                if (state.error != null) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(
+                    state.error!,
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ],
+              ],
+            );
+          }
           return _RunDetailBody(run: run, state: state);
         },
       ),
@@ -56,17 +71,17 @@ final class _RunDetailBody extends StatelessWidget {
   final RunInfo run;
   final RunsState state;
 
-  bool get _busy => state.pendingAction != null;
+  bool get _busy => state.pendingAction != null && state.pendingRunId == run.id;
 
-  bool get _canPause => !_busy && run.state == 'running';
+  bool get _canPause => !_busy && run.state == RunState.running;
 
-  bool get _canResume => !_busy && run.state == 'paused';
+  bool get _canResume => !_busy && run.state == RunState.paused;
 
   bool get _canCancel =>
       !_busy &&
-      (run.state == 'running' ||
-          run.state == 'waitingApproval' ||
-          run.state == 'paused');
+      (run.state == RunState.running ||
+          run.state == RunState.waitingApproval ||
+          run.state == RunState.paused);
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +94,7 @@ final class _RunDetailBody extends StatelessWidget {
         Text('Profile: ${run.profile}'),
         Text('State: ${run.state}'),
         Text('Steps: ${run.steps}'),
-        Text(_taintSummary(run)),
+        Text(_taintLabels(run)),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
@@ -132,6 +147,10 @@ final class _RunDetailBody extends StatelessWidget {
             state.checkpointsError!,
             style: TextStyle(color: theme.colorScheme.error),
           ),
+          TextButton(
+            onPressed: () => bloc.add(CheckpointsLoadRequested(runId: run.id)),
+            child: const Text('Retry'),
+          ),
         ],
         if (!state.checkpointsLoading &&
             state.checkpointsError == null &&
@@ -143,9 +162,13 @@ final class _RunDetailBody extends StatelessWidget {
     );
   }
 
-  static String _taintSummary(RunInfo run) => run.taints.isEmpty
-      ? 'Taint summary: none'
-      : 'Taint summary: ${run.taints.join(', ')}';
+  static String _taintLabels(RunInfo run) {
+    final List<String>? taints = run.taints;
+    if (taints == null) return 'Taint labels: not available';
+    return taints.isEmpty
+        ? 'Taint labels: none'
+        : 'Taint labels: ${taints.join(', ')}';
+  }
 }
 
 final class _CheckpointTile extends StatelessWidget {

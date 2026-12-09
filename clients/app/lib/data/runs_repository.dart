@@ -46,20 +46,22 @@ final class ApiRunsRepository implements RunsRepository {
   final AlteriOneClient _client;
 
   @override
-  Future<List<RunInfo>> listRuns({String? state, int? limit}) async {
-    final List<RunView> runs = await _client.listRuns(
-      state: state,
-      limit: limit,
-    );
-    return runs.map(_map).toList();
-  }
+  Future<List<RunInfo>> listRuns({String? state, int? limit}) =>
+      _guard(() async {
+        final List<RunView> runs = await _client.listRuns(
+          state: state,
+          limit: limit,
+        );
+        return runs.map(_map).toList();
+      });
 
   @override
   Future<String> createRun({required String profile, required String input}) =>
-      _client.createRun(profile: profile, input: input);
+      _guard(() => _client.createRun(profile: profile, input: input));
 
   @override
-  Future<RunInfo> getRun(String id) async => _map(await _client.getRun(id));
+  Future<RunInfo> getRun(String id) =>
+      _guard(() async => _map(await _client.getRun(id)));
 
   @override
   Future<RunInfo> pauseRun(String id) =>
@@ -90,6 +92,8 @@ final class ApiRunsRepository implements RunsRepository {
       return await call();
     } on ApiException catch (error) {
       throw _translate(error);
+    } on Object {
+      throw const RunActionFailure('the daemon is unreachable');
     }
   }
 
@@ -97,6 +101,9 @@ final class ApiRunsRepository implements RunsRepository {
       switch (error.statusCode) {
         409 => const RunNotAllowedError(),
         404 => const RunNotFoundError(),
+        >= 500 => const RunActionFailure(
+          'the daemon could not complete the request',
+        ),
         _ => RunActionFailure(error.message),
       };
 

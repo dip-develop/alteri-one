@@ -4,7 +4,6 @@
 /// One file captured by a run checkpoint, mapped from the REST view so
 /// presentation code never imports `alteri_one_client`.
 final class CheckpointFileInfo {
-  /// Creates a checkpoint file.
   const new({
     required this.path,
     required this.sha256,
@@ -27,7 +26,6 @@ final class CheckpointFileInfo {
 
 /// A run checkpoint, mapped from `GET /v1/runs/{id}/checkpoints`.
 final class CheckpointInfo {
-  /// Creates a checkpoint.
   const new({
     required this.id,
     required this.files,

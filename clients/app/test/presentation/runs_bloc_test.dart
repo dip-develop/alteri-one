@@ -1,6 +1,8 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:async';
+
 import 'package:alteri_one_app/data/app_event_bus.dart';
 import 'package:alteri_one_app/data/runs_repository.dart';
 import 'package:alteri_one_app/domain/app_event.dart';
@@ -30,6 +32,16 @@ void main() {
     id: 'run-1',
     profile: 'assistant',
     state: 'cancelled',
+  );
+  const RunInfo runA = RunInfo(
+    id: 'run-a',
+    profile: 'assistant',
+    state: 'running',
+  );
+  const RunInfo runB = RunInfo(
+    id: 'run-b',
+    profile: 'assistant',
+    state: 'paused',
   );
   final CheckpointInfo restorableCheckpoint = CheckpointInfo(
     id: 'cp-1',
@@ -157,7 +169,7 @@ void main() {
       isA<RunsState>().having((s) => s.loading, 'loading', isTrue),
       isA<RunsState>()
           .having((s) => s.loading, 'loading', isFalse)
-          .having((s) => s.error, 'error', isNotNull),
+          .having((s) => s.error, 'error', 'the daemon is unreachable'),
     ],
   );
 
@@ -377,11 +389,13 @@ void main() {
   );
 
   blocTest<RunsBloc, RunsState>(
-    'a confirmed restore updates the selected run',
+    'a confirmed restore updates the selected run and refreshes its checkpoints',
     build: () {
       final RunInfo restored = running.copyWith(state: 'completed');
       when(() => repository.restoreCheckpoint('run-1', 'cp-1'))
           .thenAnswer((_) async => restored);
+      when(() => repository.getCheckpoints('run-1'))
+          .thenAnswer((_) async => <CheckpointInfo>[restorableCheckpoint]);
       return RunsBloc(repository, bus);
     },
     seed: () => RunsState(
@@ -397,17 +411,20 @@ void main() {
       ),
     ),
     expect: () => <Matcher>[
-      isA<RunsState>().having(
-        (s) => s.pendingAction,
-        'pending',
-        RunAction.restore,
-      ),
+      isA<RunsState>()
+          .having((s) => s.pendingAction, 'pending', RunAction.restore)
+          .having((s) => s.pendingRunId, 'pending run', 'run-1'),
       isA<RunsState>()
           .having((s) => s.pendingAction, 'pending', isNull)
           .having((s) => s.selected?.state, 'state', 'completed'),
+      isA<RunsState>().having((s) => s.checkpointsLoading, 'loading', isTrue),
+      isA<RunsState>()
+          .having((s) => s.checkpointsLoading, 'loading', isFalse)
+          .having((s) => s.checkpoints, 'checkpoints', hasLength(1)),
     ],
     verify: (_) {
       verify(() => repository.restoreCheckpoint('run-1', 'cp-1')).called(1);
+      verify(() => repository.getCheckpoints('run-1')).called(1);
     },
   );
 
@@ -435,6 +452,148 @@ void main() {
     ],
     verify: (_) {
       verifyNever(() => repository.restoreCheckpoint(any(), any()));
+    },
+  );
+
+  blocTest<RunsBloc, RunsState>(
+    'a 404 action reports the message and removes the run',
+    build: () {
+      when(() => repository.pauseRun('run-1'))
+          .thenThrow(const RunNotFoundError());
+      when(() => repository.listRuns()).thenAnswer((_) async => <RunInfo>[]);
+      when(() => repository.getRun('run-1'))
+          .thenThrow(const RunNotFoundError());
+      return RunsBloc(repository, bus);
+    },
+    seed: () => const RunsState(runs: <RunInfo>[running], selected: running),
+    act: (RunsBloc bloc) => bloc.add(const RunPauseRequested(runId: 'run-1')),
+    expect: () => <Matcher>[
+      isA<RunsState>().having(
+        (s) => s.pendingAction,
+        'pending',
+        RunAction.pause,
+      ),
+      isA<RunsState>()
+          .having((s) => s.pendingAction, 'pending', isNull)
+          .having(
+            (s) => s.error,
+            'error',
+            'the run or checkpoint was not found',
+          ),
+      isA<RunsState>()
+          .having((s) => s.runs, 'runs', isEmpty)
+          .having((s) => s.selected, 'selected', isNull)
+          .having(
+            (s) => s.error,
+            'error',
+            'the run or checkpoint was not found',
+          ),
+    ],
+    verify: (_) {
+      verify(() => repository.listRuns()).called(1);
+      verify(() => repository.getRun('run-1')).called(1);
+    },
+  );
+
+  blocTest<RunsBloc, RunsState>(
+    'changing the filter keeps the selected run',
+    build: () {
+      when(() => repository.listRuns(state: 'completed'))
+          .thenAnswer((_) async => <RunInfo>[]);
+      return RunsBloc(repository, bus);
+    },
+    seed: () => const RunsState(runs: <RunInfo>[running], selected: running),
+    act: (RunsBloc bloc) => bloc.add(const RunsFilterChanged('completed')),
+    expect: () => <Matcher>[
+      isA<RunsState>()
+          .having((s) => s.filter, 'filter', 'completed')
+          .having((s) => s.loading, 'loading', isTrue),
+      isA<RunsState>()
+          .having((s) => s.filter, 'filter', 'completed')
+          .having((s) => s.runs, 'runs', isEmpty)
+          .having((s) => s.selected?.id, 'selected', 'run-1'),
+    ],
+  );
+
+  blocTest<RunsBloc, RunsState>(
+    'a run-finished event keeps a pending action',
+    build: () => RunsBloc(repository, bus),
+    seed: () => const RunsState(
+      runs: <RunInfo>[running],
+      selected: running,
+      pendingAction: RunAction.pause,
+      pendingRunId: 'run-1',
+    ),
+    act: (RunsBloc bloc) async {
+      bus.add(
+        RunFinishedEvent(
+          at: at,
+          runId: 'run-1',
+          state: 'completed',
+          result: 'done',
+        ),
+      );
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      isA<RunsState>()
+          .having((s) => s.selected?.state, 'state', 'completed')
+          .having((s) => s.pendingAction, 'pending', RunAction.pause)
+          .having((s) => s.pendingRunId, 'pending run', 'run-1'),
+    ],
+  );
+
+  late Completer<RunInfo> pauseA;
+  late Completer<RunInfo> resumeB;
+
+  blocTest<RunsBloc, RunsState>(
+    'another run completing does not clear the current run pending action',
+    build: () {
+      pauseA = Completer<RunInfo>();
+      resumeB = Completer<RunInfo>();
+      when(() => repository.pauseRun('run-a')).thenAnswer((_) => pauseA.future);
+      when(() => repository.resumeRun('run-b'))
+          .thenAnswer((_) => resumeB.future);
+      return RunsBloc(repository, bus);
+    },
+    seed: () => const RunsState(runs: <RunInfo>[runA, runB], selected: runA),
+    act: (RunsBloc bloc) async {
+      bloc.add(const RunPauseRequested(runId: 'run-a'));
+      await pumpEventQueue();
+      bloc.add(const RunsSelected(runId: 'run-b'));
+      await pumpEventQueue();
+      bloc.add(const RunResumeRequested(runId: 'run-b'));
+      await pumpEventQueue();
+      bloc.add(const RunResumeRequested(runId: 'run-b'));
+      await pumpEventQueue();
+      pauseA.complete(runA.copyWith(state: 'paused'));
+      await pumpEventQueue();
+      resumeB.complete(runB.copyWith(state: 'running'));
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      isA<RunsState>()
+          .having((s) => s.pendingAction, 'pending', RunAction.pause)
+          .having((s) => s.pendingRunId, 'pending run', 'run-a'),
+      isA<RunsState>()
+          .having((s) => s.selected?.id, 'selected', 'run-b')
+          .having((s) => s.pendingAction, 'pending', isNull)
+          .having((s) => s.pendingRunId, 'pending run', isNull),
+      isA<RunsState>()
+          .having((s) => s.pendingAction, 'pending', RunAction.resume)
+          .having((s) => s.pendingRunId, 'pending run', 'run-b'),
+      isA<RunsState>()
+          .having((s) => s.selected?.id, 'selected', 'run-b')
+          .having((s) => s.pendingAction, 'pending', RunAction.resume)
+          .having((s) => s.pendingRunId, 'pending run', 'run-b'),
+      isA<RunsState>()
+          .having((s) => s.pendingAction, 'pending', isNull)
+          .having((s) => s.pendingRunId, 'pending run', isNull)
+          .having((s) => s.selected?.state, 'state', 'running'),
+    ],
+    verify: (_) {
+      verify(() => repository.pauseRun('run-a')).called(1);
+      verify(() => repository.resumeRun('run-b')).called(1);
     },
   );
 }

@@ -12,7 +12,7 @@ final class RunInfo {
     this.steps = 0,
     this.result,
     this.changedFiles = const <String>[],
-    this.taints = const <String>[],
+    this.taints,
   });
 
   /// The run identifier.
@@ -33,8 +33,9 @@ final class RunInfo {
   /// Files the run changed, from the journal's host-effect records.
   final List<String> changedFiles;
 
-  /// Taint labels the run carries, when the run view exposes them.
-  final List<String> taints;
+  /// Taint labels the run carries, or `null` when the run view does not expose
+  /// them. `GET /v1/runs` carries no taint labels today.
+  final List<String>? taints;
 
   /// Returns a copy with the given fields replaced.
   RunInfo copyWith({

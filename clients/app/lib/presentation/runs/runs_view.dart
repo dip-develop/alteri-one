@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/run_info.dart';
+import '../../domain/run_state.dart';
 import 'run_detail_screen.dart';
 import 'run_form.dart';
 import 'runs_bloc.dart';
@@ -29,13 +30,6 @@ final class RunsView extends StatelessWidget {
               const RunForm(),
               const SizedBox(height: 8),
               _StateFilter(filter: state.filter),
-              if (state.error != null) ...<Widget>[
-                const SizedBox(height: 8),
-                Text(
-                  state.error!,
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-              ],
               const SizedBox(height: 8),
               Expanded(
                 child: Row(
@@ -62,18 +56,6 @@ final class _StateFilter extends StatelessWidget {
 
   final String? filter;
 
-  static const List<String> _states = <String>[
-    'queued',
-    'running',
-    'waitingApproval',
-    'paused',
-    'completed',
-    'failed',
-    'cancelled',
-    'budgetExceeded',
-    'interrupted',
-  ];
-
   @override
   Widget build(BuildContext context) {
     return Row(
@@ -86,7 +68,7 @@ final class _StateFilter extends StatelessWidget {
               context.read<RunsBloc>().add(RunsFilterChanged(value)),
           items: <DropdownMenuItem<String?>>[
             const DropdownMenuItem<String?>(child: Text('All')),
-            for (final String state in _states)
+            for (final String state in RunState.all)
               DropdownMenuItem<String?>(value: state, child: Text(state)),
           ],
         ),

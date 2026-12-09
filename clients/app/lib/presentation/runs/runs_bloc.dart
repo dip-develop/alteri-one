@@ -12,22 +12,20 @@ import '../../domain/app_event.dart';
 import '../../domain/checkpoint_info.dart';
 import '../../domain/run_action_error.dart';
 import '../../domain/run_info.dart';
+import '../../domain/run_state.dart';
 
 /// Inputs the runs pane sends to [RunsBloc].
 sealed class RunsEvent {
-  /// Creates a runs input event.
   const new();
 }
 
 /// Loads the run list from REST.
 final class RunsLoadRequested extends RunsEvent {
-  /// Creates the load request.
   const new();
 }
 
 /// Filters the run list by [state]; `null` shows every state.
 final class RunsFilterChanged extends RunsEvent {
-  /// Creates the filter request.
   const new(this.filter);
 
   /// The run-state name to filter by, or `null` for all states.
@@ -36,7 +34,6 @@ final class RunsFilterChanged extends RunsEvent {
 
 /// Starts a run with [profile] and [input].
 final class RunsStartRequested extends RunsEvent {
-  /// Creates the start request.
   const new({required this.profile, required this.input});
 
   /// The profile to run.
@@ -48,7 +45,6 @@ final class RunsStartRequested extends RunsEvent {
 
 /// Selects the run [runId] in the detail pane.
 final class RunsSelected extends RunsEvent {
-  /// Creates the select request.
   const new({required this.runId});
 
   /// The run to select.
@@ -57,7 +53,6 @@ final class RunsSelected extends RunsEvent {
 
 /// Pauses the run [runId].
 final class RunPauseRequested extends RunsEvent {
-  /// Creates the pause request.
   const new({required this.runId});
 
   /// The run to pause.
@@ -66,7 +61,6 @@ final class RunPauseRequested extends RunsEvent {
 
 /// Resumes the run [runId].
 final class RunResumeRequested extends RunsEvent {
-  /// Creates the resume request.
   const new({required this.runId});
 
   /// The run to resume.
@@ -75,7 +69,6 @@ final class RunResumeRequested extends RunsEvent {
 
 /// Cancels the run [runId].
 final class RunCancelRequested extends RunsEvent {
-  /// Creates the cancel request.
   const new({required this.runId});
 
   /// The run to cancel.
@@ -84,7 +77,6 @@ final class RunCancelRequested extends RunsEvent {
 
 /// Loads the checkpoints of run [runId].
 final class CheckpointsLoadRequested extends RunsEvent {
-  /// Creates the checkpoints load request.
   const new({required this.runId});
 
   /// The run whose checkpoints are loaded.
@@ -96,7 +88,6 @@ final class CheckpointsLoadRequested extends RunsEvent {
 /// [confirmed] is the owner's explicit confirmation; a request without it
 /// never reaches the daemon.
 final class CheckpointRestoreRequested extends RunsEvent {
-  /// Creates the restore request.
   const new({
     required this.runId,
     required this.checkpointId,
@@ -115,7 +106,6 @@ final class CheckpointRestoreRequested extends RunsEvent {
 
 /// An [AppEvent] arrived from the connection layer over the bus.
 final class RunsAppEventReceived extends RunsEvent {
-  /// Creates the event wrapper.
   const new(this.event);
 
   /// The mapped event.
@@ -139,7 +129,6 @@ enum RunAction {
 
 /// The state the runs pane renders.
 final class RunsState {
-  /// Creates a runs state.
   const new({
     this.runs = const <RunInfo>[],
     this.selected,
@@ -147,6 +136,7 @@ final class RunsState {
     this.starting = false,
     this.loading = false,
     this.pendingAction,
+    this.pendingRunId,
     this.error,
     this.checkpoints = const <CheckpointInfo>[],
     this.checkpointsLoading = false,
@@ -172,6 +162,9 @@ final class RunsState {
   /// The lifecycle action in flight, or `null` when none is.
   final RunAction? pendingAction;
 
+  /// The run [pendingAction] belongs to, or `null` when none is in flight.
+  final String? pendingRunId;
+
   /// A list, start, action, or restore failure, cleared on the next successful
   /// action.
   final String? error;
@@ -193,6 +186,7 @@ final class RunsState {
     bool? starting,
     bool? loading,
     Object? pendingAction = _unset,
+    Object? pendingRunId = _unset,
     Object? error = _unset,
     List<CheckpointInfo>? checkpoints,
     bool? checkpointsLoading,
@@ -208,6 +202,9 @@ final class RunsState {
     pendingAction: identical(pendingAction, _unset)
         ? this.pendingAction
         : pendingAction as RunAction?,
+    pendingRunId: identical(pendingRunId, _unset)
+        ? this.pendingRunId
+        : pendingRunId as String?,
     error: identical(error, _unset) ? this.error : error as String?,
     checkpoints: checkpoints ?? this.checkpoints,
     checkpointsLoading: checkpointsLoading ?? this.checkpointsLoading,
@@ -244,6 +241,8 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
   final RunsRepository _repository;
   late final StreamSubscription<AppEvent> _busSubscription;
 
+  static const String _fallbackError = 'the daemon is unreachable';
+
   Future<void> _onLoad(RunsLoadRequested event, Emitter<RunsState> emit) async {
     emit(state.copyWith(loading: true, error: null));
     await _reload(emit);
@@ -259,11 +258,17 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
   }
 
   Future<void> _reload(Emitter<RunsState> emit) async {
+    final String? filter = state.filter;
     try {
-      final List<RunInfo> runs = await _list(state.filter);
+      final List<RunInfo> runs = await _list(filter);
+      if (state.filter != filter) return;
       emit(state.copyWith(runs: runs, loading: false, error: null));
-    } on Object catch (error) {
-      emit(state.copyWith(loading: false, error: '$error'));
+    } on RunActionError catch (error) {
+      if (state.filter != filter) return;
+      emit(state.copyWith(loading: false, error: error.message));
+    } on Object {
+      if (state.filter != filter) return;
+      emit(state.copyWith(loading: false, error: _fallbackError));
     }
   }
 
@@ -294,8 +299,10 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
           error: null,
         ),
       );
-    } on Object catch (error) {
-      emit(state.copyWith(starting: false, error: '$error'));
+    } on RunActionError catch (error) {
+      emit(state.copyWith(starting: false, error: error.message));
+    } on Object {
+      emit(state.copyWith(starting: false, error: _fallbackError));
     }
   }
 
@@ -303,11 +310,16 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
     final RunInfo? run = _find(event.runId);
     if (run == null) return;
     final bool switching = state.selected?.id != run.id;
+    final bool pendingBelongsToLeft =
+        switching &&
+        state.selected != null &&
+        state.pendingRunId == state.selected!.id;
     emit(
       state.copyWith(
         selected: run,
         error: switching ? null : state.error,
-        pendingAction: switching ? null : state.pendingAction,
+        pendingAction: pendingBelongsToLeft ? null : state.pendingAction,
+        pendingRunId: pendingBelongsToLeft ? null : state.pendingRunId,
         checkpoints: switching ? const <CheckpointInfo>[] : state.checkpoints,
         checkpointsLoading: switching ? false : state.checkpointsLoading,
         checkpointsError: switching ? null : state.checkpointsError,
@@ -330,20 +342,57 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
     Future<RunInfo> Function(String id) call,
     Emitter<RunsState> emit,
   ) async {
-    if (state.pendingAction != null) return;
-    emit(state.copyWith(pendingAction: action, error: null));
+    if (state.pendingRunId == runId) return;
+    emit(
+      state.copyWith(pendingAction: action, pendingRunId: runId, error: null),
+    );
     try {
       final RunInfo run = await call(runId);
-      _replace(emit, run, clearPendingAction: true, error: null);
+      final bool ownsPending = state.pendingRunId == runId;
+      _replace(
+        emit,
+        run,
+        clearPendingAction: ownsPending,
+        error: ownsPending ? null : state.error,
+      );
     } on RunNotAllowedError {
+      if (state.pendingRunId != runId) return;
       emit(
-        state.copyWith(pendingAction: null, error: 'not allowed in this state'),
+        state.copyWith(
+          pendingAction: null,
+          pendingRunId: null,
+          error: 'not allowed in this state',
+        ),
+      );
+      await _refetch(emit);
+    } on RunNotFoundError catch (error) {
+      if (state.pendingRunId != runId) return;
+      emit(
+        state.copyWith(
+          pendingAction: null,
+          pendingRunId: null,
+          error: error.message,
+        ),
       );
       await _refetch(emit);
     } on RunActionError catch (error) {
-      emit(state.copyWith(pendingAction: null, error: error.message));
-    } on Object catch (error) {
-      emit(state.copyWith(pendingAction: null, error: '$error'));
+      if (state.pendingRunId != runId) return;
+      emit(
+        state.copyWith(
+          pendingAction: null,
+          pendingRunId: null,
+          error: error.message,
+        ),
+      );
+    } on Object {
+      if (state.pendingRunId != runId) return;
+      emit(
+        state.copyWith(
+          pendingAction: null,
+          pendingRunId: null,
+          error: _fallbackError,
+        ),
+      );
     }
   }
 
@@ -351,6 +400,7 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
     CheckpointsLoadRequested event,
     Emitter<RunsState> emit,
   ) async {
+    if (state.selected?.id != event.runId) return;
     if (state.checkpointsLoading) return;
     emit(state.copyWith(checkpointsLoading: true, checkpointsError: null));
     try {
@@ -365,10 +415,21 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
           checkpointsError: null,
         ),
       );
-    } on Object catch (error) {
+    } on RunActionError catch (error) {
       if (state.selected?.id != event.runId) return;
       emit(
-        state.copyWith(checkpointsLoading: false, checkpointsError: '$error'),
+        state.copyWith(
+          checkpointsLoading: false,
+          checkpointsError: error.message,
+        ),
+      );
+    } on Object {
+      if (state.selected?.id != event.runId) return;
+      emit(
+        state.copyWith(
+          checkpointsLoading: false,
+          checkpointsError: _fallbackError,
+        ),
       );
     }
   }
@@ -378,28 +439,74 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
     Emitter<RunsState> emit,
   ) async {
     if (!event.confirmed) return;
+    if (state.selected?.id != event.runId) return;
+    if (state.pendingRunId == event.runId) return;
     final CheckpointInfo? checkpoint = _checkpoint(event.checkpointId);
     if (checkpoint == null || !checkpoint.restorable) {
       emit(state.copyWith(error: 'this checkpoint cannot be restored'));
       return;
     }
-    if (state.pendingAction != null) return;
-    emit(state.copyWith(pendingAction: RunAction.restore, error: null));
+    emit(
+      state.copyWith(
+        pendingAction: RunAction.restore,
+        pendingRunId: event.runId,
+        error: null,
+      ),
+    );
     try {
       final RunInfo run = await _repository.restoreCheckpoint(
         event.runId,
         event.checkpointId,
       );
-      _replace(emit, run, clearPendingAction: true, error: null);
+      final bool ownsPending = state.pendingRunId == event.runId;
+      _replace(
+        emit,
+        run,
+        clearPendingAction: ownsPending,
+        error: ownsPending ? null : state.error,
+      );
+      await _onCheckpointsLoad(
+        CheckpointsLoadRequested(runId: event.runId),
+        emit,
+      );
     } on RunNotAllowedError {
+      if (state.pendingRunId != event.runId) return;
       emit(
-        state.copyWith(pendingAction: null, error: 'not allowed in this state'),
+        state.copyWith(
+          pendingAction: null,
+          pendingRunId: null,
+          error: 'not allowed in this state',
+        ),
+      );
+      await _refetch(emit);
+    } on RunNotFoundError catch (error) {
+      if (state.pendingRunId != event.runId) return;
+      emit(
+        state.copyWith(
+          pendingAction: null,
+          pendingRunId: null,
+          error: error.message,
+        ),
       );
       await _refetch(emit);
     } on RunActionError catch (error) {
-      emit(state.copyWith(pendingAction: null, error: error.message));
-    } on Object catch (error) {
-      emit(state.copyWith(pendingAction: null, error: '$error'));
+      if (state.pendingRunId != event.runId) return;
+      emit(
+        state.copyWith(
+          pendingAction: null,
+          pendingRunId: null,
+          error: error.message,
+        ),
+      );
+    } on Object {
+      if (state.pendingRunId != event.runId) return;
+      emit(
+        state.copyWith(
+          pendingAction: null,
+          pendingRunId: null,
+          error: _fallbackError,
+        ),
+      );
     }
   }
 
@@ -410,11 +517,25 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
       if (selected != null) {
         try {
           selected = await _repository.getRun(selected.id);
+        } on RunNotFoundError {
+          selected = null;
         } on Object {
           // Keep the stale detail rather than hide the conflict message.
         }
       }
-      emit(state.copyWith(runs: runs, selected: selected));
+      emit(
+        state.copyWith(
+          runs: runs,
+          selected: selected,
+          checkpoints: selected == null
+              ? const <CheckpointInfo>[]
+              : state.checkpoints,
+          checkpointsLoading: selected == null
+              ? false
+              : state.checkpointsLoading,
+          checkpointsError: selected == null ? null : state.checkpointsError,
+        ),
+      );
     } on Object {
       // The conflict message is already emitted; a failed refetch must not hide
       // it.
@@ -431,9 +552,9 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
                     RunInfo(
                       id: event.runId,
                       profile: event.profile,
-                      state: 'running',
+                      state: RunState.running,
                     ))
-                .copyWith(state: 'running');
+                .copyWith(state: RunState.running);
         _replace(emit, run, error: state.error);
       case RunFinishedEvent():
         final RunInfo? existing = _find(event.runId);
@@ -444,7 +565,7 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
           state: event.state,
           result: event.result,
         );
-        final bool failed = event.state == 'failed';
+        final bool failed = event.state == RunState.failed;
         _replace(
           emit,
           run,
@@ -476,6 +597,7 @@ final class RunsBloc extends Bloc<RunsEvent, RunsState> {
         runs: runs,
         selected: state.selected?.id == run.id ? run : state.selected,
         pendingAction: clearPendingAction ? null : state.pendingAction,
+        pendingRunId: clearPendingAction ? null : state.pendingRunId,
         error: error,
       ),
     );

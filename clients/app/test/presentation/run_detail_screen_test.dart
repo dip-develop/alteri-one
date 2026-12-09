@@ -193,4 +193,46 @@ void main() {
 
     expect(repository.restoreCalls, 1);
   });
+
+  testWidgets('cancelling the restore dialog leaves the repository untouched', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRunsRepository repository = _FakeRunsRepository(
+      run: running,
+      checkpoints: <CheckpointInfo>[
+        CheckpointInfo(
+          id: 'cp-1',
+          files: const <CheckpointFileInfo>[
+            CheckpointFileInfo(
+              path: 'lib/a.dart',
+              sha256: 'aa',
+              restorable: true,
+            ),
+          ],
+          transcriptSeq: 2,
+          at: at,
+        ),
+      ],
+    );
+    final AppEventBus bus = AppEventBus();
+    final RunsBloc bloc = RunsBloc(repository, bus);
+    addTearDown(bloc.close);
+    addTearDown(bus.close);
+
+    await pumpDetail(tester, bloc);
+    await selectRun(tester, bloc);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Restore'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(TextButton, 'Cancel'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(repository.restoreCalls, 0);
+  });
 }
