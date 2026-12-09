@@ -3,6 +3,7 @@
 
 import 'package:alteri_one_app/data/app_event_bus.dart';
 import 'package:alteri_one_app/data/runs_repository.dart';
+import 'package:alteri_one_app/domain/checkpoint_info.dart';
 import 'package:alteri_one_app/domain/run_info.dart';
 import 'package:alteri_one_app/presentation/runs/runs_bloc.dart';
 import 'package:alteri_one_app/presentation/runs/runs_view.dart';
@@ -24,6 +25,23 @@ final class _FakeRunsRepository implements RunsRepository {
   @override
   Future<RunInfo> getRun(String id) async =>
       RunInfo(id: id, profile: 'assistant', state: 'running');
+
+  @override
+  Future<RunInfo> pauseRun(String id) => getRun(id);
+
+  @override
+  Future<RunInfo> resumeRun(String id) => getRun(id);
+
+  @override
+  Future<RunInfo> cancelRun(String id) => getRun(id);
+
+  @override
+  Future<List<CheckpointInfo>> getCheckpoints(String runId) async =>
+      <CheckpointInfo>[];
+
+  @override
+  Future<RunInfo> restoreCheckpoint(String runId, String checkpointId) =>
+      getRun(runId);
 }
 
 void main() {
