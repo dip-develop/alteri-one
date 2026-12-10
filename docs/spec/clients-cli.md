@@ -55,6 +55,7 @@ Rules:
 
 - Jaspr with SSR.
 - Design tokens come from `alteri_one_design` (`tokens.yaml` → CSS variables). Colors are changed in one file for both the website and the app.
+- The Flutter half is implemented: `tokens.yaml` compiles to the `AlteriOneTokens` `ThemeExtension`. CSS variables remain for M11.
 - Content is stored in YAML: features, installation, links, FAQ.
 - The website is deployed through its own pipeline, separate from daemon releases.
 - The website does not depend on the core. It uses only `alteri_one_design` and its content.

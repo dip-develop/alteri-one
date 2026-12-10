@@ -30,11 +30,11 @@ Minimum versions as of the date of writing. Check the current version on pub.dev
 | hive_ce | current | `Box` and `LazyBox` |
 | shelf | current | HTTP and HTTPS through `securityContext` [VERIFY signature] |
 | injectable | current | DI in `core` and `app`, environments `dev`, `prod`, `test` |
-| build_runner | current | code generation for schemantic and injectable; ceiling `<2.17.0` due to `injectable_generator` (build 4) |
-| yaml | current | configuration parsing |
+| build_runner | current | code generation for schemantic, injectable, and the design tokens; ceiling `<2.17.0` due to `injectable_generator` (build 4) |
+| yaml | current | configuration parsing and `packages/design/tokens.yaml` |
 | http | current | client in `alteri_one_client` and providers |
 | args | `^2.7.0` | command-line parsing in `runtime/cli` |
-| material_ui | `^1.11.1` | Flutter Material Design library, replacement for the deprecated `package:flutter/material.dart`; only in the client |
+| material_ui | `^1.11.1` | Flutter Material Design library, replacement for the deprecated `package:flutter/material.dart`; in the client and in `packages/design` |
 | cryptography | `^2.9.0` | pure-Dart Ed25519 + SHA-256 for extension signing; used by `packages/extension_signing` (and the `tools/signing` CLI through it) |
 | mcp_dart | `^2.4.4` | MCP client SDK for `alteri_one_ext_mcp` (ADR-0002, spike T16); stdio and Streamable HTTP transports |
 
@@ -187,7 +187,7 @@ Generated files (`*.g.dart`, `*.schemantic.dart`, `*.config.dart`) are never edi
 | `packages/sdk` | contracts, meta | core, client, provider_api, genkit |
 | `packages/client` | contracts, http | core, Flutter |
 | `packages/prompts` | dotprompt | core, Flutter |
-| `packages/design` | yaml and codegen dependencies | everything else |
+| `packages/design` | yaml, build (codegen), material_ui | everything else |
 | `packages/testkit` | provider_api, contracts, test | core |
 | `providers/*` | provider_api, http | core, sdk, genkit, schemantic |
 | `extensions/*` | sdk, contracts, and their own dependencies | core, client, provider_api, genkit, bin |

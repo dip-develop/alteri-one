@@ -1,7 +1,7 @@
 name: alteri_one_design
 description: >-
   Design tokens for AlteriOne: tokens.yaml compiled to Flutter ThemeExtensions and CSS variables.
-version: 0.1.0
+version: 0.2.0
 homepage: https://alteri.one
 repository: https://github.com/dip-develop/alteri-one
 issue_tracker: https://github.com/dip-develop/alteri-one/issues
@@ -15,9 +15,13 @@ topics:
   - css
 resolution: workspace
 dependencies:
+  build: ^4.0.11
+  material_ui: ^1.11.1
   yaml: ^3.1.4
 dev_dependencies:
   flutter:
+    sdk: flutter
+  flutter_test:
     sdk: flutter
   build_runner: ">=2.16.1 <2.17.0"  # 2.17.0 retracted; 2.17.1 needs build 5, injectable_generator needs build 4
   flutter_lints: ^6.0.0

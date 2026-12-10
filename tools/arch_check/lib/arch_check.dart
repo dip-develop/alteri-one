@@ -131,7 +131,10 @@ class ArchChecker {
       case 'prompts':
         return dep == 'dotprompt';
       case 'design':
-        return dep == 'yaml' || dep == 'build_runner';
+        return dep == 'yaml' ||
+            dep == 'build' ||
+            dep == 'build_runner' ||
+            dep == 'material_ui';
       case 'testkit':
         return dep == 'test';
       case 'providers':

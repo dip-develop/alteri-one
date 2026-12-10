@@ -3,11 +3,12 @@
 
 /// Design tokens for AlteriOne.
 ///
-/// `tokens.yaml` is compiled to Flutter `ThemeExtension`s and to CSS variables, so
-/// the Flutter client and the website change colors in one file. Clients must take
-/// design tokens from here and must not hard-code colors.
+/// `tokens.yaml` is the single source: the `alteri_one_design` builder compiles
+/// it into [AlteriOneTokens], a Flutter `ThemeExtension`, and M11 adds the CSS
+/// variables for the website. Clients take design tokens from here and must not
+/// hard-code colours.
 ///
 /// Part of the [AlteriOne](https://alteri.one) monorepo.
-/// Status: scaffold only — implementation follows the milestones in
-/// `docs/spec/roadmap.md`.
 library;
+
+export 'src/tokens.g.dart';
