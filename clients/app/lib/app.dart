@@ -11,6 +11,7 @@ import 'presentation/connection/connection_cubit.dart';
 import 'presentation/connection/connection_screen.dart';
 import 'presentation/runs/runs_bloc.dart';
 import 'presentation/runs/runs_view.dart';
+import 'presentation/theme/app_theme.dart';
 
 /// The AlteriOne client shell.
 final class AlteriOneApp extends StatelessWidget {
@@ -26,7 +27,7 @@ final class AlteriOneApp extends StatelessWidget {
       ],
       child: MaterialApp(
         title: 'AlteriOne',
-        theme: ThemeData.dark(),
+        theme: buildAppTheme(),
         home: const AppShell(),
       ),
     );

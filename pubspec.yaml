@@ -47,12 +47,14 @@ melos:
         dirExists: test
         ignore:
           - alteri_one_app
+          - alteri_one_design
     test_app:
       exec:
         command: flutter test
       packageFilters:
         scope:
           - alteri_one_app
+          - alteri_one_design
     ci:
       dependsOn:
         - format

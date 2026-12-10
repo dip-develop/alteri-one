@@ -1,13 +1,16 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
-/// Design tokens for AlteriOne.
+/// The Flutter half of the AlteriOne design tokens.
 ///
-/// `tokens.yaml` is compiled to Flutter `ThemeExtension`s and to CSS variables, so
-/// the Flutter client and the website change colors in one file. Clients must take
-/// design tokens from here and must not hard-code colors.
+/// Exports [AlteriOneTokens], the `ThemeExtension` generated from
+/// `tokens.yaml`. Flutter clients must take design tokens from here and must
+/// not hard-code colours.
+///
+/// Pure-Dart consumers (the website and the M11 CSS generator) use
+/// `package:alteri_one_design/tokens.dart`, which avoids Flutter `dart:ui`.
 ///
 /// Part of the [AlteriOne](https://alteri.one) monorepo.
-/// Status: scaffold only — implementation follows the milestones in
-/// `docs/spec/roadmap.md`.
 library;
+
+export 'src/tokens.g.dart';

@@ -1,11 +1,11 @@
 # alteri_one_design
 
-> Design tokens for AlteriOne: Flutter `ThemeExtension`s and CSS variables.
+> Design tokens for AlteriOne: one YAML source for the Flutter theme extension and, from M11, the website's CSS variables.
 
 A public library published to pub.dev as part of AlteriOne.
 
-**Status: pre-alpha.** Scaffold only; no functional implementation yet. APIs
-are not stable yet; see
+**Status: pre-alpha.** The tokens and the generated `ThemeExtension` exist;
+CSS variables for the website are M11. APIs are not stable yet; see
 [`docs/spec/roadmap.md`](https://github.com/dip-develop/alteri-one/blob/main/docs/spec/roadmap.md).
 
 ## About AlteriOne

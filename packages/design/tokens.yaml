@@ -1,0 +1,39 @@
+# Design tokens for AlteriOne.
+#
+# The single source for the Flutter theme (`alteri_one_design` generates
+# `lib/src/tokens.g.dart`) and, from M11, the CSS variables of alteri.one.
+# Keys are role names, never brand colour names.
+colors:
+  background: "#0F1115"
+  surface: "#171A21"
+  surfaceAlt: "#1F242D"
+  textPrimary: "#E6E9EF"
+  textSecondary: "#9AA4B2"
+  accent: "#5B8CFF"
+  danger: "#E5484D"
+  success: "#30A46C"
+  warning: "#F5A524"
+  border: "#2A303A"
+
+spacing:
+  xs: 4
+  sm: 8
+  md: 16
+  lg: 24
+  xl: 32
+
+radii:
+  sm: 4
+  md: 8
+  lg: 16
+
+typography:
+  sizes:
+    caption: 12
+    body: 14
+    title: 20
+    heading: 28
+  weights:
+    regular: 400
+    medium: 500
+    bold: 700

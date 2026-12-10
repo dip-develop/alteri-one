@@ -1,0 +1,23 @@
+# Code generation for `alteri_one_design`.
+#
+# The builder compiles `tokens.yaml` into `lib/src/tokens.g.dart`; the generated
+# file is committed and `tools/codegen_check` regenerates it to prove it is
+# current.
+targets:
+  $default:
+    sources:
+      - $package$
+      - tokens.yaml
+      - lib/**
+    builders:
+      alteri_one_design:tokens:
+        enabled: true
+        generate_for:
+          - tokens.yaml
+builders:
+  tokens:
+    import: "package:alteri_one_design/src/tokens_generator.dart"
+    builder_factories: ["tokensBuilder"]
+    build_extensions: {"^tokens.yaml": ["lib/src/tokens.g.dart"]}
+    auto_apply: none
+    build_to: source
