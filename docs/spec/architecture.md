@@ -154,12 +154,14 @@ melos:
         dirExists: test
         ignore:
           - alteri_one_app
+          - alteri_one_design
     test_app:
       exec:
         command: flutter test
       packageFilters:
         scope:
           - alteri_one_app
+          - alteri_one_design
     ci:
       dependsOn:
         - format
@@ -201,3 +203,5 @@ Generated files (`*.g.dart`, `*.schemantic.dart`, `*.config.dart`) are never edi
 | `tools/signing` | contracts, alteri_one_extension_signing, yaml | must not become a runtime dependency of the shipped product |
 
 The rules for `extensions/*` apply in both loading modes (section 11.6). `tools/arch_check` verifies the dependency rules from each `pubspec.yaml`. The e2e suite builds the reference extension in both modes and compares behavior.
+
+`packages/design` has two entry points: `alteri_one_design.dart` for Flutter (`AlteriOneTokens`, imports `dart:ui`) and `tokens.dart` for pure-Dart consumers (`TokenSpec` and the renderer). `clients/site` and the M11 CSS generator import only `tokens.dart`; the Flutter entry point stays for `clients/app`.

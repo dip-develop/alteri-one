@@ -325,6 +325,7 @@ String renderTokensSource(TokenSpec spec) {
       '  AlteriOneTokens lerp(covariant AlteriOneTokens? other, double t) {',
     )
     ..writeln('    if (other == null) return this;')
+    ..writeln('    t = t.clamp(0.0, 1.0).toDouble();')
     ..writeln('    return AlteriOneTokens(');
   for (final MapEntry<String, String> entry in _inlineLerpExpressions(
     spec,
@@ -348,6 +349,27 @@ String renderTokensSource(TokenSpec spec) {
   out
     ..writeln('    );')
     ..writeln('  }')
+    ..writeln()
+    ..writeln('  @override')
+    ..writeln('  bool operator ==(Object other) {')
+    ..writeln('    if (other is! AlteriOneTokens) return false;');
+  final List<String> fields = _allFields(spec);
+  for (int index = 0; index < fields.length; index++) {
+    final String prefix = index == 0 ? '    return ' : '        ';
+    final String suffix = index == fields.length - 1 ? ';' : ' &&';
+    final String field = fields[index];
+    out.writeln('$prefix$field == other.$field$suffix');
+  }
+  out
+    ..writeln('  }')
+    ..writeln()
+    ..writeln('  @override')
+    ..writeln('  int get hashCode => Object.hashAll(<Object?>[');
+  for (final String field in fields) {
+    out.writeln('    $field,');
+  }
+  out
+    ..writeln('  ]);')
     ..writeln('}')
     ..writeln()
     ..writeln(

@@ -9,7 +9,10 @@ All notable changes are documented here. The format follows
 - Add `tokens.yaml` as the single source for colour roles, the spacing scale,
   corner radii, and typography sizes and weights.
 - Add `AlteriOneTokens`, an immutable `ThemeExtension` generated from
-  `tokens.yaml` by a `build_runner` builder, with `copyWith` and `lerp`.
+  `tokens.yaml` by a `build_runner` builder, with `copyWith`, `lerp`, and value
+  equality.
+- Add a pure-Dart entry point, `tokens.dart`, with `TokenSpec` and the renderer
+  so the website can use the tokens without Flutter.
 - Depend on `material_ui` (the theme types) and `build` (the builder).
 
 ## 0.1.0

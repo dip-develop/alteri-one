@@ -15,6 +15,13 @@ void main() {
     expect(theme.scaffoldBackgroundColor, AlteriOneTokens.dark.background);
   });
 
+  test('token instances compare by value', () {
+    const AlteriOneTokens tokens = AlteriOneTokens.dark;
+    expect(tokens.copyWith(), tokens);
+    expect(tokens.copyWith().hashCode, tokens.hashCode);
+    expect(tokens, isNot(tokens.copyWith(background: const Color(0xFF000000))));
+  });
+
   test('a caller can supply a different token set', () {
     final AlteriOneTokens tokens = AlteriOneTokens.dark.copyWith(
       accent: const Color(0xFF00FF00),

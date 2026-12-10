@@ -204,6 +204,7 @@ final class AlteriOneTokens extends ThemeExtension<AlteriOneTokens> {
   @override
   AlteriOneTokens lerp(covariant AlteriOneTokens? other, double t) {
     if (other == null) return this;
+    t = t.clamp(0.0, 1.0).toDouble();
     return AlteriOneTokens(
       background: Color.lerp(background, other.background, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
@@ -240,6 +241,65 @@ final class AlteriOneTokens extends ThemeExtension<AlteriOneTokens> {
       fontWeightBold: _lerpFontWeight(fontWeightBold, other.fontWeightBold, t),
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! AlteriOneTokens) return false;
+    return background == other.background &&
+        surface == other.surface &&
+        surfaceAlt == other.surfaceAlt &&
+        textPrimary == other.textPrimary &&
+        textSecondary == other.textSecondary &&
+        accent == other.accent &&
+        danger == other.danger &&
+        success == other.success &&
+        warning == other.warning &&
+        border == other.border &&
+        spacingXs == other.spacingXs &&
+        spacingSm == other.spacingSm &&
+        spacingMd == other.spacingMd &&
+        spacingLg == other.spacingLg &&
+        spacingXl == other.spacingXl &&
+        radiusSm == other.radiusSm &&
+        radiusMd == other.radiusMd &&
+        radiusLg == other.radiusLg &&
+        fontSizeCaption == other.fontSizeCaption &&
+        fontSizeBody == other.fontSizeBody &&
+        fontSizeTitle == other.fontSizeTitle &&
+        fontSizeHeading == other.fontSizeHeading &&
+        fontWeightRegular == other.fontWeightRegular &&
+        fontWeightMedium == other.fontWeightMedium &&
+        fontWeightBold == other.fontWeightBold;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(<Object?>[
+    background,
+    surface,
+    surfaceAlt,
+    textPrimary,
+    textSecondary,
+    accent,
+    danger,
+    success,
+    warning,
+    border,
+    spacingXs,
+    spacingSm,
+    spacingMd,
+    spacingLg,
+    spacingXl,
+    radiusSm,
+    radiusMd,
+    radiusLg,
+    fontSizeCaption,
+    fontSizeBody,
+    fontSizeTitle,
+    fontSizeHeading,
+    fontWeightRegular,
+    fontWeightMedium,
+    fontWeightBold,
+  ]);
 }
 
 double _lerpDouble(double a, double b, double t) => a + (b - a) * t;

@@ -135,6 +135,17 @@ void main() {
     expect(changed.fontSizeBody, tokens.fontSizeBody);
   });
 
+  test('token instances compare by value', () {
+    const AlteriOneTokens tokens = AlteriOneTokens.dark;
+    expect(tokens.copyWith(), tokens);
+    expect(tokens.copyWith().hashCode, tokens.hashCode);
+    expect(tokens, isNot(tokens.copyWith(accent: const Color(0xFF00FF00))));
+    expect(
+      tokens.copyWith(accent: const Color(0xFF00FF00)).hashCode,
+      isNot(tokens.hashCode),
+    );
+  });
+
   test('lerp interpolates and hits both endpoints', () {
     const AlteriOneTokens tokens = AlteriOneTokens.dark;
     final AlteriOneTokens other = tokens.copyWith(
@@ -158,8 +169,11 @@ void main() {
       middle.spacingXs,
       closeTo((tokens.spacingXs + other.spacingXs) / 2, 0.0001),
     );
-    expect(middle.background.toARGB32(), isNot(tokens.background.toARGB32()));
+    expect(middle.background.toARGB32(), 0xFF87888A);
+    expect(middle.fontWeightRegular, const FontWeight(650));
     expect(tokens.lerp(null, 0.5).background, tokens.background);
+    expect(tokens.lerp(other, -1), tokens);
+    expect(tokens.lerp(other, 2), other);
   });
 }
 
