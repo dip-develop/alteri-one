@@ -11,10 +11,12 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 
 import 'package:alteri_one_app/data/app_event_bus.dart' as _i39;
+import 'package:alteri_one_app/data/chat_repository.dart' as _i1062;
 import 'package:alteri_one_app/data/connection_repository.dart' as _i162;
 import 'package:alteri_one_app/data/runs_repository.dart' as _i216;
 import 'package:alteri_one_app/di/app_client_module.dart' as _i290;
 import 'package:alteri_one_app/domain/app_config.dart' as _i686;
+import 'package:alteri_one_app/presentation/chat/chat_bloc.dart' as _i437;
 import 'package:alteri_one_app/presentation/connection/connection_cubit.dart'
     as _i210;
 import 'package:alteri_one_app/presentation/runs/runs_bloc.dart' as _i341;
@@ -43,6 +45,9 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i216.RunsRepository>(
       () => _i216.ApiRunsRepository(gh<_i1042.AlteriOneClient>()),
     );
+    gh.lazySingleton<_i1062.ChatRepository>(
+      () => _i1062.ApiChatRepository(gh<_i1042.AlteriOneClient>()),
+    );
     gh.lazySingleton<_i210.ConnectionCubit>(
       () => _i210.ConnectionCubit(
         gh<_i162.ConnectionRepository>(),
@@ -51,6 +56,9 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i341.RunsBloc>(
       () => _i341.RunsBloc(gh<_i216.RunsRepository>(), gh<_i39.AppEventBus>()),
+    );
+    gh.lazySingleton<_i437.ChatBloc>(
+      () => _i437.ChatBloc(gh<_i1062.ChatRepository>(), gh<_i39.AppEventBus>()),
     );
     return this;
   }
