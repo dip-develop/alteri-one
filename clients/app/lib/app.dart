@@ -7,6 +7,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'di/injection.dart';
+import 'domain/connection_status.dart';
+import 'presentation/chat/chat_bloc.dart';
+import 'presentation/chat/chat_screen.dart';
 import 'presentation/connection/connection_cubit.dart';
 import 'presentation/connection/connection_screen.dart';
 import 'presentation/runs/runs_bloc.dart';
@@ -24,6 +27,7 @@ final class AlteriOneApp extends StatelessWidget {
       providers: [
         BlocProvider<ConnectionCubit>.value(value: getIt<ConnectionCubit>()),
         BlocProvider<RunsBloc>.value(value: getIt<RunsBloc>()),
+        BlocProvider<ChatBloc>.value(value: getIt<ChatBloc>()),
       ],
       child: MaterialApp(
         title: 'AlteriOne',
@@ -34,10 +38,11 @@ final class AlteriOneApp extends StatelessWidget {
   }
 }
 
-/// The desktop layout: the connection pane beside the runs pane.
+/// The desktop layout: a destination rail, the connection pane, and the
+/// selected pane (chat or runs).
 ///
-/// One destination only; chat, approvals, diagnostics, and memory arrive in
-/// later batches, so there is no `NavigationRail` yet.
+/// Approvals, diagnostics, and memory arrive in later batches and join the
+/// same rail.
 final class AppShell extends StatefulWidget {
   /// Creates the shell body.
   const new({super.key});
@@ -47,6 +52,8 @@ final class AppShell extends StatefulWidget {
 }
 
 final class _AppShellState extends State<AppShell> {
+  int _destination = 0;
+
   @override
   void initState() {
     super.initState();
@@ -56,13 +63,52 @@ final class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Row(
-        children: <Widget>[
-          Expanded(child: ConnectionScreen()),
-          VerticalDivider(width: 1),
-          Expanded(child: RunsView()),
-        ],
+    return BlocListener<ConnectionCubit, ConnectionSnapshot>(
+      // Only a reconnect this cubit observes reaches here; the client's own
+      // reconnect is invisible, and the replayed `run.finished` covers it
+      // (docs/spec/api.md, section 16.4).
+      listenWhen: (previous, current) =>
+          previous.status != ConnectionStatus.connected &&
+          current.status == ConnectionStatus.connected,
+      listener: (context, state) =>
+          context.read<ChatBloc>().add(const ChatReconnected()),
+      child: Scaffold(
+        body: Row(
+          children: <Widget>[
+            NavigationRail(
+              selectedIndex: _destination,
+              onDestinationSelected: (int index) =>
+                  setState(() => _destination = index),
+              labelType: NavigationRailLabelType.all,
+              destinations: const <NavigationRailDestination>[
+                NavigationRailDestination(
+                  icon: Icon(Icons.chat_bubble_outline),
+                  selectedIcon: Icon(Icons.chat_bubble),
+                  label: Text('Chat'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.list_alt_outlined),
+                  selectedIcon: Icon(Icons.list_alt),
+                  label: Text('Runs'),
+                ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: Row(
+                children: <Widget>[
+                  const Expanded(child: ConnectionScreen()),
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    child: _destination == 0
+                        ? const ChatScreen()
+                        : const RunsView(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

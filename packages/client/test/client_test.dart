@@ -119,6 +119,42 @@ void main() {
       await api.createRun(profile: 'chat', input: 'hi');
     });
 
+    test('createRun sends mode only when it is provided', () async {
+      final List<Map<String, Object?>> bodies = <Map<String, Object?>>[];
+      final MockClient client = MockClient((http.Request request) async {
+        bodies.add(jsonDecode(request.body) as Map<String, Object?>);
+        return _json({'run_id': 'run-1'});
+      });
+      final AlteriOneClient api = AlteriOneClient(
+        baseUrl: base,
+        httpClient: client,
+      );
+
+      await api.createRun(profile: 'chat', input: 'hi', mode: 'chat');
+      await api.createRun(profile: 'chat', input: 'hi');
+
+      expect(bodies.first['mode'], 'chat');
+      expect(bodies.last.containsKey('mode'), isFalse);
+    });
+
+    test(
+      'createRun rejects an unknown mode without calling the daemon',
+      () async {
+        final AlteriOneClient api = AlteriOneClient(
+          baseUrl: base,
+          httpClient: MockClient(
+            (http.Request request) async =>
+                fail('an unknown mode must not reach the daemon'),
+          ),
+        );
+
+        await expectLater(
+          api.createRun(profile: 'chat', input: 'hi', mode: 'workflow'),
+          throwsA(isA<ArgumentError>()),
+        );
+      },
+    );
+
     test('listRuns sends state and limit and parses the list', () async {
       final MockClient client = MockClient((http.Request request) async {
         expect(request.method, 'GET');
@@ -174,6 +210,97 @@ void main() {
 
       expect(run.result, 'done');
       expect(run.sessionId, 's1');
+    });
+
+    test('getTranscript decodes entries with tool calls and results', () async {
+      final AlteriOneClient api = AlteriOneClient(
+        baseUrl: base,
+        httpClient: MockClient((http.Request request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/v1/runs/r1/transcript');
+          return _json({
+            'run_id': 'r1',
+            'entries': [
+              {
+                'seq': 1,
+                'role': 'user',
+                'text': 'read the file',
+                'tool_calls': <Object?>[],
+                'tool_results': <Object?>[],
+                'taints': <String>[],
+                'at': '2026-11-25T10:00:00.000Z',
+              },
+              {
+                'seq': 2,
+                'role': 'assistant',
+                'text': '',
+                'tool_calls': [
+                  {
+                    'id': 'call-1',
+                    'name': 'read_file',
+                    'input': {'path': 'lib/a.dart'},
+                    'malformed': false,
+                    'reason': null,
+                  },
+                ],
+                'tool_results': <Object?>[],
+                'taints': <String>['untrusted.web'],
+                'at': '2026-11-25T10:00:01.000Z',
+              },
+              {
+                'seq': 3,
+                'role': 'tool',
+                'text': '',
+                'tool_calls': <Object?>[],
+                'tool_results': [
+                  {
+                    'call_id': 'call-1',
+                    'value': {'content': 'void main() {}'},
+                    'error': null,
+                  },
+                ],
+                'taints': <String>[],
+                'at': '2026-11-25T10:00:02.000Z',
+              },
+            ],
+          });
+        }),
+      );
+
+      final TranscriptView transcript = await api.getTranscript('r1');
+
+      expect(transcript.runId, 'r1');
+      expect(transcript.entries, hasLength(3));
+      expect(transcript.entries[1].role, 'assistant');
+      expect(transcript.entries[1].taints, ['untrusted.web']);
+      final ToolCallView call = transcript.entries[1].toolCalls.single;
+      expect(call.id, 'call-1');
+      expect(call.name, 'read_file');
+      expect(call.input, {'path': 'lib/a.dart'});
+      expect(call.malformed, isFalse);
+      expect(call.reason, isNull);
+      final ToolResultView result = transcript.entries[2].toolResults.single;
+      expect(result.callId, 'call-1');
+      expect(result.value, {'content': 'void main() {}'});
+      expect(result.error, isNull);
+    });
+
+    test('getTranscript surfaces a 403 as ApiException(403)', () async {
+      final AlteriOneClient api = AlteriOneClient(
+        baseUrl: base,
+        httpClient: MockClient(
+          (http.Request request) async => _text('forbidden', status: 403),
+        ),
+      );
+
+      await expectLater(
+        api.getTranscript('r1'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 403)
+              .having((e) => e.code, 'code', 'forbidden'),
+        ),
+      );
     });
 
     test('cancel/pause/resume post to the action path', () async {

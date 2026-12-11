@@ -52,6 +52,8 @@ final class AlteriOneClient {
   final http.Client _httpClient;
   final bool _ownsClient;
 
+  static const Set<String> _runModes = <String>{'chat', 'task', 'resident'};
+
   /// The daemon base URL this client talks to.
   Uri get baseUrl => _baseUrl;
 
@@ -90,11 +92,24 @@ final class AlteriOneClient {
 
   /// Creates a run with [profile] and [input] via `POST /v1/runs` and returns
   /// the new run id (`run_id`).
+  ///
+  /// [mode] selects the run mode (`chat`, `task`, or `resident`); it is sent
+  /// only when non-null and any other value is rejected locally with an
+  /// [ArgumentError], so a typo never reaches the daemon
+  /// (docs/spec/api.md, section 16.3).
   Future<String> createRun({
     required String profile,
     required String input,
     String? sessionId,
+    String? mode,
   }) async {
+    if (mode != null && !_runModes.contains(mode)) {
+      throw ArgumentError.value(
+        mode,
+        'mode',
+        'must be one of ${_runModes.join(', ')}',
+      );
+    }
     final http.Response response = await _exec(
       _request(
         'POST',
@@ -103,6 +118,7 @@ final class AlteriOneClient {
           'profile': profile,
           'input': input,
           'session_id': sessionId,
+          'mode': ?mode,
         },
       ),
     );
@@ -158,6 +174,16 @@ final class AlteriOneClient {
       ),
     );
     return RunView.fromJson(_object(response));
+  }
+
+  /// Returns the transcript of run [id] via `GET /v1/runs/{id}/transcript`
+  /// (scope `read.io`; docs/spec/api.md, section 16.3). A token without that
+  /// scope surfaces as an [ApiException] with status 403.
+  Future<TranscriptView> getTranscript(String id) async {
+    final http.Response response = await _exec(
+      _request('GET', 'runs/$id/transcript'),
+    );
+    return TranscriptView.fromJson(_object(response));
   }
 
   /// Lists the approvals still waiting for a decision via

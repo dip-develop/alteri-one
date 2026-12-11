@@ -33,11 +33,21 @@ final client = AlteriOneClient(
 );
 final info = await client.getInfo();
 client.verifyVersion(info);
-final runId = await client.createRun(profile: 'chat', input: 'hello');
+final runId = await client.createRun(
+  profile: 'chat',
+  input: 'hello',
+  mode: 'chat',
+);
+final transcript = await client.getTranscript(runId); // scope read.io
 await for (final event in client.events(since: 0)) {
   // event is an AgentEvent; unknown types arrive as UnknownEvent.
 }
 ```
+
+`mode` is one of `chat`, `task`, or `resident`, and is sent only when it is
+given; an unknown value is rejected locally. `getTranscript` returns the
+entries, the assistant tool calls, and the tool results, so the chat view can
+restore a conversation after a reconnect.
 
 The API is still pre-alpha; see
 [`docs/spec/roadmap.md`](https://github.com/dip-develop/alteri-one/blob/main/docs/spec/roadmap.md).

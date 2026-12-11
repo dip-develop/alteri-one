@@ -8,7 +8,8 @@
 /// (`runtime/core/lib/src/infrastructure/server/routes.dart`):
 /// `RunView{id,profile,state,session_id,result,created_at,steps}`,
 /// `ApprovalRequestView{id,run_id,tool,deadline}`,
-/// `ApprovalDecisionView{id,approved}`, and `ExtensionView{id,state}`.
+/// `ApprovalDecisionView{id,approved}`, `TranscriptView{run_id,entries}`,
+/// and `ExtensionView{id,state}`.
 ///
 /// Seam: docs/spec/contracts.md (section 10.3) lists `Run`,
 /// `ApprovalRequest`, `ApprovalDecision`, and `ExtensionManifest` as planned
@@ -244,6 +245,200 @@ final class CheckpointView {
     'files': files.map((f) => f.toJson()).toList(),
     'transcript_seq': transcriptSeq,
     'at': at.toIso8601String(),
+  };
+}
+
+/// A tool call attached to an assistant transcript entry
+/// (docs/spec/api.md, section 16.3).
+///
+/// Interim wire model; see the library documentation for the seam to the
+/// schemantic contracts. [input] is the decoded JSON arguments the model sent;
+/// [malformed] marks a call whose arguments did not parse, in which case
+/// [reason] explains why.
+final class ToolCallView {
+  /// Creates a tool call view.
+  const new({
+    required this.id,
+    required this.name,
+    required this.input,
+    required this.malformed,
+    this.reason,
+  });
+
+  /// The call identifier the matching tool result refers to.
+  final String id;
+
+  /// The tool name.
+  final String name;
+
+  /// The decoded JSON arguments, or `null` when none were sent.
+  final Object? input;
+
+  /// Whether the arguments failed to parse.
+  final bool malformed;
+
+  /// Why the arguments are malformed, when [malformed] is `true`.
+  final String? reason;
+
+  /// Decodes a tool call from its JSON object.
+  factory fromJson(Map<String, Object?> json) => ToolCallView(
+    id: json['id']! as String,
+    name: json['name']! as String,
+    input: json['input'],
+    malformed: json['malformed']! as bool,
+    reason: json['reason'] as String?,
+  );
+
+  /// Encodes the view; mirrors [ToolCallView.fromJson].
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'input': input,
+    'malformed': malformed,
+    'reason': reason,
+  };
+}
+
+/// A tool result attached to a `tool` transcript entry
+/// (docs/spec/api.md, section 16.3).
+///
+/// Interim wire model; see the library documentation for the seam to the
+/// schemantic contracts. [value] is the decoded JSON result and [error] is the
+/// error code when the call failed.
+final class ToolResultView {
+  /// Creates a tool result view.
+  const new({required this.callId, required this.value, this.error});
+
+  /// The tool call this result answers.
+  final String callId;
+
+  /// The decoded JSON result, or `null` when the call failed.
+  final Object? value;
+
+  /// The error code when the call failed, else `null`.
+  final String? error;
+
+  /// Decodes a tool result from its JSON object.
+  factory fromJson(Map<String, Object?> json) => ToolResultView(
+    callId: json['call_id']! as String,
+    value: json['value'],
+    error: json['error'] as String?,
+  );
+
+  /// Encodes the view; mirrors [ToolResultView.fromJson].
+  Map<String, Object?> toJson() => {
+    'call_id': callId,
+    'value': value,
+    'error': error,
+  };
+}
+
+/// One entry of a run's transcript as `GET /v1/runs/{id}/transcript` reports it
+/// (docs/spec/api.md, section 16.3; docs/spec/storage.md, section 15.6).
+///
+/// Interim wire model; see the library documentation for the seam to the
+/// schemantic contracts. [role] is the message role name (`system`, `user`,
+/// `assistant`, or `tool`).
+final class TranscriptEntryView {
+  /// Creates a transcript entry view.
+  const new({
+    required this.seq,
+    required this.role,
+    required this.text,
+    required this.at,
+    this.toolCalls = const <ToolCallView>[],
+    this.toolResults = const <ToolResultView>[],
+    this.taints = const <String>[],
+  });
+
+  /// The entry's position in the run.
+  final int seq;
+
+  /// The message role name.
+  final String role;
+
+  /// The message text.
+  final String text;
+
+  /// When the entry was recorded.
+  final DateTime at;
+
+  /// The tool calls attached to an assistant message.
+  final List<ToolCallView> toolCalls;
+
+  /// The tool results attached to a `tool` message.
+  final List<ToolResultView> toolResults;
+
+  /// The untrusted-source labels active when the entry was appended.
+  final List<String> taints;
+
+  /// Decodes a transcript entry from its JSON object.
+  factory fromJson(Map<String, Object?> json) => TranscriptEntryView(
+    seq: (json['seq'] as num?)?.toInt() ?? 0,
+    role: json['role']! as String,
+    text: json['text']! as String,
+    at: DateTime.parse(json['at']! as String),
+    toolCalls:
+        (json['tool_calls'] as List?)
+            ?.map(
+              (Object? item) =>
+                  ToolCallView.fromJson(item! as Map<String, Object?>),
+            )
+            .toList() ??
+        const <ToolCallView>[],
+    toolResults:
+        (json['tool_results'] as List?)
+            ?.map(
+              (Object? item) =>
+                  ToolResultView.fromJson(item! as Map<String, Object?>),
+            )
+            .toList() ??
+        const <ToolResultView>[],
+    taints: (json['taints'] as List?)?.cast<String>() ?? const <String>[],
+  );
+
+  /// Encodes the view; mirrors [TranscriptEntryView.fromJson].
+  Map<String, Object?> toJson() => {
+    'seq': seq,
+    'role': role,
+    'text': text,
+    'tool_calls': toolCalls.map((call) => call.toJson()).toList(),
+    'tool_results': toolResults.map((result) => result.toJson()).toList(),
+    'taints': taints,
+    'at': at.toIso8601String(),
+  };
+}
+
+/// A run's transcript as `GET /v1/runs/{id}/transcript` reports it
+/// (docs/spec/api.md, section 16.3).
+///
+/// Interim wire model; see the library documentation for the seam to the
+/// schemantic contracts. [entries] are in `seq` order.
+final class TranscriptView {
+  /// Creates a transcript view.
+  const new({required this.runId, required this.entries});
+
+  /// The run the transcript belongs to.
+  final String runId;
+
+  /// The transcript entries, in `seq` order.
+  final List<TranscriptEntryView> entries;
+
+  /// Decodes a transcript from its JSON object.
+  factory fromJson(Map<String, Object?> json) => TranscriptView(
+    runId: json['run_id']! as String,
+    entries: (json['entries']! as List)
+        .map(
+          (Object? item) =>
+              TranscriptEntryView.fromJson(item! as Map<String, Object?>),
+        )
+        .toList(),
+  );
+
+  /// Encodes the view; mirrors [TranscriptView.fromJson].
+  Map<String, Object?> toJson() => {
+    'run_id': runId,
+    'entries': entries.map((entry) => entry.toJson()).toList(),
   };
 }
 

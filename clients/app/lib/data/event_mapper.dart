@@ -49,6 +49,9 @@ final class AgentEventMapper {
           granted: granted,
         ),
       ServerShutdown() => ServerShutdownEvent(at: event.at),
+      // `run.delta` is ephemeral and the daemon does not publish it today; the
+      // transcript snapshot is the conversation, so it maps to nothing.
+      RunDelta() => null,
       _ => null,
     };
   }
