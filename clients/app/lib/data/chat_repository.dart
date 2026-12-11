@@ -55,9 +55,11 @@ final class ApiChatRepository implements ChatRepository {
   static ChatMessage _mapEntry(TranscriptEntryView entry) => ChatMessage(
     role: _role(entry.role),
     text: entry.text,
+    seq: entry.seq,
     at: entry.at,
     toolCalls: entry.toolCalls.map(_mapCall).toList(),
     toolResults: entry.toolResults.map(_mapResult).toList(),
+    taints: entry.taints,
   );
 
   static ChatToolCall _mapCall(ToolCallView view) => ChatToolCall(

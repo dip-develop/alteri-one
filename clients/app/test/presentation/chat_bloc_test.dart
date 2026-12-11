@@ -1,6 +1,8 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:async';
+
 import 'package:alteri_one_app/data/app_event_bus.dart';
 import 'package:alteri_one_app/data/chat_repository.dart';
 import 'package:alteri_one_app/data/event_mapper.dart';
@@ -25,6 +27,8 @@ void main() {
   const ChatMessage assistantMessage = ChatMessage(
     role: ChatRole.assistant,
     text: 'hi there',
+    seq: 2,
+    taints: <String>['untrusted.web'],
   );
   const ChatState following = ChatState(
     messages: <ChatMessage>[userMessage],
@@ -41,16 +45,17 @@ void main() {
 
   tearDown(() => bus.close());
 
+  void stubCreate(String runId) => when(
+    () => repository.createRun(
+      profile: any(named: 'profile'),
+      input: any(named: 'input'),
+    ),
+  ).thenAnswer((_) async => runId);
+
   blocTest<ChatBloc, ChatState>(
-    'submitting a message creates a chat run, follows it, and loads its '
-    'transcript',
+    'submitting shows the message, creates the run, and loads the transcript',
     build: () {
-      when(
-        () => repository.createRun(
-          profile: any(named: 'profile'),
-          input: any(named: 'input'),
-        ),
-      ).thenAnswer((_) async => 'run-1');
+      stubCreate('run-1');
       when(() => repository.getTranscript('run-1'))
           .thenAnswer((_) async => <ChatMessage>[assistantMessage]);
       return ChatBloc(repository, bus);
@@ -58,19 +63,25 @@ void main() {
     act: (ChatBloc bloc) =>
         bloc.add(const ChatSubmitted(profile: 'assistant', input: 'hello')),
     expect: () => <Matcher>[
-      isA<ChatState>().having((s) => s.sending, 'sending', isTrue),
       isA<ChatState>()
-          .having((s) => s.sending, 'sending', isFalse)
-          .having((s) => s.followedRunId, 'followedRunId', 'run-1')
+          .having((s) => s.sending, 'sending', isTrue)
+          .having((s) => s.followedRunId, 'followedRunId', isNull)
           .having((s) => s.messages, 'messages', hasLength(1))
           .having((s) => s.messages.single.role, 'role', ChatRole.user)
           .having((s) => s.messages.single.text, 'text', 'hello'),
+      isA<ChatState>()
+          .having((s) => s.sending, 'sending', isFalse)
+          .having((s) => s.followedRunId, 'followedRunId', 'run-1'),
       isA<ChatState>().having((s) => s.loadingTranscript, 'loading', isTrue),
       isA<ChatState>()
           .having((s) => s.loadingTranscript, 'loading', isFalse)
           .having((s) => s.messages, 'messages', hasLength(2))
           .having((s) => s.messages.first.text, 'first text', 'hello')
-          .having((s) => s.messages.last.role, 'last role', ChatRole.assistant),
+          .having((s) => s.messages.last.role, 'last role', ChatRole.assistant)
+          .having((s) => s.messages.last.seq, 'last seq', 2)
+          .having((s) => s.messages.last.taints, 'taints', <String>[
+            'untrusted.web',
+          ]),
     ],
     verify: (_) {
       verify(() => repository.createRun(profile: 'assistant', input: 'hello'))
@@ -82,12 +93,7 @@ void main() {
   blocTest<ChatBloc, ChatState>(
     'a new submit replaces the conversation with the new run',
     build: () {
-      when(
-        () => repository.createRun(
-          profile: any(named: 'profile'),
-          input: any(named: 'input'),
-        ),
-      ).thenAnswer((_) async => 'run-2');
+      stubCreate('run-2');
       when(() => repository.getTranscript('run-2'))
           .thenAnswer((_) async => <ChatMessage>[assistantMessage]);
       return ChatBloc(repository, bus);
@@ -96,11 +102,12 @@ void main() {
     act: (ChatBloc bloc) =>
         bloc.add(const ChatSubmitted(profile: 'assistant', input: 'again')),
     expect: () => <Matcher>[
-      isA<ChatState>().having((s) => s.sending, 'sending', isTrue),
       isA<ChatState>()
-          .having((s) => s.followedRunId, 'followedRunId', 'run-2')
+          .having((s) => s.sending, 'sending', isTrue)
+          .having((s) => s.followedRunId, 'followedRunId', isNull)
           .having((s) => s.messages, 'messages', hasLength(1))
           .having((s) => s.messages.single.text, 'text', 'again'),
+      isA<ChatState>().having((s) => s.followedRunId, 'followedRunId', 'run-2'),
       isA<ChatState>().having((s) => s.loadingTranscript, 'loading', isTrue),
       isA<ChatState>()
           .having((s) => s.followedRunId, 'followedRunId', 'run-2')
@@ -111,7 +118,7 @@ void main() {
   );
 
   blocTest<ChatBloc, ChatState>(
-    'a 401 on submit becomes an unauthorized state',
+    'a 401 on submit becomes an unauthorized state and keeps the message',
     build: () {
       when(
         () => repository.createRun(
@@ -129,7 +136,9 @@ void main() {
           .having((s) => s.sending, 'sending', isFalse)
           .having((s) => s.unauthorized, 'unauthorized', isTrue)
           .having((s) => s.followedRunId, 'followedRunId', isNull)
-          .having((s) => s.error, 'error', contains('unauthorized')),
+          .having((s) => s.error, 'error', contains('unauthorized'))
+          .having((s) => s.messages, 'messages', hasLength(1))
+          .having((s) => s.messages.single.text, 'message', 'hello'),
     ],
     verify: (_) {
       verifyNever(() => repository.getTranscript(any()));
@@ -159,8 +168,12 @@ void main() {
   );
 
   blocTest<ChatBloc, ChatState>(
-    'a RunFinished event appends the assistant reply',
-    build: () => ChatBloc(repository, bus),
+    'a finished run reloads the transcript with the tool turns and the reply',
+    build: () {
+      when(() => repository.getTranscript('run-1'))
+          .thenAnswer((_) async => <ChatMessage>[assistantMessage]);
+      return ChatBloc(repository, bus);
+    },
     seed: () => following,
     act: (ChatBloc bloc) async {
       bus.add(
@@ -174,11 +187,47 @@ void main() {
       await pumpEventQueue();
     },
     expect: () => <Matcher>[
+      isA<ChatState>().having((s) => s.loadingTranscript, 'loading', isTrue),
+      isA<ChatState>()
+          .having((s) => s.loadingTranscript, 'loading', isFalse)
+          .having((s) => s.messages, 'messages', hasLength(2))
+          .having((s) => s.messages.last.role, 'last role', ChatRole.assistant)
+          .having((s) => s.messages.last.text, 'last text', 'hi there')
+          .having((s) => s.messages.last.seq, 'last seq', 2)
+          .having((s) => s.error, 'error', isNull),
+    ],
+    verify: (_) {
+      verify(() => repository.getTranscript('run-1')).called(1);
+    },
+  );
+
+  blocTest<ChatBloc, ChatState>(
+    'a finished run appends the reply when the transcript load fails',
+    build: () {
+      when(() => repository.getTranscript('run-1'))
+          .thenThrow(const ChatFailure('boom'));
+      return ChatBloc(repository, bus);
+    },
+    seed: () => following,
+    act: (ChatBloc bloc) async {
+      bus.add(
+        RunFinishedEvent(
+          at: at,
+          runId: 'run-1',
+          state: 'completed',
+          result: 'hi there',
+        ),
+      );
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      isA<ChatState>().having((s) => s.loadingTranscript, 'loading', isTrue),
+      isA<ChatState>().having((s) => s.error, 'load error', 'boom'),
       isA<ChatState>()
           .having((s) => s.messages, 'messages', hasLength(2))
           .having((s) => s.messages.last.role, 'last role', ChatRole.assistant)
           .having((s) => s.messages.last.text, 'last text', 'hi there')
-          .having((s) => s.error, 'error', isNull),
+          .having((s) => s.messages.last.taints, 'taints', isNull),
     ],
   );
 
@@ -205,16 +254,28 @@ void main() {
   );
 
   blocTest<ChatBloc, ChatState>(
-    'a failed run sets the error',
-    build: () => ChatBloc(repository, bus),
-    seed: () => following,
+    'a failed run reloads first, then sets the error',
+    build: () {
+      when(() => repository.getTranscript('run-1'))
+          .thenAnswer((_) async => <ChatMessage>[]);
+      return ChatBloc(repository, bus);
+    },
+    seed: () => const ChatState(
+      messages: <ChatMessage>[userMessage],
+      followedRunId: 'run-1',
+      error: 'stale failure',
+    ),
     act: (ChatBloc bloc) async {
       bus.add(RunFinishedEvent(at: at, runId: 'run-1', state: 'failed'));
       await pumpEventQueue();
     },
     expect: () => <Matcher>[
+      isA<ChatState>().having((s) => s.loadingTranscript, 'loading', isTrue),
       isA<ChatState>()
-          .having((s) => s.error, 'error', isNotNull)
+          .having((s) => s.loadingTranscript, 'loading', isFalse)
+          .having((s) => s.error, 'error after the load', isNull),
+      isA<ChatState>()
+          .having((s) => s.error, 'error', 'run run-1 ended: failed')
           .having((s) => s.messages, 'messages', hasLength(1)),
     ],
   );
@@ -235,6 +296,177 @@ void main() {
           .having((s) => s.error, 'error', contains('unauthorized')),
     ],
   );
+
+  test(
+    'a run.started before the create response still loads the snapshot',
+    () async {
+      final Completer<String> created = Completer<String>();
+      when(
+        () => repository.createRun(
+          profile: any(named: 'profile'),
+          input: any(named: 'input'),
+        ),
+      ).thenAnswer((_) => created.future);
+      when(() => repository.getTranscript('run-1'))
+          .thenAnswer((_) async => <ChatMessage>[assistantMessage]);
+      final ChatBloc bloc = ChatBloc(repository, bus);
+      addTearDown(bloc.close);
+      // A pending create keeps a handler alive; complete it before the bloc
+      // closes so a failed assertion cannot hang the teardown.
+      addTearDown(() {
+        if (!created.isCompleted) created.complete('run-1');
+      });
+
+      bloc.add(const ChatSubmitted(profile: 'assistant', input: 'hello'));
+      await pumpEventQueue();
+
+      expect(bloc.state.sending, isTrue);
+      expect(bloc.state.messages.map((ChatMessage m) => m.text), <String>[
+        'hello',
+      ]);
+
+      // The event arrives while the response is still in flight, so there is no
+      // followed run yet and the started handler cannot load anything.
+      bus.add(RunStartedEvent(at: at, runId: 'run-1', profile: 'assistant'));
+      await pumpEventQueue();
+      verifyNever(() => repository.getTranscript(any()));
+
+      created.complete('run-1');
+      await pumpEventQueue();
+
+      expect(bloc.state.followedRunId, 'run-1');
+      expect(bloc.state.sending, isFalse);
+      expect(bloc.state.messages.map((ChatMessage m) => m.text), <String>[
+        'hello',
+        'hi there',
+      ]);
+      expect(
+        bloc.state.messages.where((ChatMessage m) => m.role == ChatRole.user),
+        hasLength(1),
+      );
+      verify(() => repository.getTranscript('run-1')).called(1);
+    },
+  );
+
+  test('a replayed run.started and run.finished add the reply once', () async {
+    int loads = 0;
+    stubCreate('run-1');
+    when(() => repository.getTranscript('run-1')).thenAnswer((_) async {
+      loads++;
+      return loads == 1
+          ? const <ChatMessage>[]
+          : <ChatMessage>[assistantMessage];
+    });
+    final ChatBloc bloc = ChatBloc(repository, bus);
+    addTearDown(bloc.close);
+
+    bloc.add(const ChatSubmitted(profile: 'assistant', input: 'hello'));
+    await pumpEventQueue();
+    expect(bloc.state.messages.map((ChatMessage m) => m.text), <String>[
+      'hello',
+    ]);
+
+    // A reconnect replays both lifecycle events; the transcript already holds
+    // the assistant turn, so the result must not be appended a second time.
+    bus.add(RunStartedEvent(at: at, runId: 'run-1', profile: 'assistant'));
+    bus.add(
+      RunFinishedEvent(
+        at: at,
+        runId: 'run-1',
+        state: 'completed',
+        result: 'hi there',
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(bloc.state.messages.map((ChatMessage m) => m.text), <String>[
+      'hello',
+      'hi there',
+    ]);
+    expect(
+      bloc.state.messages.where(
+        (ChatMessage m) => m.role == ChatRole.assistant,
+      ),
+      hasLength(1),
+    );
+  });
+
+  test('a finished run other than the followed one is ignored', () async {
+    stubCreate('run-1');
+    when(() => repository.getTranscript('run-1'))
+        .thenAnswer((_) async => <ChatMessage>[]);
+    final ChatBloc bloc = ChatBloc(repository, bus);
+    addTearDown(bloc.close);
+
+    bloc.add(const ChatSubmitted(profile: 'assistant', input: 'hello'));
+    await pumpEventQueue();
+
+    bus.add(
+      RunFinishedEvent(
+        at: at,
+        runId: 'run-2',
+        state: 'completed',
+        result: 'not mine',
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(bloc.state.messages.map((ChatMessage m) => m.text), <String>[
+      'hello',
+    ]);
+    verifyNever(() => repository.getTranscript('run-2'));
+    verify(() => repository.getTranscript('run-1')).called(1);
+  });
+
+  test('a stale snapshot resolving after the finish cannot drop the reply', () async {
+    final Completer<List<ChatMessage>> stale = Completer<List<ChatMessage>>();
+    int loads = 0;
+    stubCreate('run-1');
+    when(() => repository.getTranscript('run-1')).thenAnswer((_) {
+      loads++;
+      if (loads == 2) return stale.future;
+      return Future<List<ChatMessage>>.value(
+        loads == 1 ? const <ChatMessage>[] : <ChatMessage>[assistantMessage],
+      );
+    });
+    final ChatBloc bloc = ChatBloc(repository, bus);
+    addTearDown(bloc.close);
+    // A pending snapshot keeps a handler alive; complete it before the bloc
+    // closes so a failed assertion cannot hang the teardown.
+    addTearDown(() {
+      if (!stale.isCompleted) stale.complete(const <ChatMessage>[]);
+    });
+
+    bloc.add(const ChatSubmitted(profile: 'assistant', input: 'hello'));
+    await pumpEventQueue();
+
+    // The reconnect load stays pending while the run finishes and reloads.
+    bloc.add(const ChatReconnected());
+    await pumpEventQueue();
+    bus.add(
+      RunFinishedEvent(
+        at: at,
+        runId: 'run-1',
+        state: 'completed',
+        result: 'hi there',
+      ),
+    );
+    await pumpEventQueue();
+    expect(bloc.state.messages.map((ChatMessage m) => m.text), <String>[
+      'hello',
+      'hi there',
+    ]);
+
+    // The older snapshot resolves last; it must not replace the finished view.
+    stale.complete(const <ChatMessage>[]);
+    await pumpEventQueue();
+
+    expect(bloc.state.messages.map((ChatMessage m) => m.text), <String>[
+      'hello',
+      'hi there',
+    ]);
+    expect(bloc.state.loadingTranscript, isFalse);
+  });
 
   test('a run.delta event maps to no chat event and does not fail', () {
     final AgentEventMapper mapper = AgentEventMapper();

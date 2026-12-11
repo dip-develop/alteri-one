@@ -24,7 +24,7 @@ final class ChatState {
   final bool loadingTranscript;
 
   /// The chat run the pane follows for its reply, or `null` before the first
-  /// submit.
+  /// submit and while a submit is in flight.
   final String? followedRunId;
 
   /// A submit or transcript failure, cleared on the next successful request.

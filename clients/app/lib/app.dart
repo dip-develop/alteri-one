@@ -64,8 +64,9 @@ final class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     return BlocListener<ConnectionCubit, ConnectionSnapshot>(
-      // A reconnect replays nothing ephemeral; the chat pane reloads the
-      // followed run's transcript instead (docs/spec/api.md, section 16.4).
+      // Only a reconnect this cubit observes reaches here; the client's own
+      // reconnect is invisible, and the replayed `run.finished` covers it
+      // (docs/spec/api.md, section 16.4).
       listenWhen: (previous, current) =>
           previous.status != ConnectionStatus.connected &&
           current.status == ConnectionStatus.connected,

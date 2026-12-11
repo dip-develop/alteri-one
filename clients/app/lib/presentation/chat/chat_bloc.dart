@@ -46,9 +46,9 @@ final class ChatAppEventReceived extends ChatEvent {
 /// Runs chat through `mode: chat`, follows the started run, and renders its
 /// transcript (docs/spec/clients-cli.md, section 20).
 ///
-/// The snapshot is loaded when the followed run starts and after a reconnect,
-/// so a restored shell continues where it left off. `run.delta` is not
-/// consumed: the daemon does not publish it today.
+/// The snapshot is loaded when the run is created, when it starts, and when it
+/// finishes; the finish load is what brings the tool calls and the results into
+/// the pane. `run.delta` is not consumed: the daemon does not publish it today.
 @lazySingleton
 final class ChatBloc extends Bloc<ChatEvent, ChatState> {
   /// Creates the bloc over [repository] and subscribes to [bus].
@@ -64,6 +64,12 @@ final class ChatBloc extends Bloc<ChatEvent, ChatState> {
   final ChatRepository _repository;
   late final StreamSubscription<AppEvent> _busSubscription;
 
+  /// Bumped by every [_loadTranscript] call. Handlers for different event types
+  /// run concurrently, so a load can be overtaken by a newer one; only the
+  /// newest may apply its snapshot, or a slow reply-less snapshot would land
+  /// after the finished run and drop its reply.
+  int _loadGeneration = 0;
+
   static const String _fallbackError = 'the daemon is unreachable';
   static const Set<String> _failedStates = <String>{
     RunState.failed,
@@ -75,23 +81,25 @@ final class ChatBloc extends Bloc<ChatEvent, ChatState> {
   Future<void> _onSubmit(ChatSubmitted event, Emitter<ChatState> emit) async {
     final String input = event.input.trim();
     if (input.isEmpty || state.sending) return;
-    emit(state.copyWith(sending: true, error: null, unauthorized: false));
+    emit(
+      state.copyWith(
+        sending: true,
+        error: null,
+        unauthorized: false,
+        followedRunId: null,
+        // The owner's message is shown before the request, so a rejected token
+        // or an unreachable daemon never discards what was typed. Each submit
+        // starts a run of its own and the daemon keeps no session continuity
+        // between runs, so the pane shows the new run only.
+        messages: <ChatMessage>[ChatMessage(role: ChatRole.user, text: input)],
+      ),
+    );
     try {
       final String id = await _repository.createRun(
         profile: event.profile,
         input: input,
       );
-      emit(
-        state.copyWith(
-          sending: false,
-          followedRunId: id,
-          // Each submit starts a run of its own and the daemon keeps no
-          // session continuity between runs, so the pane shows this run only.
-          messages: <ChatMessage>[
-            ChatMessage(role: ChatRole.user, text: input),
-          ],
-        ),
-      );
+      emit(state.copyWith(sending: false, followedRunId: id));
       // `run.started` can be published before this response arrives, in which
       // case the handler below saw no followed run yet; load the snapshot here
       // so the initial state never depends on that ordering.
@@ -130,27 +138,34 @@ final class ChatBloc extends Bloc<ChatEvent, ChatState> {
         await _loadTranscript(runId, emit);
       case RunFinishedEvent(:final runId, state: final runState, :final result)
           when runId == state.followedRunId:
-        _onFinished(runId, runState, result, emit);
+        await _onFinished(runId, runState, result, emit);
       default:
         break;
     }
   }
 
-  void _onFinished(
+  Future<void> _onFinished(
     String runId,
     String runState,
     String? result,
     Emitter<ChatState> emit,
-  ) {
+  ) async {
+    // The transcript is what carries the tool calls and the results of the
+    // run, so the finished run is reloaded before its reply is considered. A
+    // successful load clears the error; a failed run sets its error after it.
+    await _loadTranscript(runId, emit);
+    if (state.followedRunId != runId) return;
     if (_failedStates.contains(runState)) {
       emit(state.copyWith(error: 'run $runId ended: $runState'));
       return;
     }
     final String? reply = result;
     if (reply == null || reply.trim().isEmpty) return;
+    // Transcript writes are deliberately swallowed (transcript_recorder.dart),
+    // so a missing entry is normal; the final result is the fallback copy.
+    if (_hasReply(state.messages, reply)) return;
     emit(
       state.copyWith(
-        error: null,
         messages: <ChatMessage>[
           ...state.messages,
           ChatMessage(role: ChatRole.assistant, text: reply),
@@ -159,12 +174,21 @@ final class ChatBloc extends Bloc<ChatEvent, ChatState> {
     );
   }
 
+  static bool _hasReply(List<ChatMessage> messages, String reply) {
+    final String text = reply.trim();
+    return messages.any(
+      (ChatMessage message) =>
+          message.role == ChatRole.assistant && message.text.trim() == text,
+    );
+  }
+
   Future<void> _loadTranscript(String runId, Emitter<ChatState> emit) async {
     if (state.followedRunId != runId) return;
+    final int generation = ++_loadGeneration;
     emit(state.copyWith(loadingTranscript: true, error: null));
     try {
       final List<ChatMessage> messages = await _repository.getTranscript(runId);
-      if (state.followedRunId != runId) return;
+      if (_isSuperseded(generation, runId)) return;
       emit(
         state.copyWith(
           // The transcript holds the assistant turns and the tool results
@@ -182,7 +206,7 @@ final class ChatBloc extends Bloc<ChatEvent, ChatState> {
         ),
       );
     } on ChatUnauthorizedError catch (error) {
-      if (state.followedRunId != runId) return;
+      if (_isSuperseded(generation, runId)) return;
       emit(
         state.copyWith(
           loadingTranscript: false,
@@ -191,13 +215,16 @@ final class ChatBloc extends Bloc<ChatEvent, ChatState> {
         ),
       );
     } on ChatError catch (error) {
-      if (state.followedRunId != runId) return;
+      if (_isSuperseded(generation, runId)) return;
       emit(state.copyWith(loadingTranscript: false, error: error.message));
     } on Object {
-      if (state.followedRunId != runId) return;
+      if (_isSuperseded(generation, runId)) return;
       emit(state.copyWith(loadingTranscript: false, error: _fallbackError));
     }
   }
+
+  bool _isSuperseded(int generation, String runId) =>
+      generation != _loadGeneration || state.followedRunId != runId;
 
   @override
   Future<void> close() async {

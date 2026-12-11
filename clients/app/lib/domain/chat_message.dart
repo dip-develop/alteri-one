@@ -9,9 +9,11 @@ final class ChatMessage {
   const new({
     required this.role,
     required this.text,
+    this.seq,
     this.at,
     this.toolCalls = const <ChatToolCall>[],
     this.toolResults = const <ChatToolResult>[],
+    this.taints,
   });
 
   /// Who wrote the message.
@@ -19,6 +21,10 @@ final class ChatMessage {
 
   /// The message text; empty for a pure tool message.
   final String text;
+
+  /// The entry's position in the run, or `null` for a message the pane holds
+  /// itself (the owner's prompt and the reply fallback).
+  final int? seq;
 
   /// When the daemon recorded the message, when known.
   final DateTime? at;
@@ -28,6 +34,10 @@ final class ChatMessage {
 
   /// The tool results attached to a tool message.
   final List<ChatToolResult> toolResults;
+
+  /// The untrusted-source labels active when the entry was recorded, or `null`
+  /// when the message did not come from the transcript.
+  final List<String>? taints;
 }
 
 /// The role of a transcript entry.

@@ -11,10 +11,10 @@ import 'chat_state.dart';
 /// The chat pane: the conversation, the profile chooser, the message field, and
 /// the Send button.
 ///
-/// The Send button is disabled while the message is empty or a run is being
-/// created. A successful run's transcript replaces the conversation, so a
-/// restored shell continues where it left off (docs/spec/clients-cli.md,
-/// section 20).
+/// Send is disabled while the message is empty or a run is being created. The
+/// owner's message appears as soon as it is submitted, before the daemon
+/// answers, and the transcript is merged into it rather than replacing it;
+/// nothing survives an app restart (docs/spec/clients-cli.md, section 20).
 final class ChatScreen extends StatefulWidget {
   /// Creates the chat pane.
   const new({super.key});
@@ -36,11 +36,13 @@ final class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _submit() {
+    // Enter reaches here directly, so the same gate as the button applies: a
+    // submit during a create would be dropped yet still clear the field.
+    final ChatBloc bloc = context.read<ChatBloc>();
+    if (bloc.state.sending) return;
     final String input = _input.text.trim();
     if (input.isEmpty) return;
-    context.read<ChatBloc>().add(
-      ChatSubmitted(profile: _profile, input: input),
-    );
+    bloc.add(ChatSubmitted(profile: _profile, input: input));
     _input.clear();
     setState(() {});
   }
@@ -163,6 +165,11 @@ final class _MessageTile extends StatelessWidget {
             Text(_describeCall(call)),
           for (final ChatToolResult result in message.toolResults)
             Text(_describeResult(result)),
+          if (message.role != ChatRole.user)
+            Text(
+              _taintLabels(message.taints),
+              style: theme.textTheme.bodySmall,
+            ),
         ],
       ),
     );
@@ -174,6 +181,13 @@ final class _MessageTile extends StatelessWidget {
     ChatRole.assistant => 'Assistant',
     ChatRole.tool => 'Tool',
   };
+
+  static String _taintLabels(List<String>? taints) {
+    if (taints == null) return 'Taint labels: not available';
+    return taints.isEmpty
+        ? 'Taint labels: none'
+        : 'Taint labels: ${taints.join(', ')}';
+  }
 
   static String _describeCall(ChatToolCall call) {
     final Object? input = call.input;
