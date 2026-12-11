@@ -4,10 +4,15 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
-## Unreleased
+## 0.2.0
 
-Implementation shipped in M4; release pending.
-
+- Add `mode` to `createRun()` for `POST /v1/runs`: the mode (`chat`, `task`, or
+  `resident`) is sent only when non-null and an unknown value is rejected
+  locally with an `ArgumentError`. (M10 Batch 3, #234.)
+- Add `getTranscript(runId)` for `GET /v1/runs/{id}/transcript` (scope
+  `read.io`) with the `TranscriptView`, `TranscriptEntryView`, `ToolCallView`,
+  and `ToolResultView` wire models, so a client can render the conversation and
+  the tool calls and results. (M10 Batch 3, #234.)
 - Add `listTriggers()`, `setTriggerEnabled(id, enabled)`, and the `TriggerView`
   wire model for the M9 trigger resources (`GET /v1/triggers` and
   `PATCH /v1/triggers/{id}`), so a client can list the loaded triggers with
