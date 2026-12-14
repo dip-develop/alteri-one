@@ -9,3 +9,8 @@ const String readOnlyNotice = 'read-only: this token lacks the required scope';
 /// `PATCH /v1/triggers/{id}` needs.
 const String triggerAdminReadOnlyNotice =
     'read-only: enabling triggers needs admin';
+
+/// The notice the approvals pane shows when the token lacks the `approve`
+/// scope `POST /v1/approvals/{id}` needs.
+const String approvalApproveReadOnlyNotice =
+    'read-only: deciding approvals needs approve';
