@@ -12,9 +12,13 @@ import 'presentation/chat/chat_bloc.dart';
 import 'presentation/chat/chat_screen.dart';
 import 'presentation/connection/connection_cubit.dart';
 import 'presentation/connection/connection_screen.dart';
+import 'presentation/diagnostics/diagnostics_cubit.dart';
+import 'presentation/diagnostics/diagnostics_screen.dart';
+import 'presentation/extensions/extensions_cubit.dart';
 import 'presentation/runs/runs_bloc.dart';
 import 'presentation/runs/runs_view.dart';
 import 'presentation/theme/app_theme.dart';
+import 'presentation/triggers/triggers_cubit.dart';
 
 /// The AlteriOne client shell.
 final class AlteriOneApp extends StatelessWidget {
@@ -28,6 +32,9 @@ final class AlteriOneApp extends StatelessWidget {
         BlocProvider<ConnectionCubit>.value(value: getIt<ConnectionCubit>()),
         BlocProvider<RunsBloc>.value(value: getIt<RunsBloc>()),
         BlocProvider<ChatBloc>.value(value: getIt<ChatBloc>()),
+        BlocProvider<ExtensionsCubit>.value(value: getIt<ExtensionsCubit>()),
+        BlocProvider<TriggersCubit>.value(value: getIt<TriggersCubit>()),
+        BlocProvider<DiagnosticsCubit>.value(value: getIt<DiagnosticsCubit>()),
       ],
       child: MaterialApp(
         title: 'AlteriOne',
@@ -39,10 +46,9 @@ final class AlteriOneApp extends StatelessWidget {
 }
 
 /// The desktop layout: a destination rail, the connection pane, and the
-/// selected pane (chat or runs).
+/// selected pane (chat, runs, or diagnostics).
 ///
-/// Approvals, diagnostics, and memory arrive in later batches and join the
-/// same rail.
+/// Approvals and memory arrive in later batches and join the same rail.
 final class AppShell extends StatefulWidget {
   /// Creates the shell body.
   const new({super.key});
@@ -91,6 +97,11 @@ final class _AppShellState extends State<AppShell> {
                   selectedIcon: Icon(Icons.list_alt),
                   label: Text('Runs'),
                 ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.monitor_heart_outlined),
+                  selectedIcon: Icon(Icons.monitor_heart),
+                  label: Text('Diagnostics'),
+                ),
               ],
             ),
             const VerticalDivider(width: 1),
@@ -100,9 +111,11 @@ final class _AppShellState extends State<AppShell> {
                   const Expanded(child: ConnectionScreen()),
                   const VerticalDivider(width: 1),
                   Expanded(
-                    child: _destination == 0
-                        ? const ChatScreen()
-                        : const RunsView(),
+                    child: switch (_destination) {
+                      0 => const ChatScreen(),
+                      1 => const RunsView(),
+                      _ => const DiagnosticsScreen(),
+                    },
                   ),
                 ],
               ),

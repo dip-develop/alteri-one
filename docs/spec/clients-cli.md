@@ -39,7 +39,7 @@ One project for macOS, Windows, Linux, web, Android, and iOS. Order: desktop (ma
 Layers:
 - `data/`: repositories built on `alteri_one_client`.
 - `domain/`: use cases and entities from `alteri_one_contracts`.
-- `presentation/`: blocs and cubits: `ConnectionCubit` (SSE and reconnection from `since`), `ChatBloc`, `ApprovalsBloc`, `RunsBloc`, `MemoryCubit`, `ExtensionsCubit`.
+- `presentation/`: blocs and cubits: `ConnectionCubit` (SSE and reconnection from `since`), `ChatBloc`, `ApprovalsBloc`, `RunsBloc`, `MemoryCubit`, `ExtensionsCubit`, `TriggersCubit`, `DiagnosticsCubit`.
 - `di/`: `@injectable`, environments `dev`, `prod`, and `test`.
 
 Rules:
@@ -49,6 +49,7 @@ Rules:
 - `UnknownEvent` is skipped without failing.
 - A chat run uses `mode: chat`; the chat view renders the transcript from `GET /v1/runs/{id}/transcript` (scope `read.io`) and reloads it when the followed run starts, when it finishes (that load is what brings the tool calls and results into the pane), and on a reconnect the shell can observe. The transcript records the assistant turns and the tool results, not the owner's prompt, so the chat view keeps the owner's messages itself, within the current run only: each submit resets the pane to the new prompt, and nothing survives an app restart. `alteri_one_client` reconnects the event stream internally, so the shell cannot observe that reconnect; recovery from it rides on the replayed `run.finished`, which is journalled and triggers the same reload. `run.delta` is not used: the daemon does not publish it today (section 16.4 of `docs/spec/api.md`).
 - `MemoryCubit` is deferred to M11 (owner decision recorded in `docs/plan/M10.md`); the memory API is post-MVP.
+- Extensions, triggers, and the doctor report are REST-only: the event stream forwards only the `runs` and `approvals` topics (section 16.4 of `docs/spec/api.md`), so the panes reload when they open and when Refresh is pressed, and claim no live update. `ExtensionsCubit` lists `GET /v1/extensions` and renders each lifecycle state; `TriggersCubit` lists `GET /v1/triggers`, toggles one with `PATCH /v1/triggers/{id}`, and refetches the list instead of following an event; `DiagnosticsCubit` reads `GET /v1/doctor` into the check table and shows the scopes the token grants. A 403 on a trigger toggle means the token lacks `admin`: the pane shows a read-only notice and disables the switches instead of an error dialog. Each repository translates the wire exception into a domain error at its boundary, so a 5xx or transport failure never echoes the response body.
 - A backgrounded app on iOS and Android does not keep SSE open. In the MVP, an approval waits until the app is open. A chat or resident approval is rejected after 60 seconds and the run continues; a task approval times out after 24 hours and the task pauses, resumable from its transcript (last completed step). A push relay comes after the MVP: the notification contains only the `id`, and the app fetches details over the VPN.
 - The web build is verified separately: buffering of the stream in the browser is a common source of problems.
 
