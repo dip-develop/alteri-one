@@ -347,6 +347,23 @@ void main() {
                   'id': 'a1',
                   'run_id': 'r1',
                   'tool': 'shell',
+                  'input': {
+                    'command': 'ls -la',
+                    'nested': {'recursive': true},
+                  },
+                  'deadline': '2026-11-25T10:05:00.000Z',
+                },
+                {
+                  'id': 'a2',
+                  'run_id': 'r1',
+                  'tool': 'read_file',
+                  'input': null,
+                  'deadline': '2026-11-25T10:05:00.000Z',
+                },
+                {
+                  'id': 'a3',
+                  'run_id': 'r1',
+                  'tool': 'read_file',
                   'deadline': '2026-11-25T10:05:00.000Z',
                 },
               ],
@@ -362,7 +379,16 @@ void main() {
         );
 
         final List<ApprovalRequestView> pending = await api.listApprovals();
-        expect(pending.single.tool, 'shell');
+        expect(pending, hasLength(3));
+        expect(pending.first.tool, 'shell');
+        expect(pending.first.input, {
+          'command': 'ls -la',
+          'nested': {'recursive': true},
+        });
+        expect(pending.first.toJson()['input'], pending.first.input);
+        expect(pending[1].input, isNull);
+        expect(pending[1].toJson(), containsPair('input', null));
+        expect(pending[2].input, isNull);
 
         final ApprovalDecisionView decision = await api.decideApproval(
           'a1',
