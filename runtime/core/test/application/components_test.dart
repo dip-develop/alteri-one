@@ -27,6 +27,7 @@ void main() {
       ApprovalId('a-1'),
       RunId('r-1'),
       'weather__forecast',
+      {'city': 'Paris'},
       DateTime.parse('2026-10-18T12:00:00Z'),
     );
 

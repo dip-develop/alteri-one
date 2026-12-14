@@ -541,18 +541,49 @@ void main() {
             id: 'run-1:0',
             runId: 'run-1',
             tool: 'ext__weather',
+            input: {'city': 'Paris'},
             deadline: deadline,
           ),
         ]),
       );
 
       final response = await api.handler(
-        req('GET', 'v1/approvals?pending=true', token: 'read'),
+        req('GET', 'v1/approvals?pending=true', token: 'full'),
       );
 
       expect(response.statusCode, 200);
       await expectGolden(response, 'approval_pending.json');
     });
+
+    test(
+      'a read token without read.io lists the approval with null input',
+      () async {
+        final api = newApi(
+          approvals: FakeApprovalResource([
+            ApprovalRequestView(
+              id: 'run-1:0',
+              runId: 'run-1',
+              tool: 'ext__weather',
+              input: {'city': 'Paris'},
+              deadline: deadline,
+            ),
+          ]),
+        );
+
+        final response = await api.handler(
+          req('GET', 'v1/approvals', token: 'read'),
+        );
+
+        expect(response.statusCode, 200);
+        final body = await decode(response) as Map<String, Object?>;
+        final approvals = body['approvals'] as List<Object?>;
+        final approval = approvals.single as Map<String, Object?>;
+        expect(approval['id'], 'run-1:0');
+        expect(approval['tool'], 'ext__weather');
+        expect(approval, contains('input'));
+        expect(approval['input'], isNull);
+      },
+    );
 
     test('a token without read scope gets 403', () async {
       final api = newApi(approvals: FakeApprovalResource([]));

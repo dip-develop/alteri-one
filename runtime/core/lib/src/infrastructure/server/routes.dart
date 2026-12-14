@@ -351,14 +351,15 @@ final class CheckpointView {
 ///
 /// Interim wire DTO, same seam as [RunCreateRequest]: replace with the
 /// schemantic `ApprovalRequest` from `packages/contracts` when it is added. The
-/// JSON field names `id`, `run_id`, `tool`, and `deadline` are the intended
-/// contract.
+/// JSON field names `id`, `run_id`, `tool`, `input`, and `deadline` are the
+/// intended contract.
 final class ApprovalRequestView {
   /// Creates a pending-approval view.
   const new({
     required this.id,
     required this.runId,
     required this.tool,
+    this.input,
     required this.deadline,
   });
 
@@ -371,6 +372,10 @@ final class ApprovalRequestView {
   /// The LLM name of the tool that wants to run.
   final String tool;
 
+  /// The tool input, or `null` unless the caller holds `read.io`
+  /// (docs/spec/api.md, section 16.2).
+  final Map<String, Object?>? input;
+
   /// When the approval expires.
   final DateTime deadline;
 
@@ -379,6 +384,7 @@ final class ApprovalRequestView {
     'id': id,
     'run_id': runId,
     'tool': tool,
+    'input': input,
     'deadline': deadline.toIso8601String(),
   };
 }

@@ -571,7 +571,8 @@ final class HttpApi {
 
   /// Dispatches the `/v1/approvals` resource routes (section 16.3).
   ///
-  /// `GET /v1/approvals` (scope `read`) lists pending approvals;
+  /// `GET /v1/approvals` (scope `read`) lists pending approvals, carrying the
+  /// tool input only for a `read.io` token (section 16.2);
   /// `POST /v1/approvals/{id}` (scope `approve`) records a decision, where the
   /// first answer wins and a later one is a 409. An absent [approvals] port is
   /// a 404.
@@ -592,8 +593,24 @@ final class HttpApi {
         final denied = _authorize(request, Scope.read);
         if (denied != null) return denied;
         final pending = await approvals.pendingApprovals();
+        // Tool input may hold personal data, so only a `read.io` token sees
+        // it (section 16.2); a plain `read` token still lists the approval,
+        // with `input` nulled.
+        // `_authorize` returned null, so the resolver and the device are present.
+        final device = resolveDevice(_tokenResolver!, request)!;
+        final includeInput = device.grants(Scope.readIo);
         return _json(200, {
-          'approvals': pending.map((a) => a.toJson()).toList(),
+          'approvals': [
+            for (final approval in pending)
+              includeInput
+                  ? approval.toJson()
+                  : ApprovalRequestView(
+                      id: approval.id,
+                      runId: approval.runId,
+                      tool: approval.tool,
+                      deadline: approval.deadline,
+                    ).toJson(),
+          ],
         });
       }
       // POST on the collection is not a route; still enforce the body limit.

@@ -17,6 +17,9 @@ final class PendingApproval(
   /// LLM name of the tool that wants to run.
   final String tool,
 
+  /// Arguments the tool wants to run with.
+  final Map<String, Object?> input,
+
   /// When the approval expires. No answer before the deadline means refusal.
   final DateTime deadline,
 );

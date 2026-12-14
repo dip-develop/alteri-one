@@ -1019,6 +1019,7 @@ final class _ApprovalsResource implements ApprovalResourcePort {
         id: approval.id.value,
         runId: approval.runId.value,
         tool: approval.tool,
+        input: approval.input,
         deadline: approval.deadline,
       ),
   ];
