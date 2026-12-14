@@ -41,6 +41,11 @@ diagnostics** button includes the base URL only.
   with `-d macos` or `-d windows` and confirm the connection pane shows
   `Connected` and a run started in the runs pane completes. CI does not build
   them in M10.
+- **Approval:** start the harness with
+  `dart run tools/devd/bin/devd.dart --scenario approval` in place of the
+  command above, start a run, and open the Approvals pane: a card for
+  `devd__save` waits for a decision. Approve it and confirm the run finishes;
+  the demo tool performs no I/O.
 
 ## Tests
 
@@ -54,7 +59,9 @@ cd clients/app && flutter test
 
 - `lib/domain/`: entities and statuses (`AppConfig`, `ConnectionStatus`, `AppEvent`, `RunInfo`).
 - `lib/data/`: repositories over `alteri_one_client`, the event bus, the conditional config source, and the `AgentEvent` mapper.
-- `lib/presentation/`: `ConnectionCubit` and `RunsBloc` with their screens.
+- `lib/presentation/`: `ConnectionCubit`, `ChatBloc`, `RunsBloc`,
+  `ApprovalsBloc`, `ExtensionsCubit`, `TriggersCubit`, and
+  `DiagnosticsCubit` with their screens.
 - `lib/di/`: `configureApp` and the generated `injection.config.dart`.
 
 ## Documentation
