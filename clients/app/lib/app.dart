@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'di/injection.dart';
 import 'domain/connection_status.dart';
+import 'presentation/approvals/approvals_bloc.dart';
+import 'presentation/approvals/approvals_screen.dart';
 import 'presentation/chat/chat_bloc.dart';
 import 'presentation/chat/chat_screen.dart';
 import 'presentation/connection/connection_cubit.dart';
@@ -35,6 +37,7 @@ final class AlteriOneApp extends StatelessWidget {
         BlocProvider<ExtensionsCubit>.value(value: getIt<ExtensionsCubit>()),
         BlocProvider<TriggersCubit>.value(value: getIt<TriggersCubit>()),
         BlocProvider<DiagnosticsCubit>.value(value: getIt<DiagnosticsCubit>()),
+        BlocProvider<ApprovalsBloc>.value(value: getIt<ApprovalsBloc>()),
       ],
       child: MaterialApp(
         title: 'AlteriOne',
@@ -46,9 +49,9 @@ final class AlteriOneApp extends StatelessWidget {
 }
 
 /// The desktop layout: a destination rail, the connection pane, and the
-/// selected pane (chat, runs, or diagnostics).
+/// selected pane (chat, runs, approvals, or diagnostics).
 ///
-/// Approvals and memory arrive in later batches and join the same rail.
+/// Memory arrives in a later batch and joins the same rail.
 final class AppShell extends StatefulWidget {
   /// Creates the shell body.
   const new({super.key});
@@ -65,6 +68,7 @@ final class _AppShellState extends State<AppShell> {
     super.initState();
     unawaited(context.read<ConnectionCubit>().connect());
     context.read<RunsBloc>().add(const RunsLoadRequested());
+    context.read<ApprovalsBloc>().add(const ApprovalsLoadRequested());
   }
 
   @override
@@ -76,8 +80,10 @@ final class _AppShellState extends State<AppShell> {
       listenWhen: (previous, current) =>
           previous.status != ConnectionStatus.connected &&
           current.status == ConnectionStatus.connected,
-      listener: (context, state) =>
-          context.read<ChatBloc>().add(const ChatReconnected()),
+      listener: (context, state) {
+        context.read<ChatBloc>().add(const ChatReconnected());
+        context.read<ApprovalsBloc>().add(const ApprovalsLoadRequested());
+      },
       child: Scaffold(
         body: Row(
           children: <Widget>[
@@ -98,6 +104,11 @@ final class _AppShellState extends State<AppShell> {
                   label: Text('Runs'),
                 ),
                 NavigationRailDestination(
+                  icon: Icon(Icons.fact_check_outlined),
+                  selectedIcon: Icon(Icons.fact_check),
+                  label: Text('Approvals'),
+                ),
+                NavigationRailDestination(
                   icon: Icon(Icons.monitor_heart_outlined),
                   selectedIcon: Icon(Icons.monitor_heart),
                   label: Text('Diagnostics'),
@@ -114,6 +125,7 @@ final class _AppShellState extends State<AppShell> {
                     child: switch (_destination) {
                       0 => const ChatScreen(),
                       1 => const RunsView(),
+                      2 => const ApprovalsScreen(),
                       _ => const DiagnosticsScreen(),
                     },
                   ),

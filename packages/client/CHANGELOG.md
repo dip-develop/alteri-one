@@ -4,6 +4,13 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.3.0
+
+- Add `input` to `ApprovalRequestView`: the decoded JSON tool arguments
+  `GET /v1/approvals` reports (`null` when the caller's token lacks `read.io`
+  or the field is absent), so a client can show what the owner is being asked
+  to approve. (M10 Batch 4, #234.)
+
 ## 0.2.0
 
 - Add `mode` to `createRun()` for `POST /v1/runs`: the mode (`chat`, `task`, or

@@ -11,6 +11,7 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 
 import 'package:alteri_one_app/data/app_event_bus.dart' as _i39;
+import 'package:alteri_one_app/data/approvals_repository.dart' as _i955;
 import 'package:alteri_one_app/data/chat_repository.dart' as _i1062;
 import 'package:alteri_one_app/data/connection_repository.dart' as _i162;
 import 'package:alteri_one_app/data/doctor_repository.dart' as _i549;
@@ -19,6 +20,8 @@ import 'package:alteri_one_app/data/runs_repository.dart' as _i216;
 import 'package:alteri_one_app/data/triggers_repository.dart' as _i612;
 import 'package:alteri_one_app/di/app_client_module.dart' as _i290;
 import 'package:alteri_one_app/domain/app_config.dart' as _i686;
+import 'package:alteri_one_app/presentation/approvals/approvals_bloc.dart'
+    as _i211;
 import 'package:alteri_one_app/presentation/chat/chat_bloc.dart' as _i437;
 import 'package:alteri_one_app/presentation/connection/connection_cubit.dart'
     as _i210;
@@ -60,6 +63,9 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i216.RunsRepository>(
       () => _i216.ApiRunsRepository(gh<_i1042.AlteriOneClient>()),
     );
+    gh.lazySingleton<_i955.ApprovalsRepository>(
+      () => _i955.ApiApprovalsRepository(gh<_i1042.AlteriOneClient>()),
+    );
     gh.lazySingleton<_i346.ExtensionsRepository>(
       () => _i346.ApiExtensionsRepository(gh<_i1042.AlteriOneClient>()),
     );
@@ -74,6 +80,12 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i614.TriggersCubit>(
       () => _i614.TriggersCubit(gh<_i612.TriggersRepository>()),
+    );
+    gh.lazySingleton<_i211.ApprovalsBloc>(
+      () => _i211.ApprovalsBloc(
+        gh<_i955.ApprovalsRepository>(),
+        gh<_i39.AppEventBus>(),
+      ),
     );
     gh.lazySingleton<_i210.ConnectionCubit>(
       () => _i210.ConnectionCubit(

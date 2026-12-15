@@ -7,7 +7,7 @@
 /// These mirror the JSON field names the server uses today
 /// (`runtime/core/lib/src/infrastructure/server/routes.dart`):
 /// `RunView{id,profile,state,session_id,result,created_at,steps}`,
-/// `ApprovalRequestView{id,run_id,tool,deadline}`,
+/// `ApprovalRequestView{id,run_id,tool,input,deadline}`,
 /// `ApprovalDecisionView{id,approved}`, `TranscriptView{run_id,entries}`,
 /// and `ExtensionView{id,state}`.
 ///
@@ -100,6 +100,7 @@ final class ApprovalRequestView {
     required this.id,
     required this.runId,
     required this.tool,
+    this.input,
     required this.deadline,
   });
 
@@ -112,6 +113,10 @@ final class ApprovalRequestView {
   /// The LLM name of the tool that wants to run.
   final String tool;
 
+  /// The decoded JSON tool arguments, or `null` when the daemon withheld
+  /// them (the caller's token lacks `read.io`) or the field is absent.
+  final Object? input;
+
   /// When the approval expires.
   final DateTime deadline;
 
@@ -120,6 +125,7 @@ final class ApprovalRequestView {
     id: json['id']! as String,
     runId: json['run_id']! as String,
     tool: json['tool']! as String,
+    input: json['input'],
     deadline: DateTime.parse(json['deadline']! as String),
   );
 
@@ -128,6 +134,7 @@ final class ApprovalRequestView {
     'id': id,
     'run_id': runId,
     'tool': tool,
+    'input': input,
     'deadline': deadline.toIso8601String(),
   };
 }

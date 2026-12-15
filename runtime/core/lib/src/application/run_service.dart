@@ -744,7 +744,13 @@ final class _RunApprovalBridge implements ApprovalService {
       _bloc.add(RunRequestApprovalEvent(id));
       _approvalsBloc.add(
         ApprovalRequestedEvent(
-          PendingApproval(id, _runId, tool.llmName, deadline),
+          PendingApproval(
+            id,
+            _runId,
+            tool.llmName,
+            Map<String, Object?>.of(input),
+            deadline,
+          ),
         ),
       );
       // The `seq` is the position of the lifecycle record written above, so a
