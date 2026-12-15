@@ -592,13 +592,14 @@ final class HttpApi {
       if (method == 'GET') {
         final denied = _authorize(request, Scope.read);
         if (denied != null) return denied;
-        final pending = await approvals.pendingApprovals();
-        // Tool input may hold personal data, so only a `read.io` token sees
-        // it (section 16.2); a plain `read` token still lists the approval,
-        // with `input` nulled.
-        // `_authorize` returned null, so the resolver and the device are present.
+        // `_authorize` returned null, so the resolver and the device are
+        // present. Tool input may hold personal data, so only a `read.io`
+        // token sees it (section 16.2); a plain `read` token still lists the
+        // approval, with `input` nulled. The flag is captured from the
+        // authorization-time device, before the list is awaited.
         final device = resolveDevice(_tokenResolver!, request)!;
         final includeInput = device.grants(Scope.readIo);
+        final pending = await approvals.pendingApprovals();
         return _json(200, {
           'approvals': [
             for (final approval in pending)

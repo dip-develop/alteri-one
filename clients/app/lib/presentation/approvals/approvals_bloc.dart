@@ -219,10 +219,16 @@ final class ApprovalsBloc extends Bloc<ApprovalsEvent, ApprovalsState> {
     try {
       final List<ApprovalInfo> approvals = await _repository.listApprovals();
       if (generation != _loadGeneration) return;
-      emit(state.copyWith(approvals: approvals, loaded: true));
+      // Loading is cleared here because a superseded load that set it returns
+      // silently on the generation guard and would otherwise leave it stuck.
+      emit(state.copyWith(approvals: approvals, loading: false, loaded: true));
     } on Object {
       // The conflict message is already emitted; a failed refetch must not
-      // hide it.
+      // hide it. Only the loading flag a superseded load left behind is
+      // cleared, and only while this refetch is still the latest generation.
+      if (generation == _loadGeneration && state.loading) {
+        emit(state.copyWith(loading: false));
+      }
     }
   }
 

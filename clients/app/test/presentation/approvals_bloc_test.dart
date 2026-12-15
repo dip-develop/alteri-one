@@ -388,4 +388,144 @@ void main() {
       expect(bloc.state.approvals.single.id, 'a1');
     },
   );
+
+  test('a failed refetch after a conflict keeps the message and cards and '
+      'clears the loading left by a superseded load', () async {
+    final Completer<List<ApprovalInfo>> pendingLoad =
+        Completer<List<ApprovalInfo>>();
+    var loads = 0;
+    when(() => repository.listApprovals()).thenAnswer((_) {
+      loads++;
+      if (loads == 1) {
+        return Future<List<ApprovalInfo>>.value(<ApprovalInfo>[approval1]);
+      }
+      if (loads == 2) return pendingLoad.future;
+      return Future<List<ApprovalInfo>>.error(
+        const ApprovalFailure('the daemon could not complete the request'),
+      );
+    });
+    when(() => repository.decideApproval('a1', true))
+        .thenThrow(const ApprovalAlreadyDecidedError());
+    final ApprovalsBloc bloc = ApprovalsBloc(repository, bus);
+    addTearDown(bloc.close);
+    addTearDown(() {
+      if (!pendingLoad.isCompleted) {
+        pendingLoad.complete(<ApprovalInfo>[approval2]);
+      }
+    });
+
+    bloc.add(const ApprovalsLoadRequested());
+    await pumpEventQueue();
+    expect(bloc.state.approvals.single.id, 'a1');
+
+    bloc.add(const ApprovalsLoadRequested());
+    await pumpEventQueue();
+    expect(bloc.state.loading, isTrue);
+
+    bloc.add(const ApprovalDecisionRequested(id: 'a1', approved: true));
+    await pumpEventQueue();
+    await pumpEventQueue();
+
+    expect(bloc.state.error, 'the approval was already decided');
+    expect(bloc.state.approvals.single.id, 'a1');
+    expect(bloc.state.loading, isFalse);
+    expect(bloc.state.pendingId, isNull);
+
+    pendingLoad.complete(<ApprovalInfo>[approval2]);
+    await pumpEventQueue();
+    await pumpEventQueue();
+    expect(bloc.state.approvals.single.id, 'a1');
+    expect(bloc.state.loading, isFalse);
+  });
+
+  test(
+    'a stale load finishing last does not overwrite the newer load',
+    () async {
+      final Completer<List<ApprovalInfo>> firstLoad =
+          Completer<List<ApprovalInfo>>();
+      final Completer<List<ApprovalInfo>> secondLoad =
+          Completer<List<ApprovalInfo>>();
+      var loads = 0;
+      when(() => repository.listApprovals()).thenAnswer((_) {
+        loads++;
+        return loads == 1 ? firstLoad.future : secondLoad.future;
+      });
+      final ApprovalsBloc bloc = ApprovalsBloc(repository, bus);
+      addTearDown(bloc.close);
+      addTearDown(() {
+        if (!firstLoad.isCompleted) {
+          firstLoad.complete(<ApprovalInfo>[approval1]);
+        }
+        if (!secondLoad.isCompleted) {
+          secondLoad.complete(<ApprovalInfo>[approval2]);
+        }
+      });
+
+      bloc.add(const ApprovalsLoadRequested());
+      await pumpEventQueue();
+      bloc.add(const ApprovalsLoadRequested());
+      await pumpEventQueue();
+
+      secondLoad.complete(<ApprovalInfo>[approval2]);
+      await pumpEventQueue();
+      await pumpEventQueue();
+      expect(bloc.state.approvals.single.id, 'a2');
+      expect(bloc.state.loading, isFalse);
+
+      firstLoad.complete(<ApprovalInfo>[approval1]);
+      await pumpEventQueue();
+      await pumpEventQueue();
+      expect(bloc.state.approvals.single.id, 'a2');
+      expect(bloc.state.loading, isFalse);
+    },
+  );
+
+  test(
+    'a conflict refetch superseding an in-flight load clears loading',
+    () async {
+      final Completer<List<ApprovalInfo>> pendingLoad =
+          Completer<List<ApprovalInfo>>();
+      var loads = 0;
+      when(() => repository.listApprovals()).thenAnswer((_) {
+        loads++;
+        if (loads == 1) {
+          return Future<List<ApprovalInfo>>.value(<ApprovalInfo>[approval1]);
+        }
+        if (loads == 2) return pendingLoad.future;
+        return Future<List<ApprovalInfo>>.value(<ApprovalInfo>[approval2]);
+      });
+      when(() => repository.decideApproval('a1', true))
+          .thenThrow(const ApprovalAlreadyDecidedError());
+      final ApprovalsBloc bloc = ApprovalsBloc(repository, bus);
+      addTearDown(bloc.close);
+      addTearDown(() {
+        if (!pendingLoad.isCompleted) {
+          pendingLoad.complete(<ApprovalInfo>[approval1]);
+        }
+      });
+
+      bloc.add(const ApprovalsLoadRequested());
+      await pumpEventQueue();
+      expect(bloc.state.approvals.single.id, 'a1');
+
+      bloc.add(const ApprovalsLoadRequested());
+      await pumpEventQueue();
+      expect(bloc.state.loading, isTrue);
+
+      bloc.add(const ApprovalDecisionRequested(id: 'a1', approved: true));
+      await pumpEventQueue();
+      await pumpEventQueue();
+
+      expect(bloc.state.approvals.single.id, 'a2');
+      expect(bloc.state.error, 'the approval was already decided');
+      expect(bloc.state.loading, isFalse);
+      expect(bloc.state.pendingId, isNull);
+
+      pendingLoad.complete(<ApprovalInfo>[approval1]);
+      await pumpEventQueue();
+      await pumpEventQueue();
+      expect(bloc.state.approvals.single.id, 'a2');
+      expect(bloc.state.loading, isFalse);
+    },
+  );
 }
