@@ -15,6 +15,10 @@ enum ConnectionStatus {
   /// silent stall is not observable here.
   reconnecting,
 
+  /// The event subscription was cancelled because the app was backgrounded
+  /// on mobile; the connection state is preserved so resuming can reopen it.
+  suspended,
+
   /// The initial probe failed, for example because the daemon is not running.
   /// The shell offers Retry.
   unavailable,

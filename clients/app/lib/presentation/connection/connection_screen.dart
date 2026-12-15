@@ -76,6 +76,7 @@ final class ConnectionScreen extends StatelessWidget {
     ConnectionStatus.connecting => 'Connecting',
     ConnectionStatus.connected => 'Connected',
     ConnectionStatus.reconnecting => 'Reconnecting',
+    ConnectionStatus.suspended => 'Suspended',
     ConnectionStatus.unavailable => 'Unavailable',
     ConnectionStatus.unauthorized => 'Unauthorized',
     ConnectionStatus.versionMismatch => 'Version mismatch',
