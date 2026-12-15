@@ -74,6 +74,19 @@ void main() {
       );
       expect(config.token, 'fallback-token');
     });
+
+    test('isMobile defaults to false when omitted', () {
+      final config = resolveAppConfig(baseUrl: 'http://127.0.0.1:4242');
+      expect(config.isMobile, isFalse);
+    });
+
+    test('isMobile is preserved when supplied', () {
+      final config = resolveAppConfig(
+        baseUrl: 'http://127.0.0.1:4242',
+        isMobile: true,
+      );
+      expect(config.isMobile, isTrue);
+    });
   });
 
   test('AppConfig.toString never prints the token', () {

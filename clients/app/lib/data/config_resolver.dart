@@ -18,12 +18,17 @@ AppConfig resolveAppConfig({
   String? token,
   String? tokenFile,
   String Function(String path)? readFile,
+  bool isMobile = false,
 }) {
   final String? fileToken = _readToken(tokenFile, readFile);
   final String? chosen = fileToken != null && fileToken.isNotEmpty
       ? fileToken
       : _nonEmpty(token);
-  return AppConfig(baseUrl: normalizeBaseUrl(baseUrl), token: chosen);
+  return AppConfig(
+    baseUrl: normalizeBaseUrl(baseUrl),
+    token: chosen,
+    isMobile: isMobile,
+  );
 }
 
 /// Reads the token file, returning `null` when the path is absent, empty, or

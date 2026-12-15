@@ -16,6 +16,7 @@ Future<AppConfig> loadAppConfig() => Future<AppConfig>.value(
     tokenFile: _value(const String.fromEnvironment('ALTERIONE_TOKEN_FILE')),
     token: _value(const String.fromEnvironment('ALTERIONE_TOKEN')),
     readFile: _readFile,
+    isMobile: Platform.isAndroid || Platform.isIOS,
   ),
 );
 
