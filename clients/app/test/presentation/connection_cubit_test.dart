@@ -219,6 +219,195 @@ void main() {
       }
     },
   );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'suspend cancels the subscription and preserves events and info',
+    build: () {
+      _stubFreshEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      await cubit.connect();
+      _suspendControllers.first.add(
+        RunStarted(at: at, seq: 7, runId: 'run-1', profile: 'assistant'),
+      );
+      await pumpEventQueue();
+      await cubit.suspend();
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+      _hasStatus(ConnectionStatus.connected)
+          .having((s) => s.events, 'events', hasLength(1)),
+      _hasStatus(ConnectionStatus.suspended)
+          .having((s) => s.info, 'info', info)
+          .having((s) => s.health, 'health', 'ok')
+          .having((s) => s.events, 'events', hasLength(1)),
+    ],
+    verify: (_) {
+      expect(_suspendCancelled, hasLength(1));
+    },
+    tearDown: _closeSuspendControllers,
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'suspend is idempotent',
+    build: () {
+      _stubFreshEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      await cubit.connect();
+      await cubit.suspend();
+      await cubit.suspend();
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+      _hasStatus(ConnectionStatus.suspended),
+    ],
+    verify: (_) {
+      expect(_suspendCancelled, hasLength(1));
+    },
+    tearDown: _closeSuspendControllers,
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'suspend during an in-flight probe prevents connected and subscribing',
+    build: () {
+      _probeCompleters.clear();
+      final Completer<ServerInfo> probe = Completer<ServerInfo>();
+      _probeCompleters.add(probe);
+      when(() => repository.getInfo()).thenAnswer((_) => probe.future);
+      _stubFreshEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      final Future<void> pending = cubit.connect();
+      await cubit.suspend();
+      _probeCompleters.single.complete(info);
+      await pending;
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.suspended),
+    ],
+    verify: (_) {
+      verifyNever(() => repository.events(since: any(named: 'since')));
+      verifyNever(() => repository.health());
+      expect(_suspendSinceValues, isEmpty);
+    },
+    tearDown: _closeSuspendControllers,
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'resume re-probes and resubscribes from the last seq',
+    build: () {
+      _stubFreshEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      await cubit.connect();
+      _suspendControllers.first.add(
+        RunStarted(at: at, seq: 7, runId: 'run-1', profile: 'assistant'),
+      );
+      await pumpEventQueue();
+      await cubit.suspend();
+      await cubit.resume();
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+      _hasStatus(ConnectionStatus.connected)
+          .having((s) => s.events, 'events', hasLength(1)),
+      _hasStatus(ConnectionStatus.suspended),
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+    ],
+    verify: (_) {
+      expect(_suspendSinceValues, <int?>[0, 7]);
+      verify(() => repository.getInfo()).called(2);
+    },
+    tearDown: _closeSuspendControllers,
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'resume without suspend is a no-op',
+    build: () {
+      _stubFreshEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      await cubit.connect();
+      await cubit.resume();
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+    ],
+    verify: (_) {
+      verify(() => repository.getInfo()).called(1);
+      verify(() => repository.events(since: 0)).called(1);
+    },
+    tearDown: _closeSuspendControllers,
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'suspend and resume after server.shutdown resurrect nothing',
+    build: () {
+      _stubFreshEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      await cubit.connect();
+      _suspendControllers.first.add(ServerShutdown(at: at));
+      await pumpEventQueue();
+      await cubit.suspend();
+      await cubit.resume();
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+      _hasStatus(ConnectionStatus.shuttingDown),
+    ],
+    verify: (_) {
+      expect(_suspendSinceValues, <int?>[0]);
+      verify(() => repository.getInfo()).called(1);
+      verify(() => repository.events(since: 0)).called(1);
+    },
+    tearDown: _closeSuspendControllers,
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'a stream done after suspend does not resubscribe',
+    build: () {
+      _stubFreshEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      await cubit.connect();
+      await cubit.suspend();
+      await _suspendControllers.first.close();
+      await pumpEventQueue();
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+      _hasStatus(ConnectionStatus.suspended),
+    ],
+    verify: (_) {
+      expect(_suspendSinceValues, <int?>[0]);
+      verify(() => repository.events(since: 0)).called(1);
+    },
+    tearDown: _closeSuspendControllers,
+  );
 }
 
 final StreamController<AgentEvent> _shutdownController =
@@ -228,3 +417,36 @@ final List<StreamController<AgentEvent>> _dropControllers =
     <StreamController<AgentEvent>>[];
 
 final List<int?> _sinceValues = <int?>[];
+
+final List<StreamController<AgentEvent>> _suspendControllers =
+    <StreamController<AgentEvent>>[];
+
+final List<StreamController<AgentEvent>> _suspendCancelled =
+    <StreamController<AgentEvent>>[];
+
+final List<int?> _suspendSinceValues = <int?>[];
+
+final List<Completer<ServerInfo>> _probeCompleters = <Completer<ServerInfo>>[];
+
+void _stubFreshEvents(_MockConnectionRepository repository) {
+  _suspendControllers.clear();
+  _suspendCancelled.clear();
+  _suspendSinceValues.clear();
+  when(() => repository.events(since: any(named: 'since')))
+      .thenAnswer((Invocation invocation) {
+        _suspendSinceValues.add(invocation.namedArguments[#since] as int?);
+        final StreamController<AgentEvent> controller =
+            StreamController<AgentEvent>();
+        controller.onCancel = () {
+          _suspendCancelled.add(controller);
+        };
+        _suspendControllers.add(controller);
+        return controller.stream;
+      });
+}
+
+Future<void> _closeSuspendControllers() async {
+  for (final StreamController<AgentEvent> controller in _suspendControllers) {
+    await controller.close();
+  }
+}
