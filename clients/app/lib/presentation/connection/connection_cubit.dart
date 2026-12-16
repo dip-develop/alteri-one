@@ -80,6 +80,14 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
   final AgentEventMapper _mapper;
   StreamSubscription<AgentEvent>? _subscription;
 
+  // Bumped on every connect, suspend, and close. In-flight probes and
+  // stream callbacks capture their generation and abort once it moves, so a
+  // background cancel cannot be undone by a probe completing late.
+  int _generation = 0;
+  bool _suspended = false;
+
+  bool _isStale(int generation) => isClosed || generation != _generation;
+
   static const String _tokenHint =
       'unauthorized: supply a token with ALTERIONE_TOKEN_FILE '
       'or ALTERIONE_TOKEN';
@@ -94,11 +102,15 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
   /// actually ended (see [_resubscribe]); the production stream owner
   /// reconnects internally, so a silent stall is not observable here.
   Future<void> connect() async {
+    final int generation = ++_generation;
+    _suspended = false;
     emit(ConnectionSnapshot(baseUrl: _repository.baseUrl));
     try {
       final ServerInfo info = await _repository.getInfo();
+      if (_isStale(generation)) return;
       _repository.verifyVersion(info);
       final String health = await _repository.health();
+      if (_isStale(generation)) return;
       emit(
         state.copyWith(
           status: ConnectionStatus.connected,
@@ -106,8 +118,9 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
           health: health,
         ),
       );
-      _subscribe();
+      _subscribe(generation);
     } on UnauthorizedError {
+      if (_isStale(generation)) return;
       emit(
         state.copyWith(
           status: ConnectionStatus.unauthorized,
@@ -115,6 +128,7 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
         ),
       );
     } on VersionMismatchError catch (error) {
+      if (_isStale(generation)) return;
       emit(
         state.copyWith(
           status: ConnectionStatus.versionMismatch,
@@ -122,6 +136,7 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
         ),
       );
     } on ConnectionError catch (error) {
+      if (_isStale(generation)) return;
       emit(
         state.copyWith(
           status: ConnectionStatus.unavailable,
@@ -129,20 +144,50 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
         ),
       );
     } on Object catch (error) {
+      if (_isStale(generation)) return;
       emit(
         state.copyWith(status: ConnectionStatus.unavailable, message: '$error'),
       );
     }
   }
 
-  void _subscribe() {
+  /// Cancels the event subscription and preserves the connection state so
+  /// [resume] can reopen it from the last seen `seq`. A no-op unless a probe
+  /// or stream is live, and when already suspended.
+  Future<void> suspend() async {
+    if (_suspended) return;
+    final ConnectionStatus status = state.status;
+    if (status != ConnectionStatus.connecting &&
+        status != ConnectionStatus.connected &&
+        status != ConnectionStatus.reconnecting) {
+      return;
+    }
+    _suspended = true;
+    final int generation = ++_generation;
+    final StreamSubscription<AgentEvent>? subscription = _subscription;
+    _subscription = null;
+    await subscription?.cancel();
+    // A resume during the cancel superseded this suspend.
+    if (_isStale(generation) || !_suspended) return;
+    emit(state.copyWith(status: ConnectionStatus.suspended));
+  }
+
+  /// Re-probes and resubscribes after [suspend]; a no-op when not suspended.
+  Future<void> resume() async {
+    if (!_suspended) return;
+    _suspended = false;
+    await connect();
+  }
+
+  void _subscribe(int generation) {
     unawaited(_subscription?.cancel());
     _subscription = _repository
         .events(since: _mapper.lastSeq)
         .listen(
-          _onEvent,
-          onError: (Object error, StackTrace stackTrace) => _resubscribe(),
-          onDone: _resubscribe,
+          (AgentEvent event) => _onEvent(event, generation),
+          onError: (Object error, StackTrace stackTrace) =>
+              _resubscribe(generation),
+          onDone: () => _resubscribe(generation),
           cancelOnError: true,
         );
   }
@@ -151,13 +196,15 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
   /// stream and reconnects internally, so this fallback is normally unreachable
   /// in production; it keeps a replaced or short-lived stream from leaving the
   /// shell on `connected`.
-  void _resubscribe() {
-    if (isClosed || state.status == ConnectionStatus.shuttingDown) return;
+  void _resubscribe(int generation) {
+    if (_isStale(generation) || _suspended) return;
+    if (state.status == ConnectionStatus.shuttingDown) return;
     emit(state.copyWith(status: ConnectionStatus.reconnecting));
-    _subscribe();
+    _subscribe(generation);
   }
 
-  void _onEvent(AgentEvent event) {
+  void _onEvent(AgentEvent event, int generation) {
+    if (_isStale(generation) || _suspended) return;
     final AppEvent? mapped = _mapper.map(event);
     if (mapped == null) return;
     _bus.add(mapped);
@@ -168,7 +215,9 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
           events: _log(mapped),
         ),
       );
-      unawaited(_subscription?.cancel());
+      final StreamSubscription<AgentEvent>? subscription = _subscription;
+      _subscription = null;
+      unawaited(subscription?.cancel());
       return;
     }
     emit(
@@ -189,7 +238,10 @@ final class ConnectionCubit extends Cubit<ConnectionSnapshot> {
 
   @override
   Future<void> close() async {
-    await _subscription?.cancel();
+    _generation++;
+    final StreamSubscription<AgentEvent>? subscription = _subscription;
+    _subscription = null;
+    await subscription?.cancel();
     await super.close();
   }
 }

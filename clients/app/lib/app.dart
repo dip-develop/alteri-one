@@ -7,7 +7,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'di/injection.dart';
+import 'domain/app_config.dart';
 import 'domain/connection_status.dart';
+import 'domain/lifecycle_policy.dart';
 import 'presentation/approvals/approvals_bloc.dart';
 import 'presentation/approvals/approvals_screen.dart';
 import 'presentation/chat/chat_bloc.dart';
@@ -60,15 +62,43 @@ final class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-final class _AppShellState extends State<AppShell> {
+final class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _destination = 0;
+  late final bool _isMobile;
 
   @override
   void initState() {
     super.initState();
+    _isMobile = getIt<AppConfig>().isMobile;
+    WidgetsBinding.instance.addObserver(this);
     unawaited(context.read<ConnectionCubit>().connect());
     context.read<RunsBloc>().add(const RunsLoadRequested());
     context.read<ApprovalsBloc>().add(const ApprovalsLoadRequested());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final AppLifecyclePhase phase = switch (state) {
+      AppLifecycleState.resumed => AppLifecyclePhase.resumed,
+      AppLifecycleState.inactive => AppLifecyclePhase.inactive,
+      AppLifecycleState.paused => AppLifecyclePhase.paused,
+      AppLifecycleState.hidden => AppLifecyclePhase.hidden,
+      AppLifecycleState.detached => AppLifecyclePhase.detached,
+    };
+    switch (decideLifecycleAction(isMobile: _isMobile, phase: phase)) {
+      case LifecycleAction.suspend:
+        unawaited(context.read<ConnectionCubit>().suspend());
+      case LifecycleAction.resume:
+        unawaited(context.read<ConnectionCubit>().resume());
+      case LifecycleAction.none:
+        break;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
