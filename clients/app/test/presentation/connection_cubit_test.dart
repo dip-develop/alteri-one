@@ -408,6 +408,76 @@ void main() {
     },
     tearDown: _closeSuspendControllers,
   );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'a resume during a pending suspend cancel is not overwritten',
+    build: () {
+      _stubGatedEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      await cubit.connect();
+      final Future<void> suspending = cubit.suspend();
+      await cubit.resume();
+      _gatedCancelCompleters.single.complete();
+      await suspending;
+      // Snapshot before blocTest closes the cubit, whose close() would
+      // cancel the live subscription and mask this assertion.
+      _gatedCancelledAtActEnd
+        ..clear()
+        ..add(_gatedStreams.first.subscription?.cancelled)
+        ..add(_gatedStreams.last.subscription?.cancelled);
+      _gatedStreams.last.add(
+        RunStarted(at: at, seq: 7, runId: 'run-1', profile: 'assistant'),
+      );
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.connected),
+      _hasStatus(ConnectionStatus.connected)
+          .having((s) => s.events, 'events', hasLength(1)),
+    ],
+    verify: (_) {
+      expect(_gatedSinceValues, <int?>[0, 0]);
+      expect(_gatedStreams, hasLength(2));
+      expect(_gatedCancelledAtActEnd, <bool?>[true, false]);
+      verify(() => repository.getInfo()).called(2);
+    },
+  );
+
+  blocTest<ConnectionCubit, ConnectionSnapshot>(
+    'a probe error after suspend stays suspended',
+    build: () {
+      _probeCompleters.clear();
+      final Completer<ServerInfo> probe = Completer<ServerInfo>();
+      _probeCompleters.add(probe);
+      when(() => repository.getInfo()).thenAnswer((_) => probe.future);
+      _stubFreshEvents(repository);
+      return ConnectionCubit(repository, bus);
+    },
+    act: (ConnectionCubit cubit) async {
+      final Future<void> pending = cubit.connect();
+      await cubit.suspend();
+      _probeCompleters.single.completeError(
+        const ConnectionFailure('daemon down'),
+      );
+      await pending;
+      await pumpEventQueue();
+    },
+    expect: () => <Matcher>[
+      _hasStatus(ConnectionStatus.connecting),
+      _hasStatus(ConnectionStatus.suspended),
+    ],
+    verify: (_) {
+      verifyNever(() => repository.events(since: any(named: 'since')));
+      verifyNever(() => repository.health());
+      expect(_suspendSinceValues, isEmpty);
+    },
+    tearDown: _closeSuspendControllers,
+  );
 }
 
 final StreamController<AgentEvent> _shutdownController =
@@ -449,4 +519,109 @@ Future<void> _closeSuspendControllers() async {
   for (final StreamController<AgentEvent> controller in _suspendControllers) {
     await controller.close();
   }
+}
+
+final List<_GatedEventStream> _gatedStreams = <_GatedEventStream>[];
+
+final List<int?> _gatedSinceValues = <int?>[];
+
+final List<Completer<void>> _gatedCancelCompleters = <Completer<void>>[];
+
+final List<bool?> _gatedCancelledAtActEnd = <bool?>[];
+
+void _stubGatedEvents(_MockConnectionRepository repository) {
+  _gatedStreams.clear();
+  _gatedSinceValues.clear();
+  _gatedCancelCompleters.clear();
+  _gatedCancelledAtActEnd.clear();
+  when(() => repository.events(since: any(named: 'since')))
+      .thenAnswer((Invocation invocation) {
+        _gatedSinceValues.add(invocation.namedArguments[#since] as int?);
+        final Completer<void>? gate = _gatedStreams.isEmpty
+            ? Completer<void>()
+            : null;
+        if (gate != null) {
+          _gatedCancelCompleters.add(gate);
+        }
+        final _GatedEventStream stream = _GatedEventStream(gate);
+        _gatedStreams.add(stream);
+        return stream;
+      });
+}
+
+// Gates the first subscription's cancel future so a test can hold suspend()
+// in flight across a resume() and release it deterministically; later
+// subscriptions cancel immediately so closing the cubit never hangs.
+final class _GatedEventStream extends Stream<AgentEvent> {
+  new(this._cancelGate);
+
+  final Completer<void>? _cancelGate;
+
+  _GatedSubscription? subscription;
+
+  @override
+  StreamSubscription<AgentEvent> listen(
+    void Function(AgentEvent event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    final _GatedSubscription created = _GatedSubscription(_cancelGate, onData);
+    subscription = created;
+    return created;
+  }
+
+  void add(AgentEvent event) {
+    subscription?._deliver(event);
+  }
+}
+
+final class _GatedSubscription implements StreamSubscription<AgentEvent> {
+  new(this._cancelGate, this._dataHandler);
+
+  final Completer<void>? _cancelGate;
+  void Function(AgentEvent event)? _dataHandler;
+
+  bool cancelled = false;
+  bool _paused = false;
+
+  @override
+  Future<void> cancel() {
+    cancelled = true;
+    return _cancelGate?.future ?? Future<void>.value();
+  }
+
+  void _deliver(AgentEvent event) {
+    if (cancelled) {
+      return;
+    }
+    _dataHandler?.call(event);
+  }
+
+  @override
+  void onData(void Function(AgentEvent event)? handler) {
+    _dataHandler = handler;
+  }
+
+  @override
+  void onError(Function? handler) {}
+
+  @override
+  void onDone(void Function()? handler) {}
+
+  @override
+  void pause([Future<void>? resumeSignal]) {
+    _paused = true;
+  }
+
+  @override
+  void resume() {
+    _paused = false;
+  }
+
+  @override
+  bool get isPaused => _paused;
+
+  @override
+  Future<E> asFuture<E>([E? futureValue]) => Future<E>.value(futureValue);
 }

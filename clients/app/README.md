@@ -49,15 +49,16 @@ diagnostics** button includes the base URL only.
   the demo tool performs no I/O.
 - **Mobile:** manual gate only, not run yet: no device is available in the dev
   container and CI does not build or run mobile. On an Android or iOS device,
-  run against a daemon reachable from the device (devd on the host LAN or a
-  real daemon) with `--dart-define=ALTERIONE_BASE_URL=<reachable-url>` and
+  run against a daemon reachable from the device with
+  `--dart-define=ALTERIONE_BASE_URL=<reachable-url>` and
   `--dart-define=ALTERIONE_TOKEN=<token>`; the token-file path above is a host
   path and does not exist on the device. Confirm the connection pane shows
   `Connected`, background the app for at least a minute, then foreground it:
   the pane's `Status` goes `Suspended` → `Connecting` → `Connected`, the
   approvals pane refreshes, and runs catch up. The `Status` transitions are the
-  evidence. Optional check: with the approval scenario above, trigger a chat
-  approval, background the app past its 60-second deadline, and foreground it:
+  evidence. Optional check: with the approval scenario above, trigger an
+  approval in the Chat pane (mode chat), background the app past its
+  60-second deadline, and foreground it:
   the approval is gone, refused server-side.
 
 ## Tests
