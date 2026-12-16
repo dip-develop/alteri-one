@@ -2,9 +2,10 @@
 
 > The AlteriOne Flutter client for desktop, web, and mobile.
 
-**Status:** pre-alpha, `publish_to: none`. M10 Batch 1 is the runnable desktop
-shell over the daemon `/v1` API; web follows in M11, and mobile lifecycle
-suspend/resume is in place pending the manual gate below.
+**Status:** pre-alpha, `publish_to: none`. M10 delivers the desktop shell over
+the daemon `/v1` API (chat, runs, approvals, diagnostics) and the mobile
+lifecycle suspend/resume pending the manual gate below; the web client and the
+memory panes follow in M11.
 
 ## Run against the dev harness
 
