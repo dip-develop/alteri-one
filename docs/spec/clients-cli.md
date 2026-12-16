@@ -34,7 +34,7 @@ Rules:
 
 ## 20. Flutter client `alteri_one_app`
 
-One project for macOS, Windows, Linux, web, Android, and iOS. Order: desktop (macOS, Linux, and Windows) first, then web, then mobile. The web build is served by the daemon from the same origin.
+One project for macOS, Windows, Linux, web, Android, and iOS. Order: desktop (macOS, Linux, and Windows) first, then web, then mobile. The web build is served by the daemon from the same origin; the web client is deferred to M11 ([ADR-0058](../adr/0058-web-client-and-memory-deferred.md)). The presenters use `flutter_bloc` and `di/` uses `get_it` ([ADR-0055](../adr/0055-client-state-management-and-di.md)); the pending tool input reaches the client under `read.io` ([ADR-0056](../adr/0056-approval-input-scope.md)), and mobile lifecycle handling is [ADR-0057](../adr/0057-client-mobile-lifecycle.md).
 
 Layers:
 - `data/`: repositories built on `alteri_one_client`.

@@ -8,7 +8,7 @@
 
 AlteriOne covers the three kinds of work that products usually split apart — answering questions in a dialog, executing tasks to completion, and working in the background by reacting to events — as **one runtime** with one journal, one memory, one permission model, and one set of extensions. It has a single owner and no multi-user mode. Written in Dart, buildable as a native binary.
 
-> **Status: pre-alpha.** The specification is complete (`docs/spec/`, version 1.4). M0–M9 are implemented; release gates remain (manual real-server and non-Linux checks); M10 (clients) is a placeholder scaffold; M11 (public release) is future. APIs are not stable; do not depend on published packages until `1.0.0`.
+> **Status: pre-alpha.** The specification is complete (`docs/spec/`, version 1.4). M0–M10 are implemented: the core, the CLI, and the Flutter client for desktop and mobile lifecycle (web and memory panes deferred to M11); manual release gates remain (real-server, desktop GUI, and mobile device checks); M11 (public release) is future. APIs are not stable; do not depend on published packages until `1.0.0`.
 
 ## Why AlteriOne
 
@@ -51,7 +51,7 @@ One Dart workspace (lock file generated, not committed, shared resolution) plus 
 | `runtime/core` | `alteri_one_core` | domain, run state, `PolicyGate`, HTTP server |
 | `runtime/cli` | `alteri_one_cli` | `alterione` CLI commands (library) |
 | `runtime/bin` | `alteri_one_bin` | `alterione` entry point, `build` command |
-| `clients/app` | `alteri_one_app` | Flutter client scaffold (M10) |
+| `clients/app` | `alteri_one_app` | Flutter client: desktop shell and mobile lifecycle (M10) |
 | `clients/site` | `alteri_one_site` | website scaffold (M11), [alteri.one](https://alteri.one) (Jaspr SSR) |
 | `e2e` | `alteri_one_e2e` | end-to-end tests: daemon, extensions, client |
 | `tools/` | — | `arch_check`, `codegen_check`, `docs_check`, `metrics`, signing |
@@ -76,7 +76,7 @@ dart run melos run ci              # format, analyze, arch, test
 
 `dart run melos run ci` covers format, analyze, arch, and test; the generated-code check runs separately as `dart run tools/codegen_check/bin/codegen_check.dart`.
 
-M0–M9 are implemented; release gates remain (manual real-server and non-Linux checks). M10 (clients) is a placeholder scaffold and M11 (public release) is future. The runtime follows milestone by milestone (see the [roadmap](docs/spec/roadmap.md)).
+M0–M10 are implemented; manual release gates remain (real-server, desktop GUI, and mobile device checks). Web and the memory panes are deferred to M11 (public release). The runtime follows milestone by milestone (see the [roadmap](docs/spec/roadmap.md)).
 
 ## Documentation
 
