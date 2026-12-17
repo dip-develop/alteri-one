@@ -1,0 +1,27 @@
+# Features shown on the site (docs/spec/clients-cli.md section 21).
+- title: One runtime, three run modes
+  body: >-
+    Chat answers in a dialog, task executes a goal to completion, and resident
+    works in the background reacting to triggers. All three are the same
+    runtime with one journal, one memory, and one permission model.
+- title: Extensions, not hard-coded skills
+  body: >-
+    The core knows nothing about email, code, or the home. Everything else
+    arrives as an extension, built in or loaded as a signed module.
+- title: The policy gate decides
+  body: >-
+    The model never decides whether a tool runs. PolicyGate checks rights,
+    risk, and taints, and the owner approves a write in the dialog or the
+    client card.
+- title: One owner, your machines
+  body: >-
+    A personal assistant for one owner: no accounts and no multi-user mode.
+    Your devices are clients with tokens and scopes.
+- title: Yours to assemble
+  body: >-
+    Personal builds choose the extensions and providers they contain. The
+    minimal build is chat only; the official build ships the repository set.
+- title: Local first
+  body: >-
+    One native binary runs on your laptop and listens on loopback. No runtime
+    and no package manager are needed on the machine.

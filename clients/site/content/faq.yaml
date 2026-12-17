@@ -1,0 +1,28 @@
+# Frequently asked questions (docs/spec/product.md).
+- question: Is AlteriOne a hosted service?
+  answer: >-
+    No. AlteriOne is a personal assistant you run yourself: a local-mode
+    daemon on your own machine listens on loopback. Remote mode is post-MVP.
+- question: Does it have accounts or teams?
+  answer: >-
+    No. One instance has one owner. Your devices are clients with tokens and
+    scopes, not users, and there is no multi-user mode.
+- question: What is the difference between chat, task, and resident?
+  answer: >-
+    Chat answers a question in a dialog, task executes a goal to completion
+    with a workspace, checkpoints, and a budget, and resident reacts to
+    triggers such as a schedule or a webhook.
+- question: Can the model run a tool without asking?
+  answer: >-
+    The policy gate decides whether a tool runs. A write tool waits for the
+    owner's approval in the terminal, the API, or the desktop card.
+- question: Can I add my own tools?
+  answer: >-
+    Yes. Tools arrive as extensions, either built in or loaded as signed
+    modules, and a personal build chooses which ones it contains.
+- question: What is it built with?
+  answer: >-
+    Dart 3.14. The core compiles to a native binary, the CLI is alterione,
+    and the desktop client is Flutter.
+- question: What license is it under?
+  answer: Apache-2.0.

@@ -83,6 +83,33 @@ void main() {
     }
   });
 
+  test('site allows design, jaspr, and yaml but not other packages', () {
+    final tmp = Directory.systemTemp.createTempSync('arch_check_site_');
+    try {
+      final designDir = Directory('${tmp.path}/packages/design')
+        ..createSync(recursive: true);
+      File('${designDir.path}/pubspec.yaml')
+          .writeAsStringSync('name: alteri_one_design\n');
+      final siteDir = Directory('${tmp.path}/clients/site')
+        ..createSync(recursive: true);
+      File('${siteDir.path}/pubspec.yaml').writeAsStringSync(
+        'name: alteri_one_site\ndependencies:\n'
+        '  alteri_one_design: ^0.2.0\n'
+        '  jaspr: ^0.23.5\n'
+        '  yaml: ^3.1.4\n'
+        '  http: ^1.0.0\n',
+      );
+      final violations = ArchChecker().check(tmp);
+      expect(
+        violations,
+        contains('clients/site: dependency not allowed: http'),
+      );
+      expect(violations.length, 1);
+    } finally {
+      tmp.deleteSync(recursive: true);
+    }
+  });
+
   test('current repo has no violations', () {
     var dir = Directory.current;
     while (dir.path != dir.parent.path &&

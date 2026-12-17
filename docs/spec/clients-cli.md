@@ -57,7 +57,8 @@ Rules:
 
 - Jaspr with SSR.
 - Design tokens come from `alteri_one_design` (`tokens.yaml` → CSS variables). Colors are changed in one file for both the website and the app.
-- The site imports `package:alteri_one_design/tokens.dart`, the pure-Dart entry point with `TokenSpec` and the renderer. The Flutter `AlteriOneTokens` `ThemeExtension` is only on `package:alteri_one_design/alteri_one_design.dart`, which imports `dart:ui`; the site must not import it. CSS variables remain for M11.
-- Content is stored in YAML: features, installation, links, FAQ.
+- The site imports `package:alteri_one_design/tokens.dart`, the pure-Dart entry point with `TokenSpec` and the renderer. The Flutter `AlteriOneTokens` `ThemeExtension` is only on `package:alteri_one_design/alteri_one_design.dart`, which imports `dart:ui`; the site must not import it. The site turns `tokens.yaml` into `:root` CSS custom properties (one generator over `TokenSpec`) and its style rules refer only to those variables; no colour literal appears outside the token block.
+- Content is stored in YAML: features, installation, links, FAQ, loaded from `content/*.yaml` by the `yaml` package (the site's only non-jaspr dependency besides `alteri_one_design`).
+- The site is rendered on the server (`lib/main.server.dart`, Jaspr `static` mode) with no client entry point and no `@client` component: the page has no client-side state. It passes its style rules to `Jaspr.initializeApp` itself instead of using the `jaspr_builder`-generated options file, because `jaspr_builder` 0.23.5 requires analyzer 12 while the workspace pins analyzer 14; a jaspr builder version compatible with the workspace analyzer replaces that when it is released.
 - The website is deployed through its own pipeline, separate from daemon releases.
-- The website does not depend on the core. It uses only `alteri_one_design` and its content.
+- The website does not depend on the core. It uses only `alteri_one_design`, `jaspr`, `yaml`, and its content.
