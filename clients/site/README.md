@@ -22,6 +22,17 @@ The style sheet reads `packages/design/tokens.yaml` through the pure-Dart
 custom properties (`--alteri-color-*`, `--alteri-space-*`, and so on). No
 colour literal appears outside that block.
 
+## Build and deploy
+
+```sh
+# from clients/site: renders index.html and copies web/ (CNAME, favicon, robots)
+dart run tool/build_static.dart build/site
+```
+
+`.github/workflows/pages.yml` runs the same command and publishes
+`build/site` to GitHub Pages (`alteri.one`) on a push to main touching the
+site or on a manual dispatch (ADR-0059).
+
 ## Tests
 
 ```sh
