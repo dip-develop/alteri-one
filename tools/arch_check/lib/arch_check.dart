@@ -171,7 +171,8 @@ class ArchChecker {
             dep == 'flutter' ||
             dep == 'material_ui';
       case 'site':
-        return dep == 'jaspr';
+        // `yaml` parses the site content (docs/spec/clients-cli.md §21).
+        return dep == 'jaspr' || dep == 'yaml';
       case 'e2e':
         return true;
       case 'tools':

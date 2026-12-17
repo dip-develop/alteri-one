@@ -197,7 +197,7 @@ Generated files (`*.g.dart`, `*.schemantic.dart`, `*.config.dart`) are never edi
 | `runtime/cli` | contracts, client, args | core |
 | `runtime/bin` | core, cli | extensions directly (only through a personal build) |
 | `clients/app` | contracts, client, design, bloc, flutter_bloc, injectable, get_it, Flutter, material_ui | core |
-| `clients/site` | design, jaspr | everything else |
+| `clients/site` | design, jaspr, yaml | everything else |
 | `e2e` | any workspace member | — |
 | `tools/*` | any dev dependencies | must not become runtime dependencies |
 | `tools/signing` | contracts, alteri_one_extension_signing, yaml | must not become a runtime dependency of the shipped product |

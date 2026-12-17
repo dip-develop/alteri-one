@@ -1,0 +1,11 @@
+# Header and footer links on the site.
+- label: Specification
+  href: https://github.com/dip-develop/alteri-one/tree/main/docs/spec
+- label: Architecture decisions
+  href: https://github.com/dip-develop/alteri-one/tree/main/docs/adr
+- label: Repository
+  href: https://github.com/dip-develop/alteri-one
+- label: Releases
+  href: https://github.com/dip-develop/alteri-one/releases
+- label: Issues
+  href: https://github.com/dip-develop/alteri-one/issues

@@ -1,0 +1,13 @@
+# How to get AlteriOne (docs/spec/clients-cli.md sections 19 and 22, docs/spec/dart-language.md).
+- label: Build the binary from source
+  command: dart build cli -t alteri_one_bin/bin/alterione.dart -o build
+- label: Start the daemon
+  command: alterione serve
+- label: Check the setup
+  command: alterione doctor
+- label: Run a task
+  command: alterione run "summarise notes.txt" --mode task --follow
+- label: Chat in the terminal
+  command: alterione chat
+- label: Build your own binary from your distribution
+  command: alterione build <dir> --key-id <id> --install

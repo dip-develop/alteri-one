@@ -2,18 +2,33 @@
 
 > The [alteri.one](https://alteri.one) website, built with Jaspr server-side rendering.
 
-**Status:** pre-alpha, `publish_to: none`. Placeholder scaffold for M11; the
-site implementation follows the roadmap.
+**Status:** pre-alpha, `publish_to: none`. M11 Step 1: the home page is
+rendered on the server from YAML content and the design tokens.
 
 ## Entry points
 
-- `lib/alteri_one_site.dart` — the library barrel; the site pages are not
-  implemented yet.
+- `lib/main.server.dart` — the SSR entry point: loads the site bundle and
+  runs `SiteApp`.
+- `lib/alteri_one_site.dart` — the library barrel: `SiteApp`, `SiteContent`,
+  `SiteBundle`, the token CSS renderer, and the site styles.
+- `content/*.yaml` — the page content: `features`, `installation`, `links`,
+  and `faq`.
+- `web/` — static assets (`favicon.svg`, `robots.txt`).
+
+## Tokens
+
+The style sheet reads `packages/design/tokens.yaml` through the pure-Dart
+`package:alteri_one_design/tokens.dart` entry point and renders `:root` CSS
+custom properties (`--alteri-color-*`, `--alteri-space-*`, and so on). No
+colour literal appears outside that block.
 
 ## Tests
 
-No tests yet; M11 adds the site tests and the `dart test` target.
+```sh
+dart test
+```
 
 ## Documentation
 
 - [Roadmap](../../docs/spec/roadmap.md)
+- [Website specification](../../docs/spec/clients-cli.md) (section 21)

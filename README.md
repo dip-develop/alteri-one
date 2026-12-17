@@ -52,7 +52,7 @@ One Dart workspace (lock file generated, not committed, shared resolution) plus 
 | `runtime/cli` | `alteri_one_cli` | `alterione` CLI commands (library) |
 | `runtime/bin` | `alteri_one_bin` | `alterione` entry point, `build` command |
 | `clients/app` | `alteri_one_app` | Flutter client: desktop shell and mobile lifecycle (M10) |
-| `clients/site` | `alteri_one_site` | website scaffold (M11), [alteri.one](https://alteri.one) (Jaspr SSR) |
+| `clients/site` | `alteri_one_site` | [alteri.one](https://alteri.one) website (Jaspr SSR, M11) |
 | `e2e` | `alteri_one_e2e` | end-to-end tests: daemon, extensions, client |
 | `tools/` | — | `arch_check`, `codegen_check`, `docs_check`, `metrics`, signing |
 | `distributions/` | — | personal build descriptions (YAML only) |
