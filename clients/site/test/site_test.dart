@@ -5,7 +5,6 @@ import 'dart:io';
 
 import 'package:alteri_one_site/alteri_one_site.dart';
 import 'package:jaspr/dom.dart';
-import 'package:jaspr/server.dart';
 import 'package:jaspr_test/server_test.dart';
 
 late SiteBundle bundle;
@@ -13,7 +12,7 @@ late SiteBundle bundle;
 void main() {
   setUpAll(() async {
     bundle = await SiteBundle.load();
-    Jaspr.initializeApp(options: ServerOptions(styles: () => bundle.styles));
+    initializeSite(bundle);
   });
 
   group('content', () {
@@ -105,6 +104,20 @@ void main() {
         '',
       );
       expect(withoutTokens, isNot(matches(RegExp(r'#[0-9A-Fa-f]{3,8}\b'))));
+    });
+  });
+
+  group('static site', () {
+    test('writes index.html and copies web assets', () async {
+      final Directory out = Directory.systemTemp.createTempSync('site_out_');
+      addTearDown(() => out.deleteSync(recursive: true));
+      await buildStaticSite(bundle, out, webDir: Directory('web'));
+      final String html = File('${out.path}/index.html').readAsStringSync();
+      expect(html, contains('AlteriOne'));
+      expect(html, contains('--alteri-color-background'));
+      expect(File('${out.path}/CNAME').readAsStringSync().trim(), 'alteri.one');
+      expect(File('${out.path}/favicon.svg').existsSync(), isTrue);
+      expect(File('${out.path}/robots.txt').existsSync(), isTrue);
     });
   });
 

@@ -15,6 +15,6 @@ import 'alteri_one_site.dart';
 
 Future<void> main() async {
   final SiteBundle bundle = await SiteBundle.load();
-  Jaspr.initializeApp(options: ServerOptions(styles: () => bundle.styles));
+  initializeSite(bundle);
   runApp(SiteApp(content: bundle.content, styles: bundle.styles));
 }

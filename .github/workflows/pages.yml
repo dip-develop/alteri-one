@@ -1,0 +1,90 @@
+name: Site
+
+# Publishes alteri.one (clients/site) to GitHub Pages.
+#
+# The site has its own pipeline, separate from daemon releases
+# (docs/spec/clients-cli.md section 21, ADR-0059).
+#
+#  - It runs on a push to main and on a manual dispatch, never on a pull
+#    request: an unreviewed PR must not put HTML on the project's domain.
+#  - The build uses the same Flutter toolchain as CI because the site is a
+#    workspace member and resolving the workspace needs Flutter (root
+#    AGENTS.md); there is no shared pinned image yet (M11 Step 2).
+#  - The site is static: `tool/build_static.dart` renders the SSR component
+#    once to index.html and copies `web/` (CNAME, favicon, robots) beside it.
+#    There is no client bundle to build.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'clients/site/**'
+      - 'packages/design/tokens.yaml'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Never let two deploys race: a cancelled older deploy must not overwrite a
+# newer one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.50.1
+
+jobs:
+  build:
+    name: Build the site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Resolve workspace
+        run: flutter pub get
+
+      - name: Build static site
+        working-directory: clients/site
+        run: dart run tool/build_static.dart build/site
+
+      - name: Verify output
+        working-directory: clients/site
+        run: |
+          set -euo pipefail
+          test -f build/site/index.html
+          test -f build/site/CNAME
+          test -f build/site/favicon.svg
+          test -f build/site/robots.txt
+          grep -q 'alteri.one' build/site/CNAME
+          grep -q 'AlteriOne' build/site/index.html
+          grep -q -- '--alteri-color-background' build/site/index.html
+          echo "site output verified"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: clients/site/build/site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
