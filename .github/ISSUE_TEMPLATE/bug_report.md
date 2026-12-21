@@ -1,7 +1,7 @@
 ---
 name: Bug report
 about: Something does not work as the specification says it should
-labels: bug
+labels: type:bug
 ---
 
 <!-- Security issues go through the private channel in SECURITY.md, never a public issue. -->
