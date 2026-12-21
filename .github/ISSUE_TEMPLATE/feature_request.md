@@ -1,7 +1,7 @@
 ---
 name: Feature request or idea
 about: Suggest an idea for AlteriOne
-labels: enhancement
+labels: type:feature
 ---
 
 **Problem to solve**
