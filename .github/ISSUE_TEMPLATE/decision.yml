@@ -1,0 +1,40 @@
+name: Decision
+about: Record an architecture or design decision (ADRs live in docs/adr/)
+labels: ["type:decision"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Decisions are recorded as ADRs in `docs/adr/` — this issue is the
+        discussion and tracking counterpart. When an ADR is filed, link it here.
+        Per `AGENTS.md`, PolicyGate, taint labels, run capabilities and the host
+        API are owner decisions; security matters go through SECURITY.md, never
+        a public issue.
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What problem or question forces a decision? Link the relevant section of `docs/spec/`.
+    validations:
+      required: true
+  - type: textarea
+    id: options-considered
+    attributes:
+      label: Options considered
+      description: The alternatives with their trade-offs, including "do nothing".
+    validations:
+      required: true
+  - type: textarea
+    id: chosen-option
+    attributes:
+      label: Chosen option
+      description: Which option was chosen, and by whom (owner decision or agent proposal).
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Rationale
+      description: Why this option wins; what it rules out or defers.
+    validations:
+      required: true
