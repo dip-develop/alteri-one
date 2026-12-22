@@ -150,7 +150,7 @@ final class AlteriOneCli {
       ..addOption(
         'mode',
         allowed: const <String>['chat', 'task', 'resident'],
-        defaultsTo: 'chat',
+        defaultsTo: 'task',
         help: 'run mode',
       )
       ..addOption('profile', help: 'profile to run (defaults to the mode)')

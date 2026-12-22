@@ -18,8 +18,9 @@ import '../exit_code.dart';
 /// is set.
 ///
 /// The wire API carries a profile and an input (docs/spec/api.md, section
-/// 16.3); [mode] selects the profile when `--profile` is absent, so `--mode
-/// task` runs the `task` profile unless overridden.
+/// 16.3); [mode] is sent to the daemon and selects the default profile when
+/// `--profile` is absent, so `--mode task` runs the `task` profile unless
+/// overridden.
 final class RunCommand extends Command {
   /// Creates the run command.
   const new({
@@ -53,6 +54,7 @@ final class RunCommand extends Command {
       final String runId = await client.createRun(
         profile: profile,
         input: text,
+        mode: mode,
       );
       if (!follow) {
         if (jsonOutput) {
