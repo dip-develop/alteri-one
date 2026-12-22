@@ -41,6 +41,7 @@ final class ChatCommand extends Command {
         final String runId = await client.createRun(
           profile: profile,
           input: text,
+          mode: 'chat',
         );
         if (jsonOutput) {
           io.out.writeln(

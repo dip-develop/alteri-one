@@ -121,9 +121,10 @@ void main() {
       final MockClient client = MockClient((http.Request request) async {
         if (request.method == 'POST' && request.url.path == '/v1/runs') {
           expect(jsonDecode(request.body), <String, Object?>{
-            'profile': 'chat',
+            'profile': 'task',
             'input': 'hi',
             'session_id': null,
+            'mode': 'task',
           });
           return _json(<String, Object?>{'run_id': 'run-1'});
         }
@@ -178,6 +179,30 @@ void main() {
       expect((decoded! as Map<String, Object?>)['run_id'], 'run-9');
     });
 
+    test('--mode chat sends the explicit mode and profile', () async {
+      final StringBuffer out = StringBuffer();
+      final MockClient client = MockClient((http.Request request) async {
+        if (request.method == 'POST' && request.url.path == '/v1/runs') {
+          expect(jsonDecode(request.body), <String, Object?>{
+            'profile': 'chat',
+            'input': 'hi',
+            'session_id': null,
+            'mode': 'chat',
+          });
+          return _json(<String, Object?>{'run_id': 'run-2'});
+        }
+        return http.Response('unexpected', 500);
+      });
+
+      final int code = await _cli(
+        client,
+        out: out,
+      ).run(<String>['run', 'hi', '--mode', 'chat']);
+
+      expect(code, ExitCode.success);
+      expect(out.toString(), contains('run-2'));
+    });
+
     test('a bad --mode is a usage error (exit 2)', () async {
       final MockClient client = MockClient(
         (http.Request request) async =>
@@ -196,6 +221,12 @@ void main() {
       final StringBuffer out = StringBuffer();
       final MockClient client = MockClient((http.Request request) async {
         if (request.method == 'POST' && request.url.path == '/v1/runs') {
+          expect(jsonDecode(request.body), <String, Object?>{
+            'profile': 'chat',
+            'input': 'hello',
+            'session_id': null,
+            'mode': 'chat',
+          });
           return _json(<String, Object?>{'run_id': 'run-1'});
         }
         return _sse(
