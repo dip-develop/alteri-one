@@ -7,7 +7,9 @@ HMAC scheme, and the triggered-run mode, plus the `service install` platform
 matrix and the T20 status. The spike is the gate for T20 and the trigger open
 checks in `docs/spec/open-questions.md`, and the first acceptance criterion of
 `docs/plan/M9.md`. It is the design record ADR-0036 and ADR-0037 were filed
-from (both Accepted).
+from (both Accepted). The Linux systemd user unit was installed, started, and
+verified on the owner's host on 2026-12-22 (issue #217), then torn down; see
+the dated section at the end of this file.
 
 ## Why
 
@@ -209,3 +211,68 @@ filed and Accepted.
 - ADRs: ADR-0036 (trigger configuration surface + persistence +
   missed-run-at-startup + webhook HMAC) and ADR-0037 (triggered/`resident` run
   creation and `service install` across platforms), both filed and Accepted
+
+## Linux systemd user unit — verified then torn down (2026-12-22, issue #217)
+
+Issue #217 asks for the systemd unit to be installed and started on Linux. This
+host has a usable systemd user session (`ps -p 1` → `systemd`;
+`systemctl --user status` works; `XDG_RUNTIME_DIR=/run/user/1000`), so the gate
+was run for real and **torn down afterwards**: the unit was stopped, disabled
+and removed, and every directory the run created was deleted. The host is as it
+was found.
+
+**Environment:** owner host, `Linux DM-PC 7.3.10-1-cachyos #1 SMP PREEMPT_DYNAMIC
+Sun, 20 Dec 2026 19:07:54 +0000 x86_64 GNU/Linux`; Dart SDK 3.14.2 (stable) on
+`linux_x64`. Binary: the minimal personal build
+(`dart run runtime/bin/bin/alterione.dart build distributions/minimal`, exit 0;
+bundle at `build/distributions/minimal/build/bundle/bin/main`, AOT via
+`dart build cli`). `serve` fails closed without a model provider, so a local
+`llama-server` 1.1.0-dev was started with `chista-2b-Q4_K_M.gguf` (CPU-only) on
+port 8123 purely as boot infrastructure for the provider probe — **not** an M3
+conformance run; it was stopped after the gate.
+
+### Command sequence and results
+
+| Step | Command | Result |
+|---|---|---|
+| install | `<bundle>/bin/main service install` | exit 0; wrote `~/.config/systemd/user/alterione.service`, ran `systemctl --user enable` (`service: install ok (…)`) |
+| deviation | patched `ExecStart` to the absolute bundle path | required: the generated unit ships the bare `alterione serve`, which resolves through PATH; systemd user units do not put `~/.local/bin` or a build dir on PATH. The generator's own comment recommends passing a full path; no CLI flag exposes it yet (follow-up candidate) |
+| first start | `systemctl --user start alterione` | **failed**: `status=226/NAMESPACE`, restart loop — `Required path '/home/dimoshka/.cache/alterione' not found while mounting`. The generated unit lists `ReadWritePaths=%h/.local/share/alterione %h/.config/alterione %h/.cache/alterione`, and `ReadWritePaths=` requires the directories to exist at start; on a fresh host they do not (follow-up candidate: `StateDirectory=` or an install-time `mkdir`) |
+| after creating the three app dirs | `systemctl --user restart alterione` | **active (running)**; `Main PID … (dart:libdartaot)`; cgroup `Memory: 6.8M (max: 2G …)`; `/proc/<pid>/statm` idle RSS 14.0 MB |
+| daemon came up | `journalctl --user -u alterione` | `alterione: serving on port 40269` and `alterione: extension trust: none (loaded extensions are rejected)` |
+| teardown | `systemctl --user stop`; `<bundle>/bin/main service uninstall`; `systemctl --user daemon-reload` | stop exit 0; uninstall exit 0 (`service: uninstall ok`); `systemctl --user status alterione` → `Unit alterione.service could not be found.`; no leftover symlink in `default.target.wants` |
+| host cleanup | removed `~/.config/alterione`, `~/.local/share/alterione`, `~/.cache/alterione` (none existed before the run), stopped llama-server | health endpoint unreachable afterwards |
+
+Verbatim status while active:
+
+```
+● alterione.service - AlteriOne daemon
+     Loaded: loaded (/home/dimoshka/.config/systemd/user/alterione.service; enabled; preset: enabled)
+     Active: active (running) since Tue 2026-12-22 16:53:28 CET; 3s ago
+   Main PID: 31291 (dart:libdartaot)
+      Tasks: 5 (limit: 37589)
+     Memory: 6.8M (max: 2G, available: 1.9G, peak: 7.2M)
+```
+
+### Findings worth a follow-up
+
+1. The generated unit's `ReadWritePaths=` fails on a fresh host (`226/NAMESPACE`
+   restart loop) because the app directories do not exist yet; the unit or the
+   install path should create them (or use `StateDirectory=`).
+2. `service install` has no way to pass the binary's full path as the serve
+   command, so a non-PATH installation needs a manual unit edit.
+
+### What this does not do
+
+It does not verify the remote system-unit path (`/etc/systemd/system`, requires
+root), macOS launchd, or Windows `schtasks` — those remain manual per-OS gates
+(T20). It is not an M3 conformance run and does not check any issue #217 box;
+the boxes are checked when the evidence PR merges.
+
+### Artifacts
+
+- Spike: this file; script companion for the build/measure layers:
+  `docs/spikes/m4-aot-metrics.sh`
+- Spec: `docs/spec/deployment.md` §18.5–18.7; plan: `docs/plan/M9.md`
+- Open check: `docs/spec/open-questions.md`, T20
+- Issue: #217 ("systemd unit installed and started on Linux")

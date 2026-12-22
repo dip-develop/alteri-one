@@ -5,7 +5,9 @@ facts and the process/stdio host-call design before M7 Step 2 (host process
 capability) and Steps 3–4 (JSON-RPC client and lifecycle) are built. The spike
 is the gate for T17 in `docs/spec/open-questions.md` (section 25.2) and the
 first acceptance criterion of `docs/plan/M7.md`. It revisits
-[ADR-0004](../adr/0004-lsp-client.md).
+[ADR-0004](../adr/0004-lsp-client.md). The M7 e2e was re-run against a real
+`dart language-server` on the owner's Linux host on 2026-12-22 (issue #217);
+see the dated section at the end of this file.
 
 ## Why
 
@@ -152,3 +154,63 @@ public `packages/` API change), the JSON-RPC client (Step 3), or the lifecycle
 - ADRs (Step 10): ADR-0033 (process host-call capability), ADR-0034 (extension
   configuration delivery); the in-house LSP client is not a separate filed ADR
   (ADR-0004 stands, revisited by this spike)
+## Release-gate re-run against a real `dart language-server` (2026-12-22, issue #217)
+
+Issue #217 asks for the LSP e2e (`e2e/test/alteri_one_m7_e2e_test.dart`) to be
+run against a real `dart language-server` on release hardware, not only the CI
+fake. This host has a usable Dart SDK, so the gate was run for real and torn
+down afterwards; nothing on the host was left behind.
+
+**Environment:** Dart SDK 3.14.2 (stable) (Tue Dec 1 00:07:37 2026 -0800) on
+`linux_x64`, resolved via fvm at `~/fvm/versions/stable/bin/dart`; Flutter
+3.50.2 (stable, same fvm install); `Linux DM-PC 7.3.10-1-cachyos #1 SMP
+PREEMPT_DYNAMIC Sun, 20 Dec 2026 19:07:54 +0000 x86_64 GNU/Linux`. The test's
+`_resolveDartOrNull` resolved `Platform.resolvedExecutable` (the fvm Dart), so
+the soft-skip did not trigger and the real-server test ran.
+
+### Command
+
+```sh
+flutter pub get            # repository root (workspace resolution)
+cd e2e && flutter pub run test test/alteri_one_m7_e2e_test.dart -r expanded
+```
+
+(`flutter pub run test`, not `dart test`: the workspace Flutter wall noted at
+the top of this file still applies.)
+
+### Result
+
+Verbatim output, exit code 0:
+
+```
+00:00 +0: loading test/alteri_one_m7_e2e_test.dart
+00:00 +0: M7 Step 9 LSP e2e a task run hovers, plans a rename, applies it, and reads diagnostics
+warning: prompt file "/tmp/alterione_m7_e2e_HVXBER/.config/alterione/prompts/assistant.prompt" for profile "assistant" does not exist; using the built-in context instead
+00:00 +1: M7 Step 9 LSP e2e the fake host rejects an edit outside the workspace root
+00:00 +2: M7 Step 9 LSP e2e a denied write does not change the file
+warning: prompt file "/tmp/alterione_m7_e2e_LXSDLG/.config/alterione/prompts/assistant.prompt" for profile "assistant" does not exist; using the built-in context instead
+00:00 +3: All tests passed!
+```
+
+| Fact | Result |
+|---|---|
+| Real-server test (`a task run hovers, plans a rename, applies it, and reads diagnostics`) | **pass** against the real `dart language-server` spawned from the fvm Dart SDK 3.14.2 |
+| Fake-host gate test (`the fake host rejects an edit outside the workspace root`) | pass |
+| PolicyGate DENY test (`a denied write does not change the file`) | pass |
+| Total | 3/3 passed, exit code 0 |
+| Soft-skip triggered? | no — a real `dart` was on the resolved executable path |
+
+The prompt-file warnings are expected: the temporary profile has no
+`prompts/assistant.prompt`, so the built-in context is used.
+
+### What this does not do
+
+It does not run any other language server, and it does not replace the M3
+real-`llama-server` conformance gate (still open on issue #217). The e2e runs
+under the JIT VM by design (file header: AOT/loaded parity is the M5 e2e's
+concern).
+
+### Artifacts
+
+- Test: `e2e/test/alteri_one_m7_e2e_test.dart`
+- Issue: #217 ("Run the LSP e2e against a real `dart language-server`")
