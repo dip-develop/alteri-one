@@ -9,7 +9,7 @@ in `docs/plan/M0.md`.
 
 | Component | Status | Notes |
 |---|---|---|
-| llama-server | not installed | No `llama-server` binary on PATH or in the filesystem. T5 and T6 left open with mitigation. |
+| llama-server | not installed (stale; see update below) | No `llama-server` binary on PATH or in the filesystem at M0. Found 2026-12-23 at `/usr/local/bin/llama-server` (1.1.0-dev, build 12881). T5 and T6 remain open pending verification. |
 | Dart SDK | 3.13.5 | `dart language-server` subcommand available; T17 can proceed in M7. |
 | mcp_dart | not cached | Available 2.4.3 on pub.dev; T16 can proceed in M8. Cached fallback: `dart_mcp` 0.5.2. |
 | keyring (keyring_core / keyring_native) | not cached | 1.0.0 available on pub.dev. Rust toolchain and Secret Service absent on this host. |
@@ -38,6 +38,15 @@ Melos 8.9.0 scripts and `melos exec` flags verified; see `open-questions.md` Q2.
 JSON Schema (T5) nor the complete flag list (T6) could be verified. Mitigation:
 `doctor` blocks work until the server is configured; use the flags documented in
 `docs/spec/providers.md`. Re-run when a `llama-server` build is available.
+
+Update 2026-12-23: `llama-server` is installed on this host at
+`/usr/local/bin/llama-server` (`version: 1.1.0-dev (build 12881, commit
+779b413a6)`, built with GNU 16.2.1 for Linux x86_64), found during the #217
+release-gate spike; the M0 record above is stale from that date on. A real-model
+conformance run against it is recorded in
+[`m3-llamapulse-conformance.md`](m3-llamapulse-conformance.md). T5 and T6 remain
+open: `response_format` with JSON Schema and the complete tools/web-UI flag list
+have not been verified against this build.
 
 ### dart language-server (T17) — resolved (M7)
 The `dart language-server` subcommand was available on SDK 3.13.5; the M7 spike
