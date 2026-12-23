@@ -252,6 +252,33 @@ void main() {
       expect(err.toString(), contains('alterione serve'));
     });
 
+    test(
+      'a daemon that omits protocol_version fails the version check (exit 1)',
+      () async {
+        // Regression for #252.
+        final StringBuffer err = StringBuffer();
+        final Map<String, Object?> info = _info()..remove('protocol_version');
+        final MockClient client = _daemon(info, _report('configuration', 'ok'));
+
+        final int code = await _cli(client, err: err).run(<String>['doctor']);
+
+        expect(code, ExitCode.failure);
+        expect(err.toString(), contains('protocol mismatch'));
+      },
+    );
+
+    test('a daemon on a different major version fails (exit 1)', () async {
+      final StringBuffer err = StringBuffer();
+      final Map<String, Object?> info = _info();
+      info['protocol_version'] = 2;
+      final MockClient client = _daemon(info, _report('configuration', 'ok'));
+
+      final int code = await _cli(client, err: err).run(<String>['doctor']);
+
+      expect(code, ExitCode.failure);
+      expect(err.toString(), contains('protocol mismatch'));
+    });
+
     test('TLS and token-strength are M4b and not reported', () async {
       final StringBuffer out = StringBuffer();
       final MockClient client = _daemon(

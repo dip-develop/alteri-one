@@ -110,6 +110,44 @@ void main() {
     });
   });
 
+  group('default server info', () {
+    test(
+      'Daemon.load without an injected ServerInfo advertises protocol_version '
+      'on GET /v1/info',
+      () async {
+        // The production composition root (runtime/bin) calls Daemon.load with
+        // no serverInfo, so the default must carry the major version clients
+        // check on connect (docs/spec/api.md, section 16.5); a missing one
+        // makes `alterione doctor` fail against a healthy daemon (#252).
+        final profile = File(
+          '${paths().config}/profiles/${DaemonConfigLoader.profileFileName}',
+        )..createSync(recursive: true);
+        profile.writeAsStringSync(
+          'id: assistant\n'
+          'model: local\n'
+          'prompt: assistant\n'
+          'tools: [ext__echo]\n'
+          'risk_rules:\n'
+          '  read: allow\n',
+        );
+
+        final daemon = await Daemon.load(paths: paths(), environment: const {});
+        await daemon.start(
+          llm: FakeLlm(
+            (call, messages) =>
+                Turn('done', Message.assistant('done'), const []),
+          ),
+        );
+        addTearDown(daemon.stop);
+
+        final response = await _request(daemon.port, 'GET', 'v1/info');
+        expect(response.status, 200);
+        final body = jsonDecode(response.body) as Map<String, Object?>;
+        expect(body['protocol_version'], 1);
+      },
+    );
+  });
+
   group('single-instance lock', () {
     test('a second acquire while the first holds it is refused', () {
       final first = InstanceLock.acquire(paths().data);

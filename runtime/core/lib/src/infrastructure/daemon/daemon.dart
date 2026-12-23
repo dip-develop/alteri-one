@@ -767,8 +767,17 @@ final class Daemon {
     };
   }
 
-  static ServerInfo _defaultServerInfo() =>
-      ServerInfo(sdk: _sdkVersion(), capabilities: const ['sse']);
+  // The major protocol version the daemon speaks (docs/spec/api.md, section
+  // 16.5). A client refuses a missing or different major version, so the
+  // default info must advertise it; keep in sync with `supportedProtocolVersion`
+  // in packages/client.
+  static const int _defaultProtocolVersion = 1;
+
+  static ServerInfo _defaultServerInfo() => ServerInfo(
+    protocolVersion: _defaultProtocolVersion,
+    sdk: _sdkVersion(),
+    capabilities: const ['sse'],
+  );
 
   static String _sdkVersion() {
     // The SDK version is stamped by the build; a constant keeps the daemon
