@@ -499,7 +499,11 @@ Future<MetricResult> _measureToolCallOverhead() async {
 }
 
 /// The server info advertised by the measurement daemon.
-final ServerInfo _info = ServerInfo(sdk: '3.14.0', capabilities: const ['sse']);
+final ServerInfo _info = ServerInfo(
+  protocolVersion: 1,
+  sdk: '3.14.0',
+  capabilities: const ['sse'],
+);
 
 /// The environment note recorded with the report.
 String _environmentNote(Map<String, String> env) {
