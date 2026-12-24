@@ -390,3 +390,72 @@ Not committed (host-local only): server log
 `/tmp/opencode/conformance-217-qwen35b-run2.log`, probe payload
 `/tmp/opencode/probe-217-qwen.json`. The spike's llama-server (port 8080) was
 stopped after the run; the owner's Unsloth Studio on port 8888 was left untouched.
+
+## Real-server run 3 (2026-12-24, gate cleared, issue #217)
+
+Status: **gate cleared.** All six scenarios pass on two consecutive runs against a
+real `llama-server` with a tool-capable model, using the raised 512-token
+scenario budget from this PR. The budget change was approved by the owner after
+run 2 showed a reasoning model spending the 128-token budget on its reasoning
+channel.
+
+### Environment
+
+| Fact | Result |
+|---|---|
+| Date and operator | 2026-12-24, agent spike for #217 (owner host) |
+| llama-server | `/home/dimoshka/.unsloth/llama.cpp/build/bin/llama-server`, `version: 1.1.1-dev (build 13171, commit 368fbb730)`, built with Clang 24.0.0 for Linux x86_64 (Unsloth build) |
+| Kernel | `Linux 7.3.10-1-cachyos` |
+| Model | `gemma-4-E2B-it-IQ4_XS.gguf`, 2,980,000,000 bytes, `IQ4_XS - 4.25 bpw`, 4,647,450,147 parameters, `n_ctx_train: 131072`, GGUF architecture `gemma4` |
+| Context size | `-c 49152`; server reports `n_ctx: 49152`, 1 slot (`--parallel 1`) |
+| Backend | CPU only (`-ngl 0 -t 16`). VRAM left untouched: the owner's GPU was in use, and the model fits comfortably on CPU |
+| Built-in tools | Disabled (no `--tools`/`--agent`). `GET /tools` → HTTP 403 `{"error":{"message":"this feature is disabled","type":"feature_disabled"}}` |
+| Chat template | Jinja with native tool support (70 `tool` mentions) |
+
+### Commands and results
+
+Server boot:
+
+```sh
+llama-server -m "<...>/gemma-4-E2B-it-IQ4_XS.gguf" \
+  --port 8080 -c 49152 -ngl 0 -t 16 --jinja --parallel 1
+```
+
+Conformance run, with the 512-token scenario budget from this PR:
+
+```sh
+cd providers/llama_cpp
+ALTERIONE_LLAMA_URL=http://127.0.0.1:8080/v1 flutter test --tags llamapulse --timeout 1800s --reporter expanded
+```
+
+| Scenario | Run 1 (cold) | Run 2 (warm) |
+|---|---|---|
+| 1 — valid tool call parsed | pass | pass |
+| 2 — schema-mismatched arguments | pass | pass |
+| 3 — invalid JSON never throws | pass | pass |
+| 4 — two dependent calls share a result | pass | pass |
+| 5 — no tool needed | pass | pass |
+| 6 — large context with tools completes | pass (13 s) | pass (7 s) |
+
+Both runs exited 0:
+
+```
+00:44 +6: All tests passed!
+```
+
+### What this does not do
+
+- Does not test a reasoning model: run 2 (Qwen4-35B-A3B) stays as the evidence
+  for why the scenario budget was raised; it is not re-run here.
+- Does not exercise `response_format` with a JSON Schema on this model; that
+  remains a separate checkbox on #217.
+- Does not run automatically; specifically, the spike server was started by hand
+  and stopped after the run.
+
+### Artifacts
+
+Not committed (host-local only): server log
+`/tmp/opencode/conformance-217-gemma4-server.log`, run logs
+`/tmp/opencode/conformance-217-gemma4.log` and
+`/tmp/opencode/conformance-217-gemma4-run2.log`. The spike server on port 8080
+was stopped after the run.
