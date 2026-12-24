@@ -130,11 +130,15 @@ void runProviderConformance({required LlmPort port, ConformanceTools? tools}) {
   });
 }
 
+// Reasoning models spend part of the budget on a separate reasoning channel
+// before they emit a call, so 128 tokens can end with no tool call at all.
+const int _scenarioOutputBudget = 512;
+
 Future<void> _validToolCall(LlmPort port, ConformanceTools tools) async {
   final turn = await port.complete(
     messages: <Message>[Message.user('Echo the text hello.')],
     tools: tools.all,
-    maxOutputTokens: 128,
+    maxOutputTokens: _scenarioOutputBudget,
   );
   final call = _callNamed(turn.toolCalls, tools.echo.llmName);
   expect(
@@ -158,7 +162,7 @@ Future<void> _schemaMismatch(LlmPort port, ConformanceTools tools) async {
       ),
     ],
     tools: tools.all,
-    maxOutputTokens: 128,
+    maxOutputTokens: _scenarioOutputBudget,
   );
   final call = _callNamed(turn.toolCalls, tools.echo.llmName);
   expect(
@@ -186,7 +190,7 @@ Future<void> _invalidJson(LlmPort port, ConformanceTools tools) async {
       ),
     ],
     tools: tools.all,
-    maxOutputTokens: 128,
+    maxOutputTokens: _scenarioOutputBudget,
   );
   final call = _callNamed(turn.toolCalls, tools.echo.llmName);
   if (call.isMalformed) {
@@ -202,7 +206,7 @@ Future<void> _dependentCalls(LlmPort port, ConformanceTools tools) async {
   final first = await port.complete(
     messages: <Message>[Message.user('Add 2 and 3.')],
     tools: tools.all,
-    maxOutputTokens: 128,
+    maxOutputTokens: _scenarioOutputBudget,
   );
   final add = _callNamed(first.toolCalls, tools.add.llmName);
   expect(add.isMalformed, isFalse);
@@ -218,7 +222,7 @@ Future<void> _dependentCalls(LlmPort port, ConformanceTools tools) async {
       Message.user('Now add 1 to that result.'),
     ],
     tools: tools.all,
-    maxOutputTokens: 128,
+    maxOutputTokens: _scenarioOutputBudget,
   );
   final again = _callNamed(second.toolCalls, tools.add.llmName);
   expect(again.isMalformed, isFalse);
@@ -256,7 +260,7 @@ Future<void> _bigContext(LlmPort port, ConformanceTools tools) async {
   final turn = await port.complete(
     messages: <Message>[Message.user(sent)],
     tools: tools.all,
-    maxOutputTokens: 128,
+    maxOutputTokens: _scenarioOutputBudget,
   );
   expect(
     sent.length,

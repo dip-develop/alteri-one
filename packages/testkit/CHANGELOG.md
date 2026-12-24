@@ -4,6 +4,12 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.2.2
+
+- Raise the per-scenario output budget from 128 to 512 tokens: a reasoning model
+  spends part of the budget on its reasoning channel, so 128 could end a
+  scenario with no tool call at all. No API change.
+
 ## 0.2.1
 
 - Loosen the `test` dependency minimum to `^1.32.0` so the package resolves with
