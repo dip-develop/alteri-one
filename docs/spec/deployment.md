@@ -64,7 +64,8 @@ WantedBy=default.target
 - `MemoryMax` limits the whole service, including extensions. A leak in one extension cannot exhaust the machine.
 - `ProtectSystem=strict` forbids writes outside the listed directories. Extension access to files is granted explicitly through policy.
 - The service runs after logout only with `loginctl enable-linger`.
-- `alterione service install` generates the unit, copies it to `~/.config/systemd/user/`, and runs `systemctl --user enable`. It never runs as root.
+- `alterione service install` creates the three app directories (`~/.local/share/alterione`, `~/.config/alterione`, `~/.cache/alterione`) before writing the unit, because `ReadWritePaths=` requires them to exist at start; on a fresh host the unit would otherwise fail with `status=226/NAMESPACE`. It then generates the unit, copies it to `~/.config/systemd/user/`, and runs `systemctl --user enable`. It never runs as root. Remote mode leaves the app directories to the owner (post-MVP, section 18.6).
+- `--binary <absolute-path>` sets the `ExecStart` executable; without it the unit runs the bare `alterione serve` resolved through PATH. A relative or empty value is a usage error (exit 2).
 - macOS: a LaunchAgent with `KeepAlive`.
 
 `alterione service install | uninstall | status` generates the systemd user unit and runs `systemctl --user enable` (never as root); macOS writes a launchd LaunchAgent with `KeepAlive` and runs `launchctl load -w`; an unsupported platform reports and exits 0. The command never imports the core ([ADR-0037](../adr/0037-triggered-run-creation-and-service-install.md)).
@@ -119,8 +120,8 @@ A server service runs as a system service under a dedicated unprivileged user. T
 - `alterione service install | uninstall | status` registers, removes, or queries the logon task. The command builds the `schtasks` command line and runs it through an injectable runner; it never imports the core. On non-Windows it reports that the logon task is Windows-only and exits successfully.
 
 - The Task Scheduler registration is a manual gate (T20): `schtasks` cannot run in CI, so the owner runs the command and verifies the task. Checklist:
-  1. Put the `alterione` binary on `PATH`, or pass its full path as the task command.
-  2. Run `alterione service install`; it calls `schtasks /Create /TN AlteriOne /SC ONLOGON /RL LIMITED /F /TR "alterione serve"`.
+  1. Put the `alterione` binary on `PATH`, or pass its full absolute path with `--binary <path>`.
+  2. Run `alterione service install` (or `alterione service install --binary C:\path\to\alterione.exe`); with no flag it calls `schtasks /Create /TN AlteriOne /SC ONLOGON /RL LIMITED /F /TR "alterione serve"`.
   3. `alterione service status` queries the task; `alterione service uninstall` removes it.
   4. Log off and on again; the task starts `alterione serve`. Confirm with `alterione status`.
 - The stop mechanism does not rely on SIGTERM (Windows has none for this). The daemon listens on a local IPC endpoint (a loopback TCP socket, `StopSignal` in the core); the first connection runs the same section 18.2 graceful shutdown. On Linux/macOS the process stops on SIGTERM and the platform stop signal is a no-op default.

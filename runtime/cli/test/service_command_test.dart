@@ -43,6 +43,7 @@ ServiceCommand _command({
   String systemdSystemDir = defaultSystemdSystemDir,
   bool? isRoot,
   String mode = 'local',
+  String serveCommand = defaultServeCommand,
   bool json = false,
   StringSink? out,
   StringSink? err,
@@ -56,6 +57,7 @@ ServiceCommand _command({
   runner: runner,
   home: home,
   mode: mode,
+  serveCommand: serveCommand,
   systemdSystemDir: systemdSystemDir,
   isRoot: isRoot,
   jsonOutput: json,
@@ -86,6 +88,19 @@ void main() {
         '/TR',
         'alterione serve',
       ]);
+    });
+
+    test('/TR carries an absolute binary serve command', () async {
+      final runner = _FakeRunner();
+      final int code = await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.windows,
+        runner: runner,
+        serveCommand: '/opt/alterione/bin/alterione serve',
+      ).execute();
+
+      expect(code, ExitCode.success);
+      expect(runner.commands.single.last, '/opt/alterione/bin/alterione serve');
     });
 
     test('a failed registration exits non-zero', () async {
@@ -203,8 +218,83 @@ void main() {
         // Non-root assertion: no sudo/root anywhere in the generated commands.
         expect(runner.commands.single, isNot(contains('sudo')));
         expect(runner.commands.single.join(' '), isNot(contains('root')));
+        // Fresh host: the ReadWritePaths= directories exist before start.
+        for (final String dir in <String>[
+          '$home/.local/share/alterione',
+          '$home/.config/alterione',
+          '$home/.cache/alterione',
+        ]) {
+          expect(Directory(dir).existsSync(), isTrue, reason: dir);
+        }
       },
     );
+
+    test(
+      'a fresh home regression: install works when app dirs do not exist',
+      () async {
+        final String fresh = '${temp.path}/fresh';
+        final runner = _FakeRunner();
+        final int code = await _command(
+          action: ServiceAction.install,
+          platform: ServicePlatform.linux,
+          runner: runner,
+          home: fresh,
+        ).execute();
+
+        expect(code, ExitCode.success);
+        expect(Directory('$fresh/.local/share/alterione').existsSync(), isTrue);
+        expect(Directory('$fresh/.config/alterione').existsSync(), isTrue);
+        expect(Directory('$fresh/.cache/alterione').existsSync(), isTrue);
+        final String unit = File(
+          '$fresh/.config/systemd/user/$systemdUnitFileName',
+        ).readAsStringSync();
+        expect(unit, contains('ExecStart=alterione serve'));
+      },
+    );
+
+    test(
+      'a file at an app directory path fails without writing the unit',
+      () async {
+        final StringBuffer err = StringBuffer();
+        final runner = _FakeRunner();
+        Directory('$home/.cache').createSync(recursive: true);
+        File('$home/.cache/alterione').writeAsStringSync('not a directory');
+
+        final int code = await _command(
+          action: ServiceAction.install,
+          platform: ServicePlatform.linux,
+          runner: runner,
+          home: home,
+          err: err,
+        ).execute();
+
+        expect(code, ExitCode.failure);
+        expect(err.toString(), contains('cannot create'));
+        expect(err.toString(), contains('$home/.cache/alterione'));
+        expect(
+          File('$home/.config/systemd/user/$systemdUnitFileName').existsSync(),
+          isFalse,
+        );
+        expect(runner.commands, isEmpty);
+      },
+    );
+
+    test('--binary serve command is written into ExecStart', () async {
+      final runner = _FakeRunner();
+      final int code = await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.linux,
+        runner: runner,
+        home: home,
+        serveCommand: '/opt/alterione/bin/alterione serve',
+      ).execute();
+
+      expect(code, ExitCode.success);
+      final String unit = File(
+        '$home/.config/systemd/user/$systemdUnitFileName',
+      ).readAsStringSync();
+      expect(unit, contains('ExecStart=/opt/alterione/bin/alterione serve'));
+    });
 
     test('writes the remote unit to the absolute system dir and enables it '
         'system-wide', () async {
@@ -415,6 +505,24 @@ void main() {
         expect(runner.commands.single, isNot(contains('sudo')));
       },
     );
+
+    test('plist carries an absolute binary serve command', () async {
+      final runner = _FakeRunner();
+      final int code = await _command(
+        action: ServiceAction.install,
+        platform: ServicePlatform.macos,
+        runner: runner,
+        home: home,
+        serveCommand: '/opt/alterione/bin/alterione serve',
+      ).execute();
+
+      expect(code, ExitCode.success);
+      final String plist = File(
+        '$home/Library/LaunchAgents/$launchdPlistFileName',
+      ).readAsStringSync();
+      expect(plist, contains('<string>/opt/alterione/bin/alterione</string>'));
+      expect(plist, contains('<string>serve</string>'));
+    });
 
     test('uninstall unloads the plist and removes the file', () async {
       final install = _FakeRunner();

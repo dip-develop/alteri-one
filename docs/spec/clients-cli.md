@@ -16,7 +16,7 @@ alterione watch                          live event stream; approvals in the ter
 alterione doctor
 alterione build <dir> [--key-id <id>] [--install]  build a personal build from distribution.yaml
 alterione runs ls | show <id> | cancel <id> | pause <id> | resume <id> | checkpoints <id> | restore <id> <checkpoint>
-alterione service install | uninstall | status
+alterione service install | uninstall | status [--binary <path>]
 alterione triggers ls | enable <id> | disable <id>
 alterione help
 ```
@@ -30,6 +30,7 @@ Rules:
 - `alterione runs resume` resumes a `task` run from the transcript ([ADR-0029](../adr/0029-transcript-ownership.md)).
 - `alterione run --mode` (default `task`) is sent to the daemon as the run mode and also selects the default profile when `--profile` is absent; `alterione chat` always sends `mode: chat`. `--profile` does not select execution: the daemon runs its loaded profile.
 - `alterione build` requires `--key-id <id>` as soon as the distribution has a `load: runtime` entry; the id must name a key in the verifier's `trust.yaml`, and an unknown or revoked key, or a private key that does not match it, fails the build with exit 5. Omitting the flag for such a distribution, or giving it an empty value, is a usage error (exit 2). `--install` is a boolean (exit 2 if it carries a value): it copies the verified signed pairs to `<data>/extensions` after every module built, and never creates the owner approval file. A missing `distribution.yaml`, signing key, or trust anchor is also exit 5.
+- `alterione service install --binary <path>` requires an absolute path for the host platform (a leading `/` on Unix, a drive letter such as `C:\` or a UNC prefix `\\` on Windows); a relative or empty value is a usage error (exit 2). Without the flag the service runs the bare `alterione serve` through PATH.
 - `alterione watch` is useful for debugging: it shows what the agent is doing in real time.
 
 ## 20. Flutter client `alteri_one_app`
