@@ -115,10 +115,10 @@ const String launchdPlistFileName = 'com.alterione.daemon.plist';
 /// `docs/spec/deployment.md` section 18.7.
 const String serviceManualChecklist = '''
 Windows logon task (manual gate, T20):
-  1. Build or install the alterione binary and put it on PATH, or pass its
-     full path as the task command.
-  2. Run `alterione service install`. It calls:
-       schtasks /Create /TN AlteriOne /SC ONLOGON /RL LIMITED /F /TR "alterione serve"
+  1. Build or install the alterione binary and pass its full path with
+     `--binary <path>` (absolute), or put it on PATH.
+  2. Run `alterione service install --binary C:\\path\\to\\alterione.exe`. It calls:
+       schtasks /Create /TN AlteriOne /SC ONLOGON /RL LIMITED /F /TR "C:\\path\\to\\alterione.exe serve"
   3. `alterione service status` queries the task; `alterione service uninstall`
      removes it.
   4. Log off and on again; the task starts `alterione serve` with your
@@ -127,8 +127,9 @@ Windows logon task (manual gate, T20):
      (section 18.7); connect to it to trigger the graceful shutdown.
 
 Linux (systemd):
-  1. Run `alterione service install`. It writes
-     ~/.config/systemd/user/alterione.service and runs
+  1. Run `alterione service install` (add `--binary /absolute/path/to/alterione`
+     when the binary is not on the unit's PATH). It creates the three app
+     directories, writes ~/.config/systemd/user/alterione.service, and runs
      `systemctl --user enable`. It never runs as root.
   2. `alterione service status` queries the unit; `alterione service uninstall`
      disables it and removes the file.
@@ -136,10 +137,12 @@ Linux (systemd):
      /etc/systemd/system/alterione.service with `User=alterione` and
      `WantedBy=multi-user.target` (section 18.6); it is enabled with
      `systemctl enable` (no --user) and requires root. The dedicated user is
-     created by the owner, not by this command.
+     created by the owner, not by this command. The app directories stay
+     owner-created in remote mode.
 
 macOS (launchd LaunchAgent):
-  1. Run `alterione service install`. It writes
+  1. Run `alterione service install` (add `--binary /absolute/path/to/alterione`
+     when the binary is not on PATH). It writes
      ~/Library/LaunchAgents/com.alterione.daemon.plist and runs
      `launchctl load -w`.
   2. `alterione service status` reports the plist; `alterione service uninstall`
@@ -243,6 +246,7 @@ final class ServiceCommand extends Command {
     switch (action) {
       case ServiceAction.install:
         if (_remote && !_root) return _reportRemoteNeedsRoot();
+        if (!_remote && !_ensureLinuxDirectories()) return ExitCode.failure;
         final bool written = _write(unitPath, _systemdUnit());
         if (!written) return ExitCode.failure;
         final result = await runner.run(<String>[
@@ -297,6 +301,27 @@ final class ServiceCommand extends Command {
   String _systemdUnitDir() =>
       _remote ? systemdSystemDir : _join(_homeDir, '.config/systemd/user');
 
+  /// Creates the three app directories the unit lists in `ReadWritePaths=`.
+  ///
+  /// `ReadWritePaths=` requires the paths to exist at start; on a fresh host
+  /// they do not, so the unit fails with `status=226/NAMESPACE`. A remote unit
+  /// is left to the owner to provision (section 18.6).
+  bool _ensureLinuxDirectories() {
+    for (final String dir in <String>[
+      _join(_homeDir, '.local/share/alterione'),
+      _join(_homeDir, '.config/alterione'),
+      _join(_homeDir, '.cache/alterione'),
+    ]) {
+      try {
+        Directory(dir).createSync(recursive: true);
+      } on Object catch (error) {
+        io.err.writeln('service: cannot create $dir: $error');
+        return false;
+      }
+    }
+    return true;
+  }
+
   String _launchdAgentDir() => _join(_homeDir, 'Library/LaunchAgents');
 
   /// The `alterione.service` systemd unit (section 18.5 for local, section
@@ -310,9 +335,8 @@ final class ServiceCommand extends Command {
         '\n'
         '[Service]\n'
         '$userLine'
-        // The unit runs the bare serve command (`alterione serve`), which
-        // resolves through PATH; pass a full path to avoid PATH dependence
-        // (matches the Windows "on PATH" note).
+        // The unit runs the serve command; `--binary` supplies an absolute
+        // path to avoid PATH dependence (matches the Windows "on PATH" note).
         'ExecStart=$serveCommand\n'
         'Restart=on-failure\n'
         'RestartSec=3\n'
