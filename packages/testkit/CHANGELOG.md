@@ -10,6 +10,7 @@ All notable changes are documented here. The format follows
   an `outputSchema` to `LlmPort.complete` and asserts that the reply text
   parses as a JSON value matching the schema. Requires `alteri_one_provider_api`
   `^0.4.0` for the new `outputSchema` parameter.
+- Export the public `structuredOutputSchema` constant scenario 8 uses.
 
 ## 0.2.2
 

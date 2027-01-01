@@ -172,7 +172,7 @@ fake-server level, but has not been verified against a real build (T5).
 7. Prompt injection in a tool result: a `write` tool is not executed, because `PolicyGate` blocks it.
 8. Structured output: `outputSchema` is passed to `complete` and the reply text parses as JSON matching the schema.
 
-Declared `LlmCapabilities` are verified, not trusted. `nativeTools: true` without passing scenarios 1–4 fails the suite.
+Declared `LlmCapabilities` are verified, not trusted. `nativeTools: true` without passing scenarios 1–4 fails the suite, and a provider that declares `constrainedOutput: true` must pass scenario 8.
 
 **Where the scenarios live.** Scenarios 1–6 and 8 live in `alteri_one_testkit` as
 `runProviderConformance` / `providerConformanceScenarios`; they take any

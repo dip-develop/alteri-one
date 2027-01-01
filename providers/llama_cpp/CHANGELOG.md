@@ -4,6 +4,17 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.4.0
+
+- The `LlmPort` now forwards the optional `outputSchema` as an OpenAI-compatible
+  `response_format` (`type: json_schema`) so the server constrains the reply to
+  the schema (docs/spec/providers.md section 12.4, scenario 8). It never sends
+  the `grammar` key alongside it.
+- `probe` now detects constrained-output support: it sends a small JSON-schema
+  request and reports `constrainedOutput: true` only when the reply parses as
+  JSON.
+- Requires `alteri_one_provider_api` `^0.4.0` (the additive `outputSchema`).
+
 ## 0.3.0
 
 - The `LlmPort` now parses the OpenAI-compatible `usage` block
