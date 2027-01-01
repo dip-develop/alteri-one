@@ -10,14 +10,17 @@ final class _FakeLlm implements LlmPort {
 
   final Turn turn;
   final List<int> outputCaps = <int>[];
+  final List<Map<String, Object?>?> outputSchemas = <Map<String, Object?>?>[];
 
   @override
   Future<Turn> complete({
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     outputCaps.add(maxOutputTokens);
+    outputSchemas.add(outputSchema);
     return turn;
   }
 }
@@ -120,6 +123,33 @@ void main() {
       expect(turn.text, 'done');
       expect(llm.outputCaps, <int>[256]);
     });
+
+    test(
+      'a port receives an optional outputSchema and defaults to null',
+      () async {
+        final llm = _FakeLlm(Turn('done', Message.assistant('done'), const []));
+        const schema = <String, Object?>{
+          'type': 'object',
+          'properties': <String, Object?>{
+            'answer': <String, Object?>{'type': 'string'},
+          },
+        };
+
+        await llm.complete(
+          messages: const [],
+          tools: const [],
+          maxOutputTokens: 128,
+          outputSchema: schema,
+        );
+        await llm.complete(
+          messages: const [],
+          tools: const [],
+          maxOutputTokens: 128,
+        );
+
+        expect(llm.outputSchemas, <Map<String, Object?>?>[schema, null]);
+      },
+    );
   });
 
   group('ModelProvider and LlmCapabilities', () {

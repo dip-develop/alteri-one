@@ -1,6 +1,7 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:alteri_one_provider_api/alteri_one_provider_api.dart';
@@ -13,6 +14,9 @@ class _FakeServer {
 
   final Future<({int status, String body})> Function(String path) _handler;
 
+  /// The body of the last chat completion request, for wire assertions.
+  String? lastChatBody;
+
   late final HttpServer _server;
 
   Uri get base => Uri.parse('http://127.0.0.1:${_server.port}/v1');
@@ -20,6 +24,11 @@ class _FakeServer {
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server.listen((request) async {
+      if (request.uri.path == '/v1/chat/completions') {
+        lastChatBody = await utf8.decodeStream(request);
+      } else {
+        await request.drain<void>();
+      }
       final response = await _handler(request.uri.path);
       request.response
         ..statusCode = response.status
@@ -56,8 +65,9 @@ void main() {
               status: 200,
               body:
                   '{"choices":[{"message":{"role":"assistant",'
-                  '"content":null,"tool_calls":[{"id":"c1","type":"function",'
-                  '"function":{"name":"get_time","arguments":"{}"}}]}}]}',
+                  '"content":"{\\"ok\\":true}","tool_calls":[{"id":"c1",'
+                  '"type":"function","function":{"name":"get_time",'
+                  '"arguments":"{}"}}]}}]}',
             );
           default:
             return (status: 404, body: '{}');
@@ -74,6 +84,87 @@ void main() {
       expect(capabilities.nativeTools, isTrue);
       expect(capabilities.contextTokens, 8192);
       expect(capabilities.parallelToolCalls, isFalse);
+      expect(capabilities.constrainedOutput, isTrue);
+    });
+
+    test('the constrained-output probe carries a JSON Schema', () async {
+      final server = _FakeServer((path) async {
+        switch (path) {
+          case '/health':
+            return (status: 200, body: '{"status":"ok"}');
+          case '/props':
+            return (status: 200, body: '{"default_generation_settings":{}}');
+          case '/v1/chat/completions':
+            return (
+              status: 200,
+              body:
+                  '{"choices":[{"message":{"role":"assistant",'
+                  '"content":"{\\"ok\\":true}"}}]}',
+            );
+          default:
+            return (status: 404, body: '{}');
+        }
+      });
+      await server.start();
+      addTearDown(server.close);
+
+      const provider = LlamaCppProvider();
+      await provider.probe({'base_url': server.base.toString()});
+
+      final body = jsonDecode(server.lastChatBody!) as Map<String, Object?>;
+      final responseFormat = body['response_format'] as Map<String, Object?>;
+      expect(responseFormat['type'], 'json_schema');
+      final jsonSchema = responseFormat['json_schema'] as Map<String, Object?>;
+      expect(jsonSchema['name'], isA<String>());
+      expect(jsonSchema['schema'], isA<Map<Object?, Object?>>());
+    });
+
+    test('an HTTP error on the constrained probe reports false', () async {
+      final server = _FakeServer((path) async {
+        switch (path) {
+          case '/health':
+            return (status: 200, body: '{"status":"ok"}');
+          case '/props':
+            return (status: 200, body: '{"default_generation_settings":{}}');
+          case '/v1/chat/completions':
+            return (status: 500, body: '{"error":"boom"}');
+          default:
+            return (status: 404, body: '{}');
+        }
+      });
+      await server.start();
+      addTearDown(server.close);
+
+      const provider = LlamaCppProvider();
+      final capabilities = await provider.probe({
+        'base_url': server.base.toString(),
+      });
+      expect(capabilities.constrainedOutput, isFalse);
+    });
+
+    test('an unparseable JSON reply reports constrainedOutput false', () async {
+      final server = _FakeServer((path) async {
+        switch (path) {
+          case '/health':
+            return (status: 200, body: '{"status":"ok"}');
+          case '/props':
+            return (status: 200, body: '{"default_generation_settings":{}}');
+          case '/v1/chat/completions':
+            return (
+              status: 200,
+              body: '{"choices":[{"message":{"content":"not json"}}]}',
+            );
+          default:
+            return (status: 404, body: '{}');
+        }
+      });
+      await server.start();
+      addTearDown(server.close);
+
+      const provider = LlamaCppProvider();
+      final capabilities = await provider.probe({
+        'base_url': server.base.toString(),
+      });
       expect(capabilities.constrainedOutput, isFalse);
     });
 
@@ -262,7 +353,7 @@ void main() {
       const provider = LlamaCppProvider();
       final port = provider.create(const {
         'base_url': 'http://127.0.0.1:8080/v1',
-      }, LlmCapabilities(false, false, false, null));
+      }, LlmCapabilities(false, false, true, null));
       expect(port, isA<LlamaCppLlm>());
     });
   });

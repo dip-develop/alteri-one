@@ -37,9 +37,10 @@ final class LlamaCppLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     final uri = Uri.parse(options.baseUrl).resolve('chat/completions');
-    final body = _buildBody(messages, tools, maxOutputTokens);
+    final body = _buildBody(messages, tools, maxOutputTokens, outputSchema);
 
     http.Response response;
     try {
@@ -75,6 +76,7 @@ final class LlamaCppLlm implements LlmPort {
     List<Message> messages,
     List<ToolSpec> tools,
     int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   ) {
     final wireMessages = <Map<String, Object?>>[];
     for (final message in messages) {
@@ -119,6 +121,17 @@ final class LlamaCppLlm implements LlmPort {
       'model': options.model,
       'messages': wireMessages,
       'max_tokens': maxOutputTokens,
+      // llama-server takes the schema in the OpenAI shape and rejects a request
+      // that carries both this key and `grammar` (providers.md section 12.3),
+      // so only the JSON Schema form is ever sent.
+      if (outputSchema != null)
+        'response_format': <String, Object?>{
+          'type': 'json_schema',
+          'json_schema': <String, Object?>{
+            'name': 'alteri_one_output',
+            'schema': outputSchema,
+          },
+        },
       if (tools.isNotEmpty)
         'tools': [
           for (final tool in tools)

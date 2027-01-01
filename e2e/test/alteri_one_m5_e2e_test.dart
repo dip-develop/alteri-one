@@ -111,6 +111,7 @@ final class _ScriptedLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     _turns++;
     if (_turns == 1) {

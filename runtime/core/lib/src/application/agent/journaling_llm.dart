@@ -70,6 +70,7 @@ final class JournalingLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     // Invariant 5: the record is written (and flushed) before the side effect.
     // If the write throws, the provider must not run, so the error propagates.
@@ -81,6 +82,7 @@ final class JournalingLlm implements LlmPort {
         messages: messages,
         tools: tools,
         maxOutputTokens: maxOutputTokens,
+        outputSchema: outputSchema,
       );
     } catch (err, st) {
       // A provider that throws has returned control, so the outcome is known

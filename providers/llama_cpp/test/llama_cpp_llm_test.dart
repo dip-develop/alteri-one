@@ -143,6 +143,70 @@ void main() {
     });
 
     test(
+      'outputSchema is sent as response_format.json_schema.schema',
+      () async {
+        final server = _FakeServer(
+          '{"choices":[{"message":{"content":"{\\"answer\\":\\"ok\\"}"}}]}',
+        );
+        await server.start();
+        addTearDown(server.close);
+
+        final port = LlamaCppLlm(
+          options: LlamaCppOptions.fromMap({
+            'base_url': server.base.toString(),
+          }),
+        );
+
+        const schema = <String, Object?>{
+          'type': 'object',
+          'properties': <String, Object?>{
+            'answer': <String, Object?>{'type': 'string'},
+          },
+          'required': <Object?>['answer'],
+        };
+
+        await port.complete(
+          messages: [Message.user('hi')],
+          tools: const [],
+          maxOutputTokens: 128,
+          outputSchema: schema,
+        );
+
+        final body = server.requests.single;
+        expect(body['response_format'], <String, Object?>{
+          'type': 'json_schema',
+          'json_schema': <String, Object?>{
+            'name': 'alteri_one_output',
+            'schema': schema,
+          },
+        });
+        expect(body.containsKey('grammar'), isFalse);
+      },
+    );
+
+    test('no response_format key when outputSchema is null', () async {
+      final server = _FakeServer(
+        '{"choices":[{"message":{"content":"done"}}]}',
+      );
+      await server.start();
+      addTearDown(server.close);
+
+      final port = LlamaCppLlm(
+        options: LlamaCppOptions.fromMap({'base_url': server.base.toString()}),
+      );
+
+      await port.complete(
+        messages: [Message.user('hi')],
+        tools: const [],
+        maxOutputTokens: 128,
+      );
+
+      final body = server.requests.single;
+      expect(body.containsKey('response_format'), isFalse);
+      expect(body.containsKey('grammar'), isFalse);
+    });
+
+    test(
       'schema-mismatched arguments still parse (server validates schema)',
       () async {
         final server = _FakeServer(
@@ -231,6 +295,7 @@ void main() {
           messages: [Message.user('hi')],
           tools: const [],
           maxOutputTokens: 128,
+          outputSchema: const <String, Object?>{'type': 'object'},
         ),
         throwsA(
           isA<LlmUnavailable>()

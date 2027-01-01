@@ -33,6 +33,7 @@ final class TimedLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     try {
       return await _inner
@@ -40,6 +41,7 @@ final class TimedLlm implements LlmPort {
             messages: messages,
             tools: tools,
             maxOutputTokens: maxOutputTokens,
+            outputSchema: outputSchema,
           )
           .timeout(timeout);
     } on TimeoutException {
@@ -72,6 +74,7 @@ final class RetryingLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     final maxCalls = attempts + 1;
     for (var call = 1; ; call++) {
@@ -80,6 +83,7 @@ final class RetryingLlm implements LlmPort {
           messages: messages,
           tools: tools,
           maxOutputTokens: maxOutputTokens,
+          outputSchema: outputSchema,
         );
       } catch (error) {
         if (call >= maxCalls || !_isRetryable(error)) rethrow;
@@ -120,12 +124,14 @@ final class RedactingLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     try {
       return await _inner.complete(
         messages: messages,
         tools: tools,
         maxOutputTokens: maxOutputTokens,
+        outputSchema: outputSchema,
       );
     } catch (error, stackTrace) {
       final redacted = _redactError(error);
