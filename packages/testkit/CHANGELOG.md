@@ -4,6 +4,13 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.3.0
+
+- Add structured-output conformance scenario 8 (`structuredOutput`): it passes
+  an `outputSchema` to `LlmPort.complete` and asserts that the reply text
+  parses as a JSON value matching the schema. Requires `alteri_one_provider_api`
+  `^0.4.0` for the new `outputSchema` parameter.
+
 ## 0.2.2
 
 - Raise the per-scenario output budget from 128 to 512 tokens: a reasoning model

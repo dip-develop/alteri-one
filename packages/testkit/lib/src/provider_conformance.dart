@@ -1,6 +1,8 @@
 // Copyright 2026 The AlteriOne Authors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:convert';
+
 import 'package:alteri_one_provider_api/alteri_one_provider_api.dart';
 import 'package:test/test.dart';
 
@@ -23,6 +25,10 @@ const String scenario5Name =
 
 /// Name of scenario 6: a large context with tools still completes.
 const String scenario6Name = 'scenario 6: a large context with tools completes';
+
+/// Name of scenario 8: structured output conforms to the schema.
+const String scenario8Name =
+    'scenario 8: structured output conforms to the schema';
 
 /// The tools every provider conformance scenario uses.
 ///
@@ -110,6 +116,7 @@ List<ConformanceScenario> providerConformanceScenarios({
     ConformanceScenario(scenario4Name, () => _dependentCalls(port, t)),
     ConformanceScenario(scenario5Name, () => _noToolNeeded(port, t)),
     ConformanceScenario(scenario6Name, () => _bigContext(port, t)),
+    ConformanceScenario(scenario8Name, () => _structuredOutput(port, t)),
   ];
 }
 
@@ -272,6 +279,50 @@ Future<void> _bigContext(LlmPort port, ConformanceTools tools) async {
     isTrue,
     reason: 'a ~32k-token context with tools must still produce a reply',
   );
+}
+
+/// The schema scenario 8 constrains the reply to: one string field `answer`.
+const Map<String, Object?> structuredOutputSchema = <String, Object?>{
+  'type': 'object',
+  'properties': <String, Object?>{
+    'answer': <String, Object?>{'type': 'string'},
+  },
+  'required': <Object?>['answer'],
+  'additionalProperties': false,
+};
+
+Future<void> _structuredOutput(LlmPort port, ConformanceTools tools) async {
+  final turn = await port.complete(
+    messages: <Message>[
+      Message.user(
+        'Reply with a JSON object with one string field "answer" set to "ok". '
+        'Return only the JSON object.',
+      ),
+    ],
+    tools: const <ToolSpec>[],
+    maxOutputTokens: _scenarioOutputBudget,
+    outputSchema: structuredOutputSchema,
+  );
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(turn.text);
+  } on FormatException {
+    fail('structured output must be a JSON document, got: ${turn.text}');
+  }
+  expect(
+    decoded,
+    isA<Map<Object?, Object?>>(),
+    reason: 'structured output must be a JSON object',
+  );
+  final map = (decoded as Map<Object?, Object?>).cast<String, Object?>();
+  expect(
+    map['answer'],
+    isA<String>(),
+    reason: 'the JSON must match the schema field "answer": string',
+  );
+  expect(map.keys.toSet(), <String>{
+    'answer',
+  }, reason: 'the schema forbids additional properties');
 }
 
 ToolCall _callNamed(List<ToolCall> calls, String name) {

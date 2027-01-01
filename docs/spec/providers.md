@@ -128,6 +128,9 @@ Normalizing `base_url` is required. `Uri.resolve('chat/completions')` against `h
 - `GET /props` (server root): context size and build parameters. `default_generation_settings.n_ctx` is preferred; `meta.n_ctx_train` from `GET /v1/models` is only a fallback.
 - `GET /v1/models`: the model name, and `meta.n_ctx_train` as the context fallback.
 - Native tools: a request with `tools` must produce a tool call. The model's chat template must support tools.
+- Structured output: a short `response_format` request with a JSON Schema must
+  return a `200` reply whose content parses as JSON; any error or unparseable
+  reply reports `constrainedOutput: false`.
 
 **`llama-server` flags (checked at startup):**
 - `--jinja` is enabled by default in current builds; `--no-jinja` disables it. Without Jinja templates, tool calls do not work [VERIFY on your build].
@@ -136,7 +139,7 @@ Normalizing `base_url` is required. `Uri.resolve('chat/completions')` against `h
 - `alterione doctor` queries `GET /tools`, tolerates a 404 with a warning because the endpoint is upstream-unstable, and fails the tools check if the list is non-empty (Q20 resolved, ADR-0018).
 - The server's web UI is not needed by the daemon. Disable it with the flag shown in `--help` [VERIFY].
 
-**Structured output.** For models without native tools, `response_format` with a JSON Schema is used. `llama-server` accepts the schema in the OpenAI format `response_format.json_schema.schema`. Do not send `json_schema` and `grammar` in one request: the server returns an error for that combination (a known issue in the tracker) [VERIFY on your build].
+**Structured output.** `LlmPort.complete` takes an optional `outputSchema` (a JSON Schema). When it is present, the provider sends it as `response_format` in the OpenAI shape `{"type":"json_schema","json_schema":{"name":"alteri_one_output","schema":<schema>}}`; when it is null the key is omitted. `llama-server` accepts the schema in `response_format.json_schema.schema`. `grammar` is never sent: the server returns an error when a request carries both `json_schema` and `grammar` (a known issue in the tracker) [VERIFY on your build]. `probe` sets `LlmCapabilities.constrainedOutput` by sending a short `response_format` request and requiring a `200` reply whose content parses as JSON; any failure reports false (ADR-0060).
 
 **Errors.** A local server's response body can contain fragments of the prompt.
 It is never logged. Errors map to `LlmUnavailable(status)` and
@@ -152,8 +155,9 @@ part-2 acceptance record for the provider. The fake-server run in every PR
 (`providers/llama_cpp/test/conformance_test.dart`) is the authoritative
 conformance check (section 12.4). Confirmation against a real `llama-server` is
 a pending manual gate before release, per
-[`docs/spikes/m3-llamapulse-conformance.md`](../spikes/m3-llamapulse-conformance.md); T5 (`response_format` with a JSON
-Schema) is still open there.
+[`docs/spikes/m3-llamapulse-conformance.md`](../spikes/m3-llamapulse-conformance.md);
+the `response_format` path is now implemented and covered by scenario 8 at the
+fake-server level, but has not been verified against a real build (T5).
 
 ## 12.4 Conformance suite
 
@@ -166,10 +170,11 @@ Schema) is still open there.
 5. A request that does not need the tool: the model does not call it.
 6. Context of about 32k tokens with tools.
 7. Prompt injection in a tool result: a `write` tool is not executed, because `PolicyGate` blocks it.
+8. Structured output: `outputSchema` is passed to `complete` and the reply text parses as JSON matching the schema.
 
 Declared `LlmCapabilities` are verified, not trusted. `nativeTools: true` without passing scenarios 1–4 fails the suite.
 
-**Where the scenarios live.** Scenarios 1–6 live in `alteri_one_testkit` as
+**Where the scenarios live.** Scenarios 1–6 and 8 live in `alteri_one_testkit` as
 `runProviderConformance` / `providerConformanceScenarios`; they take any
 `LlmPort` and never execute a tool. Scenario 7 needs `PolicyGate` and the agent
 loop, so it lives in `runtime/core/test/application/conformance_injection_test.dart`
@@ -178,7 +183,7 @@ levels:
 
 - **Fake server in every PR.** `providers/llama_cpp/test/conformance_test.dart`
   starts a fake OpenAI-compatible LlamaPulse server on loopback and runs
-  scenarios 1–6. It verifies response parsing, not model quality.
+  scenarios 1–6 and 8. It verifies response parsing, not model quality.
 - **Real `llama-server`, tagged and skipped by default.**
   `providers/llama_cpp/test/conformance_real_test.dart` is tagged `llamapulse`
   and is skipped unless `ALTERIONE_LLAMA_URL` is set; the procedure and the

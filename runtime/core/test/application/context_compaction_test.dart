@@ -318,6 +318,7 @@ final class _ScriptedLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     calls++;
     requests.add(List.of(messages));
@@ -332,5 +333,6 @@ final class _ThrowingLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async => throw StateError('provider down');
 }

@@ -4,6 +4,14 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and versions follow semver;
 `melos version` drives releases from conventional commits.
 
+## 0.4.0
+
+- Added an optional `outputSchema` to `LlmPort.complete`, a JSON Schema the
+  reply text must conform to (`response_format` with `json_schema` on
+  OpenAI-compatible servers). Existing callers that omit it are unaffected.
+  A provider that cannot constrain output ignores it; implementations must
+  accept the parameter even when they ignore it.
+
 ## 0.3.0
 
 - Added an additive, optional `usage` (`TokenUsage` with `inputTokens` and

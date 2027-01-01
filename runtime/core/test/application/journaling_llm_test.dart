@@ -160,6 +160,7 @@ final class _NeverLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) {
     calls++;
     return Completer<Turn>().future;

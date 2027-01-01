@@ -155,6 +155,7 @@ final class _ScriptedLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     calls++;
     requests.add(List.of(messages));

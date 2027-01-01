@@ -59,6 +59,7 @@ final class _FinalLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async => Turn('done', Message.assistant('done'), const []);
 }
 
@@ -80,6 +81,7 @@ final class _ApprovalLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     _turns++;
     if (_turns == 1) {

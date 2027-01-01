@@ -23,6 +23,24 @@ void main() {
 
   runProviderConformance(port: port, tools: ConformanceTools());
 
+  test('structured output sends response_format to the server', () async {
+    final turn = await port.complete(
+      messages: <Message>[Message.user('Reply with the schema JSON.')],
+      tools: const <ToolSpec>[],
+      maxOutputTokens: 64,
+      outputSchema: structuredOutputSchema,
+    );
+    expect(turn.text, isNotEmpty);
+    final responseFormat =
+        server.requests.last.json?['response_format'] as Map<String, Object?>?;
+    expect(responseFormat, isNotNull);
+    expect(responseFormat!['type'], 'json_schema');
+    expect(
+      (responseFormat['json_schema'] as Map<String, Object?>)['schema'],
+      isA<Map<Object?, Object?>>(),
+    );
+  });
+
   test(
     'the whole large prompt reaches the server, not a truncated one',
     () async {
@@ -61,6 +79,7 @@ final class _DeferredLlm implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) {
     final inner = port;
     if (inner == null) {
@@ -70,6 +89,7 @@ final class _DeferredLlm implements LlmPort {
       messages: messages,
       tools: tools,
       maxOutputTokens: maxOutputTokens,
+      outputSchema: outputSchema,
     );
   }
 }

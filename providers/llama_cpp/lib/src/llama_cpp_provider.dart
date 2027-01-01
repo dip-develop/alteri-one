@@ -77,11 +77,16 @@ final class LlamaCppProvider implements ModelProvider {
           await _contextTokensFromModels(client, base, config);
 
       final nativeTools = await _detectNativeTools(client, base, config);
+      final constrainedOutput = await _detectConstrainedOutput(
+        client,
+        base,
+        config,
+      );
 
       return LlmCapabilities(
         nativeTools,
         config.parallelToolCalls,
-        false,
+        constrainedOutput,
         contextTokens,
       );
     } finally {
@@ -186,6 +191,27 @@ final class LlamaCppProvider implements ModelProvider {
     return toolCalls is List && toolCalls.isNotEmpty;
   }
 
+  /// Decides constrained output: a 200 reply whose content parses as JSON
+  /// proves the server honours the schema; any failure reports false.
+  Future<bool> _detectConstrainedOutput(
+    http.Client client,
+    Uri base,
+    LlamaCppOptions config,
+  ) async {
+    final response = await _postConstrainedProbe(client, base, config);
+    if (response == null || response.statusCode != 200) return false;
+    final body = _decodeObject(response.body);
+    final choices = body?['choices'];
+    if (choices is! List || choices.isEmpty) return false;
+    final first = choices.first;
+    if (first is! Map) return false;
+    final message = first['message'];
+    if (message is! Map) return false;
+    final content = message['content'];
+    if (content is! String) return false;
+    return _decodeObject(content) != null;
+  }
+
   Future<http.Response?> _get(
     http.Client client,
     Uri base,
@@ -255,15 +281,56 @@ final class LlamaCppProvider implements ModelProvider {
           // The probe is a startup check, not a model call: it must not inherit
           // the configured per-call model timeout (300 s by default), or a
           // wedged probe blocks startup for minutes.
-          .timeout(_toolProbeTimeout);
+          .timeout(_probeTimeout);
     } on Exception {
       return null;
     }
   }
 
-  /// Timeout for the native-tools probe POST. Deliberately short: the probe
-  /// decides a capability at startup and must fail fast.
-  static const Duration _toolProbeTimeout = Duration(seconds: 10);
+  Future<http.Response?> _postConstrainedProbe(
+    http.Client client,
+    Uri base,
+    LlamaCppOptions config,
+  ) async {
+    try {
+      return await client
+          .post(
+            base.resolve('chat/completions'),
+            headers: {
+              ..._headers(config.apiKey),
+              'content-type': 'application/json',
+            },
+            body: jsonEncode({
+              'model': config.model,
+              'max_tokens': 16,
+              'messages': [
+                {'role': 'user', 'content': 'Reply with JSON {"ok":true}.'},
+              ],
+              'response_format': {
+                'type': 'json_schema',
+                'json_schema': {
+                  'name': 'alteri_one_probe',
+                  'schema': {
+                    'type': 'object',
+                    'properties': {
+                      'ok': {'type': 'boolean'},
+                    },
+                    'required': ['ok'],
+                    'additionalProperties': false,
+                  },
+                },
+              },
+            }),
+          )
+          .timeout(_probeTimeout);
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Timeout for the probe POSTs. Deliberately short: a probe decides a
+  /// capability at startup and must fail fast.
+  static const Duration _probeTimeout = Duration(seconds: 10);
 
   Map<String, String> _headers(String? apiKey) => {
     if (apiKey != null) 'authorization': 'Bearer $apiKey',

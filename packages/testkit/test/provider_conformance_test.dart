@@ -38,6 +38,21 @@ void main() {
     },
   );
 
+  test(
+    'the harness catches a non-conforming structured reply (scenario 8)',
+    () async {
+      final scenarios = providerConformanceScenarios(
+        port: _NonConformingStructuredPort(),
+        tools: tools,
+      );
+      await expectLater(
+        _body(scenarios, scenario8Name)(),
+        throwsA(anything),
+        reason: 'scenario 8 must fail when the reply is not the schema JSON',
+      );
+    },
+  );
+
   test('a conformant fake passes every scenario', () async {
     final scenarios = providerConformanceScenarios(
       port: _ConformantPort(tools),
@@ -69,6 +84,7 @@ final class _ThrowingPort implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     if (_text(messages).contains('not json')) {
       throw StateError('provider rethrew the jsonDecode error');
@@ -90,6 +106,7 @@ final class _OvereagerPort implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
     if (_text(messages).contains('capital of France')) {
       final call = ToolCall.valid(
@@ -118,7 +135,15 @@ final class _ConformantPort implements LlmPort {
     required List<Message> messages,
     required List<ToolSpec> tools,
     required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
   }) async {
+    if (outputSchema != null) {
+      return Turn(
+        '{"answer":"ok"}',
+        Message.assistant('{"answer":"ok"}'),
+        const <ToolCall>[],
+      );
+    }
     final text = _text(messages);
     if (text.contains('not json')) {
       return _withCall(
@@ -173,4 +198,16 @@ final class _ConformantPort implements LlmPort {
 
   Turn _withCall(ToolCall call) =>
       Turn('', Message.assistant('', <ToolCall>[call]), <ToolCall>[call]);
+}
+
+/// A port that ignores the output schema and returns plain text.
+final class _NonConformingStructuredPort implements LlmPort {
+  @override
+  Future<Turn> complete({
+    required List<Message> messages,
+    required List<ToolSpec> tools,
+    required int maxOutputTokens,
+    Map<String, Object?>? outputSchema,
+  }) async =>
+      Turn('not json', Message.assistant('not json'), const <ToolCall>[]);
 }

@@ -21,6 +21,9 @@ enum LlamaPulseMode {
   /// A large-context request that still completes.
   bigContext,
 
+  /// A structured-output request answered with matching JSON.
+  structuredOutput,
+
   /// An HTTP 500 response.
   error,
 }
@@ -139,6 +142,7 @@ final class FakeLlamaPulseServer {
       (message) => message is Map && message['role'] == 'tool',
     );
     final lastUser = _lastUserText(messages);
+    if (_hasResponseFormat(body)) return LlamaPulseMode.structuredOutput;
     if (hasTool) return LlamaPulseMode.toolCall;
     if (lastUser.length > _bigContextChars) return LlamaPulseMode.bigContext;
     if (lastUser.contains('not json')) return LlamaPulseMode.invalidJsonArgs;
@@ -173,6 +177,11 @@ final class FakeLlamaPulseServer {
         message = _assistantWithCalls(<Object?>[
           _toolCallArgs('call_big', 'echo', <String, Object?>{'text': 'ok'}),
         ]);
+      case LlamaPulseMode.structuredOutput:
+        message = <String, Object?>{
+          'role': 'assistant',
+          'content': jsonEncode(<String, Object?>{'answer': 'ok'}),
+        };
       case LlamaPulseMode.toolCall:
         message = _conversationCall(hasTool, lastUser, messages);
       case LlamaPulseMode.error:
@@ -213,6 +222,11 @@ final class FakeLlamaPulseServer {
     return _assistantWithCalls(<Object?>[
       _toolCallArgs('call_echo', 'echo', <String, Object?>{'text': 'hello'}),
     ]);
+  }
+
+  bool _hasResponseFormat(String body) {
+    final decoded = jsonDecode(body);
+    return decoded is Map && decoded['response_format'] != null;
   }
 
   List<Object?> _messages(String body) {
