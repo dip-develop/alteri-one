@@ -150,5 +150,74 @@ void main() {
       expect(code, ExitCode.success);
       expect(runner.commands.single.last, '/opt/alterione/bin/alterione serve');
     });
+
+    test('a Windows drive-letter --binary is accepted', () async {
+      final runner = _FakeRunner();
+      final int code =
+          await _cli(
+            runner: runner,
+            home: temp.path,
+            platform: ServicePlatform.windows,
+          ).run(<String>[
+            'service',
+            'install',
+            '--binary',
+            r'C:\path\to\alterione.exe',
+          ]);
+
+      expect(code, ExitCode.success);
+      expect(runner.commands.single.last, r'C:\path\to\alterione.exe serve');
+    });
+
+    test('a Windows UNC --binary is accepted', () async {
+      final runner = _FakeRunner();
+      final int code =
+          await _cli(
+            runner: runner,
+            home: temp.path,
+            platform: ServicePlatform.windows,
+          ).run(<String>[
+            'service',
+            'install',
+            '--binary',
+            r'\\server\share\alterione.exe',
+          ]);
+
+      expect(code, ExitCode.success);
+      expect(
+        runner.commands.single.last,
+        r'\\server\share\alterione.exe serve',
+      );
+    });
+
+    test('a Windows drive-relative --binary is rejected', () async {
+      final runner = _FakeRunner();
+      final int code = await _cli(
+        runner: runner,
+        home: temp.path,
+        platform: ServicePlatform.windows,
+      ).run(<String>['service', 'install', '--binary', r'C:alterione.exe']);
+
+      expect(code, ExitCode.usage);
+      expect(runner.commands, isEmpty);
+    });
+
+    test('a Windows path is rejected on Linux (relative there)', () async {
+      final runner = _FakeRunner();
+      final int code =
+          await _cli(
+            runner: runner,
+            home: temp.path,
+            platform: ServicePlatform.linux,
+          ).run(<String>[
+            'service',
+            'install',
+            '--binary',
+            r'C:\path\to\alterione.exe',
+          ]);
+
+      expect(code, ExitCode.usage);
+      expect(runner.commands, isEmpty);
+    });
   });
 }

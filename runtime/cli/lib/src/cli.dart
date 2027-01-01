@@ -39,6 +39,18 @@ ServicePlatform servicePlatformForHost() {
   return ServicePlatform.unsupported;
 }
 
+final RegExp _windowsDriveRoot = RegExp(r'^[A-Za-z]:[\\/]');
+
+bool _isAbsoluteBinary(String path, ServicePlatform platform) {
+  if (path.isEmpty) return false;
+  if (platform == ServicePlatform.windows) {
+    return path.startsWith('/') ||
+        path.startsWith(r'\\') ||
+        _windowsDriveRoot.hasMatch(path);
+  }
+  return path.startsWith('/');
+}
+
 /// Parses `alterione` arguments and dispatches to a command.
 ///
 /// [baseUrl] and [token] come from the caller; [stdin] feeds the interactive
@@ -318,7 +330,9 @@ final class AlteriOneCli {
       return Future<int>.value(ExitCode.success);
     }
     final String? binary = results.option('binary');
-    if (binary != null && !binary.startsWith('/')) {
+    final ServicePlatform platform =
+        servicePlatform ?? servicePlatformForHost();
+    if (binary != null && !_isAbsoluteBinary(binary, platform)) {
       err.writeln('service: --binary must be an absolute path');
       err.writeln(parser.usage);
       return Future<int>.value(ExitCode.usage);
@@ -336,7 +350,7 @@ final class AlteriOneCli {
       token: token,
       buildClient: _buildClient,
       action: parsed,
-      platform: servicePlatform ?? servicePlatformForHost(),
+      platform: platform,
       runner: serviceRunner ?? const ProcessCommandRunner(),
       home: serviceHome,
       mode: serviceMode,
