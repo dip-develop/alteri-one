@@ -39,6 +39,18 @@ ServicePlatform servicePlatformForHost() {
   return ServicePlatform.unsupported;
 }
 
+final RegExp _windowsDriveRoot = RegExp(r'^[A-Za-z]:[\\/]');
+
+bool _isAbsoluteBinary(String path, ServicePlatform platform) {
+  if (path.isEmpty) return false;
+  if (platform == ServicePlatform.windows) {
+    return path.startsWith('/') ||
+        path.startsWith(r'\\') ||
+        _windowsDriveRoot.hasMatch(path);
+  }
+  return path.startsWith('/');
+}
+
 /// Parses `alterione` arguments and dispatches to a command.
 ///
 /// [baseUrl] and [token] come from the caller; [stdin] feeds the interactive
@@ -303,13 +315,27 @@ final class AlteriOneCli {
   }
 
   Future<int> _runService(List<String> args) {
-    final ArgParser parser = _baseParser();
+    final ArgParser parser = _baseParser()
+      ..addOption(
+        'binary',
+        help:
+            'absolute path to the alterione executable '
+            '(default alterione on PATH)',
+      );
     final ArgResults? results = _parse(parser, args);
     if (results == null) return Future<int>.value(ExitCode.usage);
     if (results.flag('help')) {
       out.writeln(parser.usage);
       out.writeln(serviceManualChecklist);
       return Future<int>.value(ExitCode.success);
+    }
+    final String? binary = results.option('binary');
+    final ServicePlatform platform =
+        servicePlatform ?? servicePlatformForHost();
+    if (binary != null && !_isAbsoluteBinary(binary, platform)) {
+      err.writeln('service: --binary must be an absolute path');
+      err.writeln(parser.usage);
+      return Future<int>.value(ExitCode.usage);
     }
     final String? action = results.rest.isEmpty ? null : results.rest.first;
     final ServiceAction? parsed = _serviceAction(action);
@@ -324,10 +350,11 @@ final class AlteriOneCli {
       token: token,
       buildClient: _buildClient,
       action: parsed,
-      platform: servicePlatform ?? servicePlatformForHost(),
+      platform: platform,
       runner: serviceRunner ?? const ProcessCommandRunner(),
       home: serviceHome,
       mode: serviceMode,
+      serveCommand: binary == null ? defaultServeCommand : '$binary serve',
       jsonOutput: results.flag('json'),
     ).execute();
   }
