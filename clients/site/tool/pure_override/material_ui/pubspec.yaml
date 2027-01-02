@@ -1,0 +1,6 @@
+name: material_ui
+description: Empty shim that lets the site resolve without the Flutter SDK.
+version: 1.14.0
+publish_to: none
+environment:
+  sdk: ^3.14.0

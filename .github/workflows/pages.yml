@@ -7,9 +7,9 @@ name: Site
 #
 #  - It runs on a push to main and on a manual dispatch, never on a pull
 #    request: an unreviewed PR must not put HTML on the project's domain.
-#  - The build uses the same Flutter toolchain as CI because the site is a
-#    workspace member and resolving the workspace needs Flutter (root
-#    AGENTS.md); there is no shared pinned image yet (M11 Step 2).
+#  - The build runs in the shared pinned toolchain image (M11 Step 2,
+#    ADR-0060). The site is isolated from the Dart workspace so it resolves
+#    with the plain Dart SDK, without Flutter.
 #  - The site is static: `tool/build_static.dart` renders the SSR component
 #    once to index.html and copies `web/` (CNAME, favicon, robots) beside it.
 #    There is no client bundle to build.
@@ -34,9 +34,6 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
-env:
-  FLUTTER_VERSION: 3.50.1
-
 jobs:
   build:
     name: Build the site
@@ -45,19 +42,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-
-      - name: Resolve workspace
-        run: flutter pub get
-
-      - name: Build static site
-        working-directory: clients/site
-        run: dart run tool/build_static.dart build/site
+      - name: Build static site with the shared toolchain image
+        run: docker build --file clients/site/Dockerfile --target export --output type=local,dest=clients/site/build/site .
 
       - name: Verify output
         working-directory: clients/site

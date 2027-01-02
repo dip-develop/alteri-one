@@ -45,6 +45,27 @@ void main() {
     }
   });
 
+  test('a tool/ helper package is not treated as a workspace member', () {
+    final tmp = Directory.systemTemp.createTempSync('arch_check_tool_');
+    try {
+      final designDir = Directory('${tmp.path}/packages/design')
+        ..createSync(recursive: true);
+      File('${designDir.path}/pubspec.yaml').writeAsStringSync(
+        'name: alteri_one_design\ndependencies:\n  material_ui: ^1.11.1\n',
+      );
+
+      final shimDir = Directory(
+        '${tmp.path}/clients/site/tool/pure_override/material_ui',
+      )..createSync(recursive: true);
+      File('${shimDir.path}/pubspec.yaml')
+          .writeAsStringSync('name: material_ui\n');
+
+      expect(ArchChecker().check(tmp), isEmpty);
+    } finally {
+      tmp.deleteSync(recursive: true);
+    }
+  });
+
   test('app allows flutter_bloc and get_it but not core', () {
     final tmp = Directory.systemTemp.createTempSync('arch_check_app_');
     try {

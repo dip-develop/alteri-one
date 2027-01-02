@@ -195,7 +195,13 @@ class ArchChecker {
     for (final entity in entries) {
       final name = p.basename(entity.path);
       if (entity is Directory) {
-        if (name == '.dart_tool' || name == 'build' || name == '.git') continue;
+        // `tool/` holds package-local helper packages, not workspace members.
+        if (name == '.dart_tool' ||
+            name == 'build' ||
+            name == '.git' ||
+            name == 'tool') {
+          continue;
+        }
         _collect(entity, out, depth: depth + 1);
       } else if (entity is File && name == 'pubspec.yaml') {
         out.add(entity);

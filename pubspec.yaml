@@ -15,7 +15,7 @@ workspace:
   - providers/*
   - extensions/*
   - runtime/*
-  - clients/*
+  - clients/app
   - e2e
   - tools/*
 
