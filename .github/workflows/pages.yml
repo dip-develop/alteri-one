@@ -8,7 +8,7 @@ name: Site
 #  - It runs on a push to main and on a manual dispatch, never on a pull
 #    request: an unreviewed PR must not put HTML on the project's domain.
 #  - The build runs in the shared pinned toolchain image (M11 Step 2,
-#    ADR-0060). The site is isolated from the Dart workspace so it resolves
+#    ADR-0061). The site is isolated from the Dart workspace so it resolves
 #    with the plain Dart SDK, without Flutter.
 #  - The site is static: `tool/build_static.dart` renders the SSR component
 #    once to index.html and copies `web/` (CNAME, favicon, robots) beside it.
@@ -19,7 +19,8 @@ on:
     branches: [main]
     paths:
       - 'clients/site/**'
-      - 'packages/design/tokens.yaml'
+      - 'packages/design/**'
+      - '.dockerignore'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

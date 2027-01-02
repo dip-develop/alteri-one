@@ -123,7 +123,7 @@ jobs:
           echo "site output verified"
 
       - name: Analyze and test the site
-        # The site is isolated from the workspace (ADR-0060), so `melos run ci`
+        # The site is isolated from the workspace (ADR-0061), so `melos run ci`
         # no longer covers it. Run its checks in the same pinned image.
         run: |
           set -euo pipefail

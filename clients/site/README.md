@@ -25,7 +25,7 @@ colour literal appears outside that block.
 
 ## Build and deploy
 
-The site is isolated from the Dart workspace (ADR-0060): it resolves on its
+The site is isolated from the Dart workspace (ADR-0061): it resolves on its
 own with the plain Dart SDK (no Flutter).
 
 ```sh

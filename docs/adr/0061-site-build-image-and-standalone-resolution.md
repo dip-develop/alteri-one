@@ -1,4 +1,4 @@
-# 0060. Site builds from the dart-flavor shared image with standalone resolution
+# 0061. Site builds from the dart-flavor shared image with standalone resolution
 
 - Status: Accepted
 - Date: 2027-01-02

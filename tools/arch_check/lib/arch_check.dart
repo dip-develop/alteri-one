@@ -13,7 +13,7 @@ class ArchChecker {
   List<String> check(Directory root) {
     final rootPath = p.normalize(root.path);
     final files = <File>[];
-    _collect(root, files);
+    _collect(root, files, rootPath: rootPath);
 
     final relPaths = <String>[];
     final nameToRel = <String, String>{};
@@ -184,7 +184,12 @@ class ArchChecker {
     }
   }
 
-  void _collect(Directory dir, List<File> out, {int depth = 0}) {
+  void _collect(
+    Directory dir,
+    List<File> out, {
+    required String rootPath,
+    int depth = 0,
+  }) {
     if (depth > 8) return;
     List<FileSystemEntity> entries;
     try {
@@ -195,14 +200,19 @@ class ArchChecker {
     for (final entity in entries) {
       final name = p.basename(entity.path);
       if (entity is Directory) {
-        // `tool/` holds package-local helper packages, not workspace members.
+        final rel = p
+            .relative(entity.path, from: rootPath)
+            .split(p.separator)
+            .join('/');
+        // The site's local material_ui shim is a helper package, not a
+        // workspace member. Only this known location is skipped.
         if (name == '.dart_tool' ||
             name == 'build' ||
             name == '.git' ||
-            name == 'tool') {
+            rel == 'clients/site/tool') {
           continue;
         }
-        _collect(entity, out, depth: depth + 1);
+        _collect(entity, out, rootPath: rootPath, depth: depth + 1);
       } else if (entity is File && name == 'pubspec.yaml') {
         out.add(entity);
       }
