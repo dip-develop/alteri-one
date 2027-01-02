@@ -99,6 +99,38 @@ jobs:
           fi
           echo "no Cyrillic found"
 
+  site:
+    name: Site build smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the site with the shared toolchain image
+        run: docker build --file clients/site/Dockerfile --target export --output type=local,dest=clients/site/build/site .
+
+      - name: Verify output
+        working-directory: clients/site
+        run: |
+          set -euo pipefail
+          test -f build/site/index.html
+          test -f build/site/CNAME
+          test -f build/site/favicon.svg
+          test -f build/site/robots.txt
+          grep -q 'alteri.one' build/site/CNAME
+          grep -q 'AlteriOne' build/site/index.html
+          grep -q -- '--alteri-color-background' build/site/index.html
+          echo "site output verified"
+
+      - name: Analyze and test the site
+        # The site is isolated from the workspace (ADR-0061), so `melos run ci`
+        # no longer covers it. Run its checks in the same pinned image.
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/src" -w /src/clients/site \
+            ghcr.io/dip-develop/jaspr-build-image:dart-3.14.5-jaspr-0.23.5-tailwind-4.3.0 \
+            sh -c 'dart pub get && dart analyze --fatal-infos && dart test'
+
   ci:
     runs-on: ubuntu-latest
     steps:
