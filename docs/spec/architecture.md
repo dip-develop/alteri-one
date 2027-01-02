@@ -105,6 +105,7 @@ Extension authoring and personal builds are described in `docs/spec/extensions.m
 
 - Workspace members are listed with globs in `workspace:` in the root `pubspec.yaml`. Globs are supported since Dart 3.11.
 - Every member sets `resolution: workspace`.
+- `clients/site` is not a workspace member (ADR-0060): it resolves standalone with the plain Dart SDK and the shared build image. The root list names `clients/app` instead of `clients/*`.
 - `distributions/` is not a workspace member: it contains only YAML. Generated packages go to `build/distributions/<name>/` and are also not members.
 - A build's output under `build/distributions/<name>/` is generated: `build/bundle/` (the `dart build cli` launcher in `bin/` and the application snapshot in `lib/`), `modules/<id>/` (one generated package per `load: runtime` extension), and `extensions/<id>.aot` plus `<id>.aot.json` (the signed runtime modules). None of it is a workspace member or committed.
 - All members resolve together: version conflicts appear immediately. Built-in extensions must be compatible with the core. Heavy or conflicting dependencies are used in loaded mode (section 11.6) or in a separate build.
@@ -125,7 +126,7 @@ workspace:
   - providers/*
   - extensions/*
   - runtime/*
-  - clients/*
+  - clients/app
   - e2e
   - tools/*
 dev_dependencies:
